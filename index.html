@@ -1571,7 +1571,7 @@ function macroRiskFor(m,term,now=Date.now()){
  if(related[0]&&newsOk)reasons.push("Actualité liée : "+String(related[0].title).slice(0,140)+" ("+String(related[0].source)+")");
  const y=term?.yieldCurve;
  if(y?.ok===true&&y.spread10y2y!=null&&Number.isFinite(+y.spread10y2y))reasons.push("Courbe des taux 10 ans/2 ans : "+Number(y.spread10y2y).toFixed(2)+" (contexte, non signal direct)");
- return {ok:newsOk&&calendarOk&&!highNews&&!highEvents.length,risk,newsOk,calendarOk,highNews,highEvents,reasons};
+ return {ok:newsOk&&calendarOk&&!highNews&&!highEvents.length,risk,newsOk,calendarOk,highNews,highEvents,reasons,newsCount:recent.length,newsCheckedAt:term?.globalNews?.ts||null,calendarCheckedAt:calendar?.ts||null,calendarSource:calendar?.source||null,partialCalendar:calendar?.partial===true,related:related.slice(0,3).map(a=>({title:a.title,source:a.source,pub:a.pub,link:a.link,riskScore:a.riskScore})),yieldSpread:y?.ok===true&&y.spread10y2y!=null&&Number.isFinite(+y.spread10y2y)?+y.spread10y2y:null};
 }
 function checkedSignal(q,m,term){
  const quality=quoteQuality(q),macro=macroRiskFor(m,term),sig=quantScorePro(q,macro.risk,null);
@@ -1585,19 +1585,76 @@ function benterCard(o,m,threshold){
  if(!prospective?.qualified)return null;
  const p=Math.max(m.pUp,1-m.pUp),direction=m.pUp>=.5?"ACHAT":"VENTE";
  if(p<Math.max(.60,Math.min(.85,threshold/100))||direction!==o.direction||o.prob<threshold)return null;
- return {...o,benter:true,benterP:p,raisons:["Modèle Benter adapté · prochaine clôture vs clôture de référence · "+Math.round(p*100)+"% directionnelle estimée, non garantie.","Validation indépendante : "+m.holdoutCount+" observations ; "+prospective.count+" prévisions prospectives résolues.",...o.raisons]};
+ return {...o,benter:true,benterP:p,benterStats:{holdoutCount:m.holdoutCount,prospectiveCount:prospective.count,accuracy:prospective.accuracy,brier:prospective.brier,referenceClose:m.referenceClose,issuedAt:m.issuedAt},raisons:["Modèle Benter adapté · prochaine clôture vs clôture de référence · "+Math.round(p*100)+"% directionnelle estimée, non garantie.","Validation indépendante : "+m.holdoutCount+" observations ; "+prospective.count+" prévisions prospectives résolues.",...o.raisons]};
 }
-let _flashLast=0,_flashKeys=new Map();
+let _flashLast=0,_flashKeys=new Map(),_flashClock=null;
+function flashDate(ms){
+ if(!Number.isFinite(ms)||ms<=0)return "Non disponible";
+ return new Intl.DateTimeFormat("fr-FR",{timeZone:"Europe/Paris",weekday:"long",day:"2-digit",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(new Date(ms))+" (Paris)";
+}
+function flashNumber(v){return v!=null&&v!==""&&Number.isFinite(+v)?+v:null;}
+function flashDetails(o,now=Date.now()){
+ if(!o||!o.macro?.ok||!o.quality?.ok||!["ACHAT","VENTE"].includes(o.direction)||!Number.isFinite(o.prob)||o.prob<85)return null;
+ const q=o.q||{},quality=quoteQuality(q,now/1000);if(!quality.ok)return null;
+ const p=flashNumber(q.regularMarketPrice),e=flashNumber(o.entry),t=flashNumber(o.target),s=flashNumber(o.stop),prev=flashNumber(q.regularMarketPreviousClose),open=flashNumber(q.regularMarketOpen),lo=flashNumber(q.regularMarketDayLow),hi=flashNumber(q.regularMarketDayHigh);
+ if([p,e,t,s,prev,open,lo,hi].some(x=>x==null||x<=0)||hi<=lo||p<lo||p>hi||Math.abs(e-p)>Math.max(p*1e-8,1e-10))return null;
+ const buy=o.direction==="ACHAT",gain=buy?t-e:e-t,loss=buy?e-s:s-e;
+ if(gain<=0||loss<=0||gain/loss<2)return null;
+ const pos=(p-lo)/(hi-lo),change=(p-prev)/prev*100,fromOpen=(p-open)/open*100;
+ if((buy&&(change<=0||fromOpen<=0||pos<.6))||(!buy&&(change>=0||fromOpen>=0||pos>.4)))return null;
+ const expiry=Math.min(Number(q.regularMarketTime)*1000+120000,Date.parse(o.macro.newsCheckedAt||"")+1200000,Date.parse(o.macro.calendarCheckedAt||"")+4500000);
+ if(!Number.isFinite(expiry)||expiry<=now)return null;
+ const direction=buy?"ACHAT":"VENTE À DÉCOUVERT — scénario baissier";
+ const why=[(buy?"Cours au-dessus":"Cours au-dessous")+" de la clôture précédente : "+cpct(change)+".",(buy?"Progression":"Repli")+" depuis l'ouverture : "+cpct(fromOpen)+".","Cours situé à "+Math.round(pos*100)+" % de la fourchette de séance (0 % = plus bas, 100 % = plus haut). Les trois critères convergent."];
+ if(Number.isFinite(o.volRatio))why.push("Volume relatif mesuré : "+o.volRatio.toFixed(2)+"× la moyenne.");
+ else why.push("Volume relatif indisponible : confirmation par les volumes non établie.");
+ return {p,e,t,s,lo,hi,buy,gainPct:gain/e*100,lossPct:loss/e*100,rr:gain/loss,expiry,direction,why,change,fromOpen,quality,currency:q.currency||"Devise non précisée par la source",detectedAt:now,quoteAt:Number(q.regularMarketTime)*1000};
+}
+function dismissOpportunityFlash(){
+ clearInterval(_flashClock);_flashClock=null;document.getElementById("pgiOpportunityFlash")?.remove();
+}
+function expireOpportunityFlash(box){
+ if(!box||!box.isConnected||box.dataset.expired==="1")return;
+ box.dataset.expired="1";box.removeAttribute("data-pgi-expiry");box.style.borderColor="#fff200";
+ const status=box.querySelector("[data-flash-status]");if(status){status.textContent="EXPIRÉ — ne pas utiliser ces niveaux sans nouvelle vérification.";status.style.color="#fff200";}
+ const live=box.querySelector("[data-flash-timeleft]");if(live)live.textContent="Cotation à renouveler";
+ clearInterval(_flashClock);_flashClock=null;
+}
 function showOpportunityFlash(o){
- if(!o||document.hidden||!o.quality?.ok||!o.macro?.ok||o.direction==="ATTENTE"||o.prob<85||document.getElementById("pgiOpportunityFlash"))return;
- const now=Date.now(),key=o.symbol+"|"+o.direction+"|"+(o.benter?"benter":"classic");
+ if(document.hidden||document.getElementById("pgiOpportunityFlash"))return;
+ const now=Date.now(),d=flashDetails(o,now);if(!d)return;
+ const key=o.symbol+"|"+o.direction+"|"+(o.benter?"benter":"classic");
  if(now-_flashLast<300000||now-(_flashKeys.get(key)||0)<1800000)return;
- if(!quoteQuality(o.q).ok)return;
+ for(const [k,v] of _flashKeys)if(now-v>86400000)_flashKeys.delete(k);
  _flashLast=now;_flashKeys.set(key,now);
- const box=document.createElement("aside");box.id="pgiOpportunityFlash";box.dataset.pgiExpiry=String(Math.floor((Number(o.q.regularMarketTime)+120)*1000));box.setAttribute("role","status");box.setAttribute("aria-live","polite");box.style.cssText="position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:10001;width:calc(100% - 24px);max-width:460px;background:#0a1020;border:2px solid #00ff88;border-radius:14px;padding:14px;box-shadow:0 0 24px rgba(0,255,136,.24);color:#e8eefc";
- box.innerHTML='<div style="font-size:11px;font-weight:800;color:#00ff88;letter-spacing:.7px">FLASH MARCHÉ · '+(o.benter?"BENTER":"CLASSIQUE")+'</div><div style="font-size:17px;font-weight:800;margin:5px 0">'+esc(o.name)+' · '+esc(o.direction)+'</div><div style="font-size:12px">Score technique '+o.prob+'/100 · Cours '+money(o.price)+' · '+esc(o.quality.source)+'</div><div style="font-size:11px;margin:6px 0;color:#a8b8d8">'+esc(o.raisons[0])+'<br>'+esc(o.macro.reasons[0])+'<br>'+esc(o.macro.reasons[1])+'</div><div style="font-size:10px;color:#fff200">Signal indicatif, pas une certitude de gain.</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-cyan" type="button" data-open>Voir le scanner</button><button class="btn" type="button" data-close>Fermer</button></div>';
- box.querySelector("[data-close]").onclick=()=>box.remove();box.querySelector("[data-open]").onclick=()=>{box.remove();showScreen("scanner");runScanPro();};document.body.appendChild(box);
- setTimeout(()=>box.remove(),20000);
+ const box=document.createElement("aside"),dc=d.buy?"#00ff88":"#ff3b6b";
+ box.id="pgiOpportunityFlash";box.dataset.pgiExpiry=String(d.expiry);box.setAttribute("role","dialog");box.setAttribute("aria-label","Flash marché : "+d.direction);box.setAttribute("aria-live","polite");
+ box.style.cssText="position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:10001;width:calc(100% - 24px);max-width:500px;max-height:calc(100dvh - 28px);overflow-y:auto;overscroll-behavior:contain;background:#0a1020;border:2px solid "+dc+";border-radius:14px;padding:14px;box-shadow:0 0 24px "+dc+"38;color:#e8eefc;box-sizing:border-box";
+ const line=(k,v,c="#e8eefc")=>'<div style="display:flex;justify-content:space-between;gap:8px;margin:4px 0;font-size:12px"><span style="color:#a8b8d8">'+esc(k)+'</span><b style="color:'+c+';text-align:right">'+esc(v)+'</b></div>';
+ const heading=t=>'<div style="font-size:11px;letter-spacing:.7px;font-weight:800;color:#a8b8d8;border-top:1px solid #26344c;margin-top:10px;padding-top:8px">'+esc(t)+'</div>';
+ const list=arr=>'<ul style="padding-left:17px;margin:6px 0;font-size:12px;line-height:1.55">'+arr.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>';
+ const m=o.macro, q=o.q,bs=o.benterStats;
+ const risk=m.risk==null?"Non quantifié":m.risk+"/100 (score heuristique)";
+ const news=(m.related||[]).map((x,i)=>'<div style="margin:5px 0;font-size:11px"><span data-flash-news="'+i+'" style="color:#a8b8d8;text-decoration:underline;cursor:pointer">'+esc(x.title)+'</span><div style="font-size:10px;color:#6b7a99">'+esc(x.source)+' · '+esc(flashDate(Date.parse(x.pub)))+'</div></div>').join("");
+ box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div style="font-size:11px;font-weight:800;color:'+dc+';letter-spacing:.7px">FLASH MARCHÉ · '+(o.benter?"BENTER":"CLASSIQUE")+'</div><button class="btn" type="button" data-close aria-label="Fermer">×</button></div>'+
+ '<div style="font-size:19px;font-weight:800;margin:5px 0">'+esc(o.name)+' <span style="font-size:11px;color:#a8b8d8">'+esc(o.symbol)+'</span></div>'+
+ '<div style="font-size:16px;font-weight:800;color:'+dc+'">'+esc(d.direction)+'</div>'+
+ '<div data-flash-status style="font-size:11px;color:'+dc+';margin-top:5px">SIGNAL RÉCENT — à confirmer avant exécution</div>'+
+ line("Affiché le",flashDate(d.detectedAt))+line("Cotation du",flashDate(d.quoteAt))+line("Source",d.quality.source)+line("Âge de la cotation",Math.max(0,Math.floor(d.quality.age))+" s à la détection")+
+ line("Validité maximale",flashDate(d.expiry))+ '<div data-flash-timeleft style="font-size:11px;color:#fff200"></div>'+
+ heading("NIVEAUX INDICATIFS · "+d.currency)+line("Cours / entrée de référence",money(d.e))+line("Objectif théorique",money(d.t),"#00ff88")+line("Stop indicatif",money(d.s),"#ff3b6b")+line("Potentiel brut","+"+d.gainPct.toFixed(2)+" %","#00ff88")+line("Distance au stop","−"+d.lossPct.toFixed(2)+" %","#ff3b6b")+line("Gain / risque brut",d.rr.toFixed(2)+":1")+line("Score technique",o.prob+"/100 (non probabiliste)")+
+ heading("POURQUOI CE SIGNAL ?")+list(d.why)+line("Plus bas / plus haut",money(d.lo)+" / "+money(d.hi))+
+ heading("MACROÉCONOMIE ET ACTUALITÉS")+line("Risque lié aux titres",risk)+line("Titres récents analysés",String(m.newsCount??"—"))+line("Calendrier",m.calendarSource||"Non précisé")+line("Dernier contrôle macro",flashDate(Date.parse(m.calendarCheckedAt||"")))+line("Dernier contrôle news",flashDate(Date.parse(m.newsCheckedAt||"")))+list(m.reasons||[])+(news||'<div style="font-size:11px;color:#a8b8d8">Aucun titre directement associé identifié ; cela ne prouve pas l’absence de risque.</div>')+
+ (o.benter&&bs?heading("VALIDATION BENTER · HORIZON J+1")+line("Estimation directionnelle",Math.round(o.benterP*100)+" %")+line("Observations hors échantillon",String(bs.holdoutCount))+line("Prévisions prospectives résolues",String(bs.prospectiveCount))+line("Précision passée",Number.isFinite(bs.accuracy)?(bs.accuracy*100).toFixed(1)+" %":"—")+line("Clôture de référence",money(bs.referenceClose))+line("Prévision émise",flashDate(Number(bs.issuedAt)*1000)):"")+
+ heading("INVALIDATION ET RISQUES")+list(["Signal annulé à expiration de la cotation, changement de direction, franchissement du stop ou contexte macro non confirmé.","Niveaux calculés à partir de la fourchette de séance, sans garantie d’exécution ni de rendement. Frais, spread, glissement et gaps non inclus.",d.buy?"Vérifier liquidité, prix exécutable et risque avant tout achat.":"Vérifier disponibilité de l’emprunt ou de l’instrument vendeur, marge, frais et règles du courtier. Une vente à découvert peut entraîner des pertes supérieures au capital engagé."])+
+ '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><button class="btn btn-cyan" type="button" data-chart>Graphique</button><button class="btn btn-purple" type="button" data-recheck>Actualiser le scanner</button><button class="btn" type="button" data-close2>Fermer</button></div>';
+ for(const el of box.querySelectorAll("[data-flash-news]")){const item=m.related[Number(el.dataset.flashNews)];try{const u=new URL(item.link);if(["https:","http:"].includes(u.protocol))el.onclick=()=>window.open(u.href,"_blank","noopener,noreferrer");}catch{}}
+ box.querySelector("[data-close]").onclick=dismissOpportunityFlash;box.querySelector("[data-close2]").onclick=dismissOpportunityFlash;
+ box.querySelector("[data-chart]").onclick=()=>{dismissOpportunityFlash();const inp=document.getElementById("chartSymbolInput");if(inp)inp.value=o.symbol;showScreen("charts");};
+ box.querySelector("[data-recheck]").onclick=()=>{dismissOpportunityFlash();showScreen("scanner");runScanPro();};
+ document.body.appendChild(box);
+ const tick=()=>{const left=Math.max(0,Math.ceil((d.expiry-Date.now())/1000));if(!left){expireOpportunityFlash(box);return;}const el=box.querySelector("[data-flash-timeleft]");if(el)el.textContent="Cotation valide au maximum encore "+left+" s";};
+ tick();_flashClock=setInterval(tick,1000);
 }
 
 function quantScorePro(q, newsRisk, yieldSpread){
@@ -1714,7 +1771,7 @@ async function runScanPro(){
       header("SCAN LIVE CLASSIQUE","#00ff88")+(strong.length?strong.map(renderOppPro).join(""):empty("Aucune opportunité répondant aux critères de fraîcheur, de convergence et de risque. Aucun signal forcé."))+
       (watch.length?header("SURVEILLANCE — pas de signal exploitable","#6b7a99")+watch.map(renderOppPro).join(""):"")+
       '<div class="small" style="color:#6b7a99;margin-top:10px">Cours reçus : '+quotes.length+'/'+markets.length+' · Seuil '+threshold+'/100 · Les scores classiques ne sont pas des probabilités. Le modèle Benter concerne la prochaine séance.</div>';
-    showOpportunityFlash(benter[0]||strong[0]);
+    showOpportunityFlash(benter.find(o=>flashDetails(o))||strong.find(o=>flashDetails(o)));
   }catch(e){
     res.innerHTML=`<div class='card'><div class='error'>Erreur : ${esc(e.message)}</div></div>`;
     console.error("Scanner:", e);
@@ -1725,7 +1782,8 @@ function expirePGISignals(){
  const now=Date.now();
  document.querySelectorAll("[data-pgi-expiry]").forEach(el=>{
   const expiry=Number(el.dataset.pgiExpiry);if(!Number.isFinite(expiry)||now>=expiry){
-   if(el.id==="pgiOpportunityFlash"||el.tagName==="BUTTON"){const parent=el.parentElement;el.remove();if(parent?.id==="smartBar"&&!parent.children.length)updateSmartBar([],"Cotations expirées, actualisation automatique");return;}
+   if(el.id==="pgiOpportunityFlash"){expireOpportunityFlash(el);return;}
+   if(el.tagName==="BUTTON"){const parent=el.parentElement;el.remove();if(parent?.id==="smartBar"&&!parent.children.length)updateSmartBar([],"Cotations expirées, actualisation automatique");return;}
    el.removeAttribute("data-pgi-expiry");el.innerHTML='<div style="font-size:11px;color:#fff200">Cotation expirée — signal retiré. Actualisation automatique en cours.</div>';
   }
  });
@@ -2102,7 +2160,7 @@ async function loadOppBand(force=false){
    const signals=checked.filter(o=>o.direction!=="ATTENTE"&&o.prob>=75).sort((a,b)=>b.prob-a.prob);
    updateSmartBar(signals.slice(0,8),checked.length+" / "+markets.length+" cours reçus · "+checked.filter(x=>x.quality.ok).length+" récents · "+checked.filter(x=>!x.macro.ok).length+" sous vigilance macro");
    const benter=signals.map(o=>benterCard(o,memory.get(o.symbol),75)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
-   showOpportunityFlash(benter.find(o=>o.prob>=85)||signals.find(o=>o.prob>=85));
+   showOpportunityFlash(benter.find(o=>flashDetails(o))||signals.find(o=>flashDetails(o)));
  }catch(e){console.warn("Smart Bar",e.message);updateSmartBar([]);}
  finally{_oppBusy=false;_oppTimer=setTimeout(()=>loadOppBand(true),120000);}
 }
