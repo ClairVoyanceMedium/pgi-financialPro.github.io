@@ -727,6 +727,7 @@ argent</textarea>
       <button class="btn" style="--btn-neon:#c084fc;padding:6px 12px;font-size:11px" onclick="addNote()">+ Nouvelle note</button>
     </div>
   </div>
+  <button id="notesMergeButton" class="btn btn-block" style="display:none;margin-bottom:8px" onclick="mergeNotesSafely()">Fusionner les notes locales et cloud sans perte</button>
   <div id="notesContainer">
     <div class="loading">Chargement de vos notes…</div>
   </div>
@@ -3284,16 +3285,15 @@ let _notes = [];
 function loadNotesLocal(){
   try{
     const raw = localStorage.getItem(NOTES_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const parsed=raw?JSON.parse(raw):[];return Array.isArray(parsed)?parsed.filter(n=>n&&typeof n.content==="string"):[];
   }catch{ return []; }
 }
 
-function saveNotesLocal(notes){
-  try{ localStorage.setItem(NOTES_KEY, JSON.stringify(notes)); }catch(e){ console.warn("Notes local save:", e); }
-}
+function saveNotesLocal(notes){try{localStorage.setItem(NOTES_KEY,JSON.stringify(notes));return true;}catch(e){notesStatus("Échec du stockage local : conserve cette page ouverte.");return false;}}
 
 let _notesVersion=null,_notesDirty=false,_notesSyncFlight=null,_notesChanged=0;
 function notesStatus(t){const e=document.getElementById("notesSyncStatus");if(e)e.textContent=t;}
+function showNotesMerge(show){const e=document.getElementById("notesMergeButton");if(e)e.style.display=show?"block":"none";}
 function markNotesDirty(){_notesDirty=true;_notesChanged++;try{localStorage.setItem("pgi_notes_dirty","1");}catch{}}
 async function syncNotesFromCloud(){
  if(!privateToken()){notesStatus("Mode local · accès privé requis");return false;}
@@ -3304,18 +3304,27 @@ async function syncNotesFromCloud(){
   if(_notesChanged!==started||document.activeElement?.classList.contains("note-textarea")){notesStatus("Modifications en cours · sauvegarde locale");return false;}
   if(_notesDirty){
    if(JSON.stringify(_notes)===JSON.stringify(d.notes)){_notesVersion=d.version;_notesDirty=false;localStorage.removeItem("pgi_notes_dirty");}
-   else{notesStatus("Conflit local/cloud · données locales conservées");return false;}
-  }else if(_notes.length&&!d.notes.length){notesStatus("Notes locales conservées · cloud vide");return false;}
+   else{showNotesMerge(true);notesStatus("Conflit local/cloud · données locales conservées");return false;}
+  }else if(_notes.length&&!d.notes.length){showNotesMerge(true);notesStatus("Notes locales conservées · cloud vide");return false;}
   else{_notes=d.notes;_notesVersion=d.version;saveNotesLocal(_notes);}
-  notesStatus("Synchronisé "+new Date().toLocaleTimeString("fr-FR"));return true;
+  showNotesMerge(false);notesStatus("Synchronisé "+new Date().toLocaleTimeString("fr-FR"));return true;
  }catch(e){notesStatus("Mode local · "+e.message);return false;}
+}
+async function mergeNotesSafely(){
+ if(!privateToken()){notesStatus("Connecte-toi dans Réglages");return;}
+ if(_notesSyncFlight)return;
+ if(!confirm("Conserver les notes locales et distantes, y compris les versions divergentes ? Cette fusion peut rétablir des notes supprimées sur un autre appareil."))return;
+ try{const d=await api("/api/notes");if(!Array.isArray(d.notes)||!d.version)throw Error("Lecture cloud invalide");
+ const merged=d.notes.map(n=>({...n})),seen=new Map(merged.map(n=>[n.id,n]));for(const n of _notes){const other=seen.get(n.id);if(!other){merged.push({...n});seen.set(n.id,n);}else if(other.content!==n.content&&!merged.some(x=>x.content===n.content&&x.createdAt===n.createdAt)){merged.push({...n,id:"note_merge_"+Date.now()+"_"+merged.length});}}
+ _notes=merged;_notesVersion=d.version;markNotesDirty();if(!saveNotesLocal(_notes))return;renderNotes();updateNotesBadge();await syncNotesToCloud();
+ }catch(e){notesStatus("Fusion non terminée · "+e.message);}
 }
 async function syncNotesToCloud(){
  if(!privateToken()){notesStatus("Sauvegardé localement · accès privé requis");return;}
  if(_notesSyncFlight)return;
- if(!_notesVersion){notesStatus("Synchronisation suspendue · relire le cloud avant écriture");return;}
+ if(!_notesVersion){showNotesMerge(true);notesStatus("Synchronisation suspendue · fusion explicite nécessaire");return;}
  const changed=_notesChanged,snapshot=JSON.parse(JSON.stringify(_notes));
- _notesSyncFlight=(async()=>{try{const d=await api("/api/notes",{method:"PUT",body:JSON.stringify({notes:snapshot,baseVersion:_notesVersion})});if(!d.version)throw Error("Version de sauvegarde manquante");_notesVersion=d.version;if(_notesChanged===changed){_notesDirty=false;localStorage.removeItem("pgi_notes_dirty");notesStatus("Synchronisé "+new Date().toLocaleTimeString("fr-FR"));}else notesStatus("Modifications locales en attente");}catch(e){notesStatus("Sauvegardé localement · "+e.message);}})();
+ _notesSyncFlight=(async()=>{try{const d=await api("/api/notes",{method:"PUT",body:JSON.stringify({notes:snapshot,baseVersion:_notesVersion})});if(!d.version)throw Error("Version de sauvegarde manquante");_notesVersion=d.version;if(_notesChanged===changed){_notesDirty=false;localStorage.removeItem("pgi_notes_dirty");showNotesMerge(false);notesStatus("Synchronisé "+new Date().toLocaleTimeString("fr-FR"));}else notesStatus("Modifications locales en attente");}catch(e){if(/conflit/i.test(e.message)){_notesVersion=null;showNotesMerge(true);}notesStatus("Sauvegardé localement · "+e.message);}})();
  await _notesSyncFlight;_notesSyncFlight=null;
 }
 
@@ -3344,7 +3353,7 @@ function renderNotes(){
       <textarea class="note-textarea"
         id="note-ta-${idx}"
         placeholder="Écris ta note ici… (Ctrl+S pour sauvegarder)"
-        oninput="autoResize(this)"
+        oninput="autoResize(this);noteInputChanged(${idx},this.value)"
         onkeydown="handleNoteKey(event,${idx})"
       >${esc(note.content||"")}</textarea>
       <div style="border-top:1px solid rgba(255,255,255,.06);margin-top:8px;padding-top:8px">
@@ -3389,12 +3398,15 @@ function addNote(){
   syncNotesToCloud();
 }
 
+let _noteInputTimer=null;
+function noteInputChanged(idx,value){if(!_notes[idx]||_notes[idx].content===value)return;_notes[idx].content=value;_notes[idx].updatedAt=new Date().toISOString();markNotesDirty();if(!saveNotesLocal(_notes))return;notesStatus("Brouillon sauvegardé localement");clearTimeout(_noteInputTimer);_noteInputTimer=setTimeout(()=>syncNotesToCloud(),1500);}
 function saveNote(idx){
   const ta = document.getElementById("note-ta-"+idx);
   if(!ta) return;
+  if(!_notes[idx])return;
   _notes[idx].content = ta.value;
   _notes[idx].updatedAt = new Date().toISOString();
-  markNotesDirty();saveNotesLocal(_notes);
+  clearTimeout(_noteInputTimer);markNotesDirty();if(!saveNotesLocal(_notes))return;
   const flash = document.getElementById("note-flash-"+idx);
   if(flash){ flash.classList.add("show"); setTimeout(()=>flash.classList.remove("show"), 2000); }
   syncNotesToCloud();
