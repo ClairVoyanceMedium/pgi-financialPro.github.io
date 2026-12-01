@@ -1566,15 +1566,19 @@ function macroRiskFor(m,term,now=Date.now()){
  const newsOk=term?.globalNews?.ok===true&&recent.length>0&&Number.isFinite(newsAge)&&newsAge>=-120000&&newsAge<=1200000;
  const symbol=String(m.s||m.symbol||"").toUpperCase(),name=String(m.n||m.name||"").toLowerCase();
  const type=m.c||m.category||"";
- const relevant=a=>{const title=(String(a.title||"")+" "+String(a.desc||"")).toLowerCase();const impacted=(a.impacted||[]).join(" ").toLowerCase();const parts=type==="Forex"||symbol.endsWith("=X")?["dollar","inflation","central bank","fed","ecb","taux","eur/usd","yen","forex","bce"]:type==="Crypto"||symbol.endsWith("-USD")?["bitcoin","crypto","fed","taux","inflation"]:type==="Commodité"||symbol.endsWith("=F")?["pétrole","oil","gaz","gas","gold","or","energy","sanction","inflation","geopolit"]:["indices","stocks","bourse","nasdaq","banque","fed","inflation","taux","recession"];return (name.length>=4&&title.includes(name))||parts.some(x=>title.includes(x)||impacted.includes(x));};
+ const relevant=a=>{const title=(String(a.title||"")+" "+String(a.desc||"")).toLowerCase();const impacted=(a.impacted||[]).join(" ").toLowerCase();const parts=type==="Forex"||symbol.endsWith("=X")?["dollar","inflation","central bank","fed","ecb","taux","eur/usd","yen","forex","bce"]:type==="Crypto"||symbol.endsWith("-USD")?["bitcoin","crypto","fed","taux","inflation"]:type==="Commodité"||symbol.endsWith("=F")?["pétrole","oil","gaz","gas","gold","lingot","xau","energy","sanction","inflation","geopolit"]:["indices","stocks","bourse","nasdaq","banque","fed","inflation","taux","recession"];return (name.length>=4&&title.includes(name))||parts.some(x=>title.includes(x)||impacted.includes(x));};
  const related=recent.filter(relevant).sort((a,b)=>(Number(b.riskScore)||0)-(Number(a.riskScore)||0));
  const highNews=related.some(a=>Number(a.riskScore)>=65&&now-Date.parse(a.pub)<=7200000);
  const calendar=term?.economicCalendar,items=Array.isArray(calendar?.items)?calendar.items:[];
- const calendarOk=calendar?.ok===true&&calendar.source&&calendar.source!=="none"&&items.length>0;
+ const calAge=now-Date.parse(calendar?.ts||"");
+ const covered=Array.isArray(calendar?.coverage)?calendar.coverage:[];
+ const supportedRegion=(!symbol.endsWith("=X")||/^(EUR|USD){2}=X$/.test(symbol))&&!/^(\^N225|\^FTSE|\^HSI|\^AXJO|\^STI|\^KS11|\^BSESN|\^BVSP)$/.test(symbol);
+ const partialOk=calendar?.partial!==true||(supportedRegion&&["BLS","BEA","Federal Reserve","BCE"].every(x=>covered.includes(x)));
+ const calendarOk=calendar?.ok===true&&calendar.source&&calendar.source!=="none"&&items.length>0&&Number.isFinite(calAge)&&calAge>=-120000&&calAge<=4500000&&partialOk;
  const day=new Date(now).toISOString().slice(0,10);
- const highEvents=items.filter(x=>String(x.impact).toLowerCase()==="fort").filter(x=>{const d=String(x.date||"");if(!d.startsWith(day))return false;const raw=d.includes("T")?d:(d+"T"+String(x.time||""));if(!/(Z|[+-]\d\d:\d\d)$/.test(raw))return true;const t=Date.parse(raw);return !Number.isFinite(t)||Math.abs(t-now)<=3600000;});
+ const highEvents=items.filter(x=>String(x.impact).toLowerCase()==="fort").filter(x=>{const d=String(x.date||"");const raw=d.includes("T")?d:(d+"T"+String(x.time||""));if(!/(Z|[+-]\d\d:\d\d)$/.test(raw))return d.startsWith(day);const t=Date.parse(raw);return Number.isFinite(t)&&Math.abs(t-now)<=3600000;});
  const risk=related.length?Math.max(...related.map(x=>Number(x.riskScore)||0)):null;
- const reasons=[!newsOk?"Actualités récentes non confirmées":highNews?"Actualité à risque élevé : "+String(related[0]?.title||"").slice(0,130):"Actualités vérifiées : "+recent.length+" titres datés (6 h)",!calendarOk?"Calendrier macro non confirmé":highEvents.length?"Publication macro importante proche ou horaire incertain : "+String(highEvents[0]?.event||"").slice(0,100):"Calendrier macro contrôlé ; aucun événement fort proche identifié"];
+ const reasons=[!newsOk?"Actualités récentes non confirmées":highNews?"Actualité à risque élevé : "+String(related[0]?.title||"").slice(0,130):"Actualités vérifiées : "+recent.length+" titres datés (6 h)",!calendarOk?"Calendrier macro incomplet pour cet instrument":highEvents.length?"Publication macro importante proche ou horaire incertain : "+String(highEvents[0]?.event||"").slice(0,100):calendar.partial?"Calendrier institutionnel US/BCE : couverture partielle, aucun événement proche identifié":"Calendrier macro contrôlé ; aucun événement fort proche identifié"];
  if(related[0]&&newsOk)reasons.push("Actualité liée : "+String(related[0].title).slice(0,140)+" ("+String(related[0].source)+")");
  const y=term?.yieldCurve;
  if(y?.ok===true&&y.spread10y2y!=null&&Number.isFinite(+y.spread10y2y))reasons.push("Courbe des taux 10 ans/2 ans : "+Number(y.spread10y2y).toFixed(2)+" (contexte, non signal direct)");
@@ -1608,7 +1612,7 @@ function showOpportunityFlash(o){
 }
 
 function quantScorePro(q, newsRisk, yieldSpread){
-  // Heuristic ranking only. This score is not a calibrated probability.
+  // Technical ranking, not a calibrated probability or a validated trading strategy.
   const positive=v=>v!=null&&v!==""&&Number.isFinite(+v)&&+v>0?+v:null;
   const finite=v=>v!=null&&v!==""&&Number.isFinite(+v)?+v:null;
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -1620,25 +1624,31 @@ function quantScorePro(q, newsRisk, yieldSpread){
   const volRatio=vol!=null&&avg!=null&&vol!==avg?vol/avg:null;
   const dayRange=high!=null&&low!=null&&high>low&&price!=null&&price>=low&&price<=high?high-low:null;
   const trend=wHigh!=null&&wLow!=null&&wHigh>wLow&&price!=null&&price>=wLow&&price<=wHigh?clamp((price-wLow)/(wHigh-wLow)*2-1,-1,1):null;
-  const gap=open!=null&&prev!=null?100*(open-prev)/prev:null;
-  const momentum=pct==null?null:clamp(pct/2,-1,1);
+  const momentum=dayRange&&prev!=null?clamp((price-prev)/dayRange,-1,1):null;
+  const position=dayRange?clamp((price-low)/dayRange*2-1,-1,1):null;
+  const session=dayRange&&open!=null&&open>=low&&open<=high?clamp((price-open)/dayRange,-1,1):null;
   const factors=[];
-  if(momentum!=null)factors.push([momentum,0.50]);
-  if(trend!=null)factors.push([trend,0.30]);
-  if(gap!=null&&open!==price)factors.push([clamp(gap/2,-1,1),0.10]);
-  if(volRatio!=null&&momentum!=null)factors.push([Math.sign(momentum)*clamp((volRatio-1)/2,0,1),0.10]);
+  if(momentum!=null)factors.push([momentum,.40]);
+  if(position!=null)factors.push([position,.25]);
+  if(session!=null)factors.push([session,.20]);
+  if(trend!=null)factors.push([trend,.10]);
+  if(volRatio!=null&&momentum!=null)factors.push([Math.sign(momentum)*clamp((volRatio-1)/2,0,1),.05]);
   const coverage=factors.reduce((a,f)=>a+f[1],0),evidence=factors.reduce((a,f)=>a+f[0]*f[1],0);
-  const risk=finite(newsRisk),riskFactor=risk==null?0.85:1-clamp((risk-30)/100,0,0.5);
+  const risk=finite(newsRisk),riskFactor=risk==null?.85:1-clamp((risk-30)/100,0,.5);
   const conviction=Math.round(clamp(Math.abs(evidence)*100*riskFactor,0,100));
   const prob=Math.round(clamp(50+conviction/2,50,100));
-  const direction=price==null||pct==null||dayRange==null||coverage<0.7||conviction<20?"ATTENTE":evidence>0?"ACHAT":"VENTE";
-  const active=direction!=="ATTENTE",distance=dayRange==null?null:Math.min(dayRange,price*0.2);
+  const aligned=momentum!=null&&position!=null&&session!=null&&Math.abs(momentum)>=.15&&Math.abs(position)>=.2&&Math.abs(session)>=.1&&Math.sign(momentum)===Math.sign(position)&&Math.sign(momentum)===Math.sign(session)&&Math.sign(evidence)===Math.sign(momentum);
+  const consistent=price!=null&&prev!=null&&pct!=null&&Math.abs((price-prev)/prev*100-pct)<=Math.max(.05,Math.abs(pct)*.05);
+  const direction=!consistent||dayRange==null||coverage<.84||!aligned||conviction<20?"ATTENTE":evidence>0?"ACHAT":"VENTE";
+  const active=direction!=="ATTENTE",distance=dayRange==null?null:Math.min(dayRange,price*.2);
   const target=active?price+(direction==="ACHAT"?1:-1)*distance*2.5:null;
   const stop=active?price-(direction==="ACHAT"?1:-1)*distance:null;
-  const raisons=["Score indicatif non calibré — aucune probabilité de réussite mesurée.",pct==null?"Variation indisponible":"Variation observée : "+pct.toFixed(2)+"%"];
+  const raisons=["Score technique non calibré ; niveaux illustratifs, pas une probabilité ni un objectif garanti.",pct==null?"Variation indisponible":"Variation observée : "+pct.toFixed(2)+"%"];
+  if(position!=null)raisons.push("Position dans la fourchette de séance : "+Math.round((position+1)*50)+"%");
+  if(momentum!=null)raisons.push("Variation rapportée à la fourchette réelle de séance : "+Math.round(momentum*100)+"%");
   if(trend!=null)raisons.push("Position dans la fourchette 52 semaines : "+Math.round((trend+1)*50)+"%");
   if(volRatio!=null)raisons.push("Volume relatif : "+volRatio.toFixed(2)+"x");
-  if(!active)raisons.push("Abstention : données insuffisantes ou signal trop faible.");
+  if(!active)raisons.push("Abstention : données insuffisantes, incohérentes ou mouvements non convergents.");
   return {direction,prob,conviction,score:50+50*evidence,entry:active?price:null,target,stop,rr:active?"2.5:1":"—",raisons,rsi:null,volRatio,pct,dayRange,convLabel:conviction>=60?"Forte":conviction>=35?"Modérée":"Faible",trendBull:trend!=null&&trend>0.1,trendBear:trend!=null&&trend< -0.1};
 }
 let _scannerBusy=false,_scannerLast=0,_scannerStarted=false;
