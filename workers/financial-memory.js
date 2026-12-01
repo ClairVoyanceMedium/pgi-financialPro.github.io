@@ -1,0 +1,88 @@
+
+const VERSION="memory-v1.0";
+const SYMBOLS=Object.freeze("EURUSD=X GBPUSD=X USDJPY=X EURJPY=X GBPJPY=X USDCHF=X AUDUSD=X USDCAD=X EURGBP=X NZDUSD=X GC=F SI=F PA=F PL=F CL=F BZ=F NG=F HG=F CC=F CT=F ZW=F ZC=F ^FCHI ^GDAXI ^NDX ^GSPC ^DJI ^VIX ^FTSE DX-Y.NYB BTC-USD ETH-USD SOL-USD XRP-USD XLM-USD BNB-USD ADA-USD DOT-USD NVDA AAPL MSFT TSLA AMZN META MC.PA TTE.PA AIR.PA SAN.PA AMD".split(" "));
+const nowSec=()=>Math.floor(Date.now()/1000);
+const valid=x=>typeof x==="number"&&Number.isFinite(x)&&x>0;
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const sigmoid=x=>1/(1+Math.exp(-clamp(x,-30,30)));
+const price=r=>valid(r.adj_close)?r.adj_close:r.close;
+function features(rows,i){
+ if(i<20)return null;
+ const p=price(rows[i]),p5=price(rows[i-5]),p20=price(rows[i-20]);
+ if(![p,p5,p20].every(valid))return null;
+ let ss=0;
+ for(let j=i-9;j<=i;j++){const a=price(rows[j]),b=price(rows[j-1]);if(!valid(a)||!valid(b))return null;const r=Math.log(a/b);if(Math.abs(r)>.35)return null;ss+=r*r;}
+ return [Math.log(p/p5),Math.log(p/p20),Math.sqrt(ss/10)];
+}
+function loss(list,fn){let ll=0,bs=0;const bins=Array.from({length:5},()=>[0,0,0]);for(const r of list){const p=clamp(fn(r.x),.001,.999);ll-=r.y*Math.log(p)+(1-r.y)*Math.log(1-p);bs+=(p-r.y)**2;const b=bins[Math.min(4,Math.floor(p*5))];b[0]++;b[1]+=p;b[2]+=r.y;}return {logloss:ll/list.length,brier:bs/list.length,ece:bins.reduce((s,b)=>s+Math.abs(b[1]-b[2]),0)/list.length};}
+function fit(rows){
+ const data=[];
+ for(let i=20;i<rows.length-1;i++){const x=features(rows,i),p=price(rows[i]),n=price(rows[i+1]);if(!x||!valid(n)||!valid(p)||Math.abs(Math.log(n/p))>.35)continue;data.push({x,y:n>p?1:0});}
+ if(data.length<500)return null;
+ const a=Math.floor(data.length*.6),b=Math.floor(data.length*.8);
+ const tr=data.slice(0,a),va=data.slice(a,b),te=data.slice(b);
+ if(te.length<100)return null;
+ const mean=[0,0,0],sd=[0,0,0];for(const r of tr)for(let j=0;j<3;j++)mean[j]+=r.x[j]/tr.length;
+ for(const r of tr)for(let j=0;j<3;j++)sd[j]+=(r.x[j]-mean[j])**2/tr.length;
+ for(let j=0;j<3;j++)sd[j]=Math.max(Math.sqrt(sd[j]),1e-6);
+ const z=x=>x.map((v,j)=>clamp((v-mean[j])/sd[j],-5,5));
+ const samples=tr.map(r=>({x:z(r.x),y:r.y}));
+ const prior=clamp((tr.reduce((s,r)=>s+r.y,0)+1)/(tr.length+2),.01,.99);
+ const w=[Math.log(prior/(1-prior)),0,0,0];
+ for(let k=0;k<60;k++){let g0=0,g1=0,g2=0,g3=0;for(const r of samples){const e=sigmoid(w[0]+w[1]*r.x[0]+w[2]*r.x[1]+w[3]*r.x[2])-r.y;g0+=e;g1+=e*r.x[0];g2+=e*r.x[1];g3+=e*r.x[2];}w[0]-=.12*g0/tr.length;for(let j=1;j<=3;j++)w[j]-=.12*([0,g1,g2,g3][j]/tr.length+.04*w[j]);}
+ const raw=x=>{const t=z(x);return sigmoid(w[0]+w[1]*t[0]+w[2]*t[1]+w[3]*t[2]);};
+ let weight=0,best=loss(va,()=>prior).logloss;for(const v of [.25,.5,.75,1]){const l=loss(va,x=>v*raw(x)+(1-v)*prior).logloss;if(l<best){best=l;weight=v;}}
+ const predict=x=>weight*raw(x)+(1-weight)*prior;
+ const baseline=loss(te,()=>prior),holdout=loss(te,predict);
+ const validated=weight>0&&holdout.logloss<baseline.logloss-.002&&holdout.brier<=baseline.brier&&holdout.ece<=.10;
+ const latest=features(rows,rows.length-1);
+ return {version:VERSION,train:tr.length,validation:va.length,holdoutCount:te.length,prior,weight,holdout,baseline,validated,asof:rows.at(-1).session_ts,pUp:validated&&latest?predict(latest):null,mean,sd,w,horizonSessions:1};
+}
+async function ingest(env,symbol,state){
+ const now=nowSec();const db=env.FINANCE_MEMORY;
+ await db.prepare("INSERT INTO ingest_state(symbol,last_attempt) VALUES(?,?) ON CONFLICT(symbol) DO UPDATE SET last_attempt=excluded.last_attempt").bind(symbol,now).run();
+ try{
+  const range=state?.last_success?"1mo":"3y";
+  const url="https://query1.finance.yahoo.com/v8/finance/chart/"+encodeURIComponent(symbol)+"?interval=1d&range="+range;
+  const r=await fetch(url,{headers:{"Accept":"application/json","User-Agent":"Mozilla/5.0 PGI Financial Pro"},signal:AbortSignal.timeout(12000)});
+  if(!r.ok)throw Error("Provider HTTP "+r.status);
+  const j=await r.json(),a=j?.chart?.result?.[0],q=a?.indicators?.quote?.[0],t=a?.timestamp||[],adj=a?.indicators?.adjclose?.[0]?.adjclose||[];
+  if(!q||!t.length)throw Error("No candles returned");
+  const regular=a?.meta?.currentTradingPeriod?.regular;
+  const bars=[];
+  for(let i=0;i<t.length;i++){const ts=Number(t[i]);const complete=i<t.length-1||now-ts>=86400||(regular&&regular.start<=ts&&ts<=regular.end&&regular.end<=now&&regular.end-regular.start<=172800);if(!complete||!Number.isInteger(ts)||ts<=0||ts>now)continue;
+   const o=q.open?.[i],h=q.high?.[i],l=q.low?.[i],c=q.close?.[i];if(![o,h,l,c].every(valid)||h<l||o<l||o>h||c<l||c>h)continue;
+   const v=q.volume?.[i];bars.push([ts,o,h,l,c,valid(adj[i])?adj[i]:null,Number.isFinite(v)&&v>=0?Math.round(v):null]);}
+  if(!bars.length)throw Error("No complete valid candles");
+  const ins="INSERT INTO market_daily(symbol,session_ts,open,high,low,close,adj_close,volume,source,collected_at) SELECT ?,json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]'),json_extract(value,'$[6]'),'Yahoo Finance daily',? FROM json_each(?) WHERE 1 ON CONFLICT(symbol,session_ts) DO UPDATE SET open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,adj_close=excluded.adj_close,volume=excluded.volume,collected_at=excluded.collected_at WHERE market_daily.open IS NOT excluded.open OR market_daily.high IS NOT excluded.high OR market_daily.low IS NOT excluded.low OR market_daily.close IS NOT excluded.close OR market_daily.adj_close IS NOT excluded.adj_close OR market_daily.volume IS NOT excluded.volume";
+  for(let i=0;i<bars.length;i+=150)await db.prepare(ins).bind(symbol,now,JSON.stringify(bars.slice(i,i+150))).run();
+  const rr=await db.prepare("SELECT session_ts,close,adj_close FROM market_daily WHERE symbol=? ORDER BY session_ts DESC LIMIT 1000").bind(symbol).all();
+  const rows=(rr.results||[]).reverse();
+  await db.prepare("UPDATE ingest_state SET last_success=?,rows_added=?,last_error=NULL WHERE symbol=?").bind(now,rows.length,symbol).run();
+  const model=fit(rows);
+  if(model)await db.prepare("INSERT INTO model_state(symbol,model_version,trained_at,train_count,validation_count,holdout_count,payload) VALUES(?,?,?,?,?,?,?) ON CONFLICT(symbol) DO UPDATE SET model_version=excluded.model_version,trained_at=excluded.trained_at,train_count=excluded.train_count,validation_count=excluded.validation_count,holdout_count=excluded.holdout_count,payload=excluded.payload").bind(symbol,VERSION,now,model.train,model.validation,model.holdoutCount,JSON.stringify(model)).run();
+  const pending=await db.prepare("SELECT asof_ts,issued_at,model_version,horizon_sessions FROM forecast_log WHERE symbol=? AND status='pending' ORDER BY asof_ts LIMIT 30").bind(symbol).all();
+  const idx=new Map(rows.map((x,i)=>[x.session_ts,i]));
+  for(const p of pending.results||[]){const i=idx.get(p.asof_ts);if(i==null||!rows[i+p.horizon_sessions])continue;const n=rows[i+p.horizon_sessions],outcome=price(n)/price(rows[i])-1;await db.prepare("UPDATE forecast_log SET status=?,realized_return=?,realized_ts=? WHERE symbol=? AND asof_ts=? AND horizon_sessions=? AND model_version=?").bind(n.session_ts>p.issued_at?"resolved":"late",outcome,n.session_ts,symbol,p.asof_ts,p.horizon_sessions,p.model_version).run();}
+  if(model?.validated&&model.pUp!=null&&model.asof===t.at(-1)&&now-model.asof<129600)await db.prepare("INSERT OR IGNORE INTO forecast_log(symbol,asof_ts,horizon_sessions,model_version,p_up,reference_close,issued_at) VALUES(?,?,?,?,?,?,?)").bind(symbol,model.asof,1,VERSION,model.pUp,price(rows.at(-1)),now).run();
+ }catch(e){await db.prepare("UPDATE ingest_state SET last_error=? WHERE symbol=?").bind(String(e.message).slice(0,200),symbol).run();}
+}
+async function refresh(env){
+ const result=await env.FINANCE_MEMORY.prepare("SELECT symbol,last_attempt,last_success FROM ingest_state").all(),states=new Map((result.results||[]).map(x=>[x.symbol,x]));
+ const eligible=SYMBOLS.filter(s=>nowSec()-(states.get(s)?.last_attempt||0)>20*3600).sort((a,b)=>(states.get(a)?.last_attempt||0)-(states.get(b)?.last_attempt||0)).slice(0,3);
+ for(const symbol of eligible)await ingest(env,symbol,states.get(symbol));
+}
+export default {
+ async scheduled(event,env,ctx){ctx.waitUntil(refresh(env));},
+ async fetch(req,env,ctx){
+  const u=new URL(req.url);
+  const headers={"Content-Type":"application/json; charset=utf-8","Access-Control-Allow-Origin":"https://clairvoyancemedium.github.io","Cache-Control":"public,max-age=600"};
+  if(req.method!=="GET")return new Response(JSON.stringify({error:"Read only"}),{status:405,headers});
+  if(u.pathname==="/health")return new Response(JSON.stringify({ok:true,version:VERSION,universe:SYMBOLS.length,memory:!!env.FINANCE_MEMORY}),{headers});
+  if(u.pathname!=="/models")return new Response(JSON.stringify({error:"Not found"}),{status:404,headers});
+  const key=new Request(u.origin+"/models");try{const cached=await caches.default.match(key);if(cached)return cached;}catch{}
+  const r=await env.FINANCE_MEMORY.prepare("SELECT symbol,trained_at,payload FROM model_state").all();
+  const models=(r.results||[]).map(x=>{const p=JSON.parse(x.payload);return {symbol:x.symbol,trainedAt:x.trained_at,asof:p.asof,horizonSessions:p.horizonSessions,validated:p.validated,pUp:p.validated?p.pUp:null,holdoutCount:p.holdoutCount,holdout:p.holdout,baseline:p.baseline};});
+  const res=new Response(JSON.stringify({version:VERSION,models}),{headers});ctx.waitUntil(caches.default.put(key,res.clone()).catch(()=>{}));return res;
+ }
+};
