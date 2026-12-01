@@ -514,6 +514,14 @@ argent</textarea>
     <button class="btn btn-cyan btn-block" onclick="saveSettings()">Tester la connexion</button>
   </div>
   <div class="card">
+    <h3>Accès privé PGI</h3>
+    <div class="small">Notes cloud et alertes réservées au propriétaire. Secret PGI_ADMIN_TOKEN dans le Worker principal, différent de la clé Sheets.</div>
+    <label>Clé privée de session</label><input id="privateTokenInput" type="password" autocomplete="off" placeholder="Clé privée Cloudflare">
+    <button class="btn btn-cyan btn-block" onclick="connectPrivate()">Autoriser cet appareil</button>
+    <button class="btn btn-block" onclick="disconnectPrivate()">Fermer l’accès privé</button>
+    <div id="privateAccessStatus" class="small"></div>
+  </div>
+  <div class="card">
     <h3>Provider IA</h3>
     <label>Provider principal</label>
     <select id="aiProvider" onchange="toggleCustomProvider()">
@@ -935,10 +943,26 @@ const DEFAULT_SUGGESTIONS = [
 
 function W(){ return (localStorage.getItem(LS.worker)||DEFAULT_WORKER).replace(/\/+$/,""); }
 function aiProvider(){ const p=localStorage.getItem(LS.provider)||"groq"; return p==="custom"?(localStorage.getItem(LS.customName)||"custom"):p; }
-function getAiKey(){ return localStorage.getItem(LS.aiKey)||""; }
+function getAiKey(){ return W()===DEFAULT_WORKER?(localStorage.getItem(LS.aiKey)||""):""; }
 
+function privateRoute(path){return /^(\/api\/notes|\/alerts\/|\/settings(?:\?|$)|\/cron\/run)/.test(path);}
+function privateToken(){try{return sessionStorage.getItem("pgi_admin_session")||"";}catch{return "";}}
+async function connectPrivate(){
+ const el=document.getElementById("privateAccessStatus"),input=document.getElementById("privateTokenInput");
+ const token=input?.value.trim()||privateToken();
+ if(W()!==DEFAULT_WORKER){if(el)el.textContent="Accès privé réservé au Worker PGI officiel.";return;}
+ if(token.length<32){if(el)el.textContent="Clé privée de 32 caractères minimum requise.";return;}
+ try{
+  const r=await fetch(DEFAULT_WORKER+"/alerts/status",{headers:{Authorization:"Bearer "+token},cache:"no-store",signal:AbortSignal.timeout(12000)});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||"Accès refusé");
+  sessionStorage.setItem("pgi_admin_session",token);if(input)input.value="";if(el)el.textContent="Accès privé autorisé pour cette session.";
+ }catch(e){if(el)el.textContent=e.message;}
+}
+function disconnectPrivate(){sessionStorage.removeItem("pgi_admin_session");const el=document.getElementById("privateAccessStatus");if(el)el.textContent="Accès privé fermé.";}
 async function api(path, opts={}){
-  const r = await fetch(W()+path, {...opts, signal:opts.signal||AbortSignal.timeout(45000), headers:{...(opts.body!=null?{"Content-Type":"application/json"}:{}),...(opts.headers||{})}});
+  const priv=privateRoute(path),token=privateToken();
+  if(priv&&W()!==DEFAULT_WORKER)throw Error("Accès privé réservé au Worker PGI officiel.");
+  if(priv&&!token)throw Error("Accès privé : connecte-toi dans Réglages.");
+  const r = await fetch(W()+path, {...opts, cache:priv?"no-store":opts.cache, signal:opts.signal||AbortSignal.timeout(45000), headers:{...(opts.body!=null?{"Content-Type":"application/json"}:{}),...(opts.headers||{}),...(priv?{Authorization:"Bearer "+token}:{})}});
   const d = await r.json().catch(()=>({error:"Réponse non JSON"}));
   if(!r.ok||d.ok===false||d.success===false||d.error) throw new Error(d.error||d.message||"Erreur API "+r.status);
   return d;
@@ -963,7 +987,8 @@ function showScreen(name){
   Object.values(SCREENS_MAP).forEach(id=>{const el=document.getElementById(id); if(el) el.classList.remove("active");});
   const target=document.getElementById(SCREENS_MAP[name]||SCREENS_MAP.home);
   if(target){ target.classList.add("active"); window.scrollTo(0,0); }
-  if(name==="alertes") loadAlertStatus();
+  if(name==="alertes") loadAlertStatus(true);
+  if(name==="reglages"){const el=document.getElementById("privateAccessStatus");if(el)el.textContent=privateToken()?"Clé de session présente":"Accès privé non autorisé dans cette session";health();}
   if(name==="terminal") loadTerminal();
   if(name==="charts"){const input=document.getElementById("chartSymbolInput");if(input&&!input.value.trim())input.value=chartCurrentSymbol||"^FCHI";if(input?.value.trim())loadChart();}
   if(name==="marches")loadMarkets();
@@ -1611,10 +1636,12 @@ function expireOpportunityFlash(box){
  clearInterval(_flashClock);_flashClock=null;
 }
 function showOpportunityFlash(o){
- if(document.hidden||document.getElementById("pgiOpportunityFlash"))return;
+ if(document.hidden)return;
+ const current=document.getElementById("pgiOpportunityFlash");if(current&&current.dataset.expired!=="1")return;
  const now=Date.now(),d=flashDetails(o,now);if(!d)return;
  const key=o.symbol+"|"+o.direction+"|"+(o.benter?"benter":"classic");
  if(now-_flashLast<300000||now-(_flashKeys.get(key)||0)<1800000)return;
+ if(current)dismissOpportunityFlash();
  for(const [k,v] of _flashKeys)if(now-v>86400000)_flashKeys.delete(k);
  _flashLast=now;_flashKeys.set(key,now);
  const box=document.createElement("aside"),dc=d.buy?"#00ff88":"#ff3b6b";
@@ -2468,6 +2495,8 @@ async function saveAlerts(){
     trackedText:document.getElementById("alertTracked").value,
     provider:aiProvider(), apiKey:getAiKey()
   };
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim())||!Number.isFinite(body.scanFrequencyHours)||body.scanFrequencyHours<.083||body.scanFrequencyHours>720||!Number.isFinite(body.threshold)||body.threshold<50||body.threshold>95){alert("Vérifie l’adresse e-mail, la fréquence et le seuil.");return;}
+  delete body.apiKey; // The quantitative alert engine does not need an AI key.
   try{ await api("/alerts/config",{method:"POST",body:JSON.stringify(body)}); await loadAlertStatus(); }
   catch(e){ alert("Erreur : "+e.message); }
 }
@@ -2487,14 +2516,15 @@ async function testEmail(){
   }
 }
 async function runCronNow(){
-  try{ await api("/cron/run",{method:"POST",body:"{}"}); await loadAlertStatus(); }
+  try{const d=await api("/cron/run",{method:"POST",body:"{}"});await loadAlertStatus();if(d.cron?.skipped||d.cron?.reason)alert(d.cron.reason||"Scan non exécuté");else if(d.cron?.ok)alert("Scan terminé : "+(d.cron.count||0)+" signal(s), "+(d.cron.sent?"email envoyé":"aucun email envoyé"));}
   catch(e){ alert("Erreur : "+e.message); }
 }
-async function loadAlertStatus(){
+async function loadAlertStatus(hydrate=false){
   const res=document.getElementById("alertStatus");
   if(!res) return;
   try{
     const d=await api("/alerts/status");
+    if(hydrate&&d.config){for(const [id,key] of [["alertEmail","email"],["alertFreq","scanFrequencyHours"],["alertThreshold","threshold"],["alertTracked","trackedText"]]){const e=document.getElementById(id);if(e&&d.config[key]!=null)e.value=d.config[key];}}
     const sg=document.getElementById("stGmail");
     if(sg){ sg.className=d.resend_configured?"pill ok":"pill warn"; sg.textContent=d.resend_configured?"Resend OK":"Resend non configuré"; }
     res.innerHTML=`<div class="card">
@@ -2526,7 +2556,8 @@ async function saveSettings(){
   const ak=document.getElementById("aiKey");
   const cpn=document.getElementById("customProviderName");
   const cpe=document.getElementById("customProviderEndpoint");
-  if(wu) localStorage.setItem(LS.worker,wu.value.trim());
+  if(wu){const raw=wu.value.trim()||DEFAULT_WORKER;let u;try{u=new URL(raw);if(u.protocol!=="https:"||u.username||u.password||u.search||u.hash||u.pathname!=="/")throw Error();}catch{alert("Saisis une URL HTTPS valide du Worker, sans chemin ni identifiants.");return;}const target=u.origin;if(target!==DEFAULT_WORKER&&!confirm("Cette URL n’est pas le Worker PGI officiel. Des données peuvent être transmises à ce service. Continuer ?"))return;localStorage.setItem(LS.worker,target);wu.value=target;}
+  if(ap?.value==="custom"){alert("Le fournisseur personnalisé n’est pas pris en charge par le Worker actuel. Choisis un fournisseur intégré.");return;}
   if(ap) localStorage.setItem(LS.provider,ap.value);
   if(ak) localStorage.setItem(LS.aiKey,ak.value.trim());
   if(cpn) localStorage.setItem(LS.customName,cpn.value.trim());
@@ -2576,7 +2607,8 @@ async function loadTerminal(){
   try{
     const d=await api("/terminal");
     const st=document.getElementById("stTerminal");
-    if(st){st.textContent="Terminal OK";st.className="pill ok";}
+    const modules=["economicCalendar","centralRates","yieldCurve","correlations","sectorHeatmap","earnings","globalNews"],ok=modules.filter(k=>d[k]?.ok===true).length;
+    if(st){st.textContent="Terminal "+ok+"/7";st.className="pill "+(ok===7?"ok":"warn");}
     res.innerHTML=renderTerminal(d);
     const articles=(d.globalNews?.articles||[]).slice(0,15);
     translateBatch(articles.map(a=>a.title||""), (i,tr)=>{
@@ -2645,7 +2677,7 @@ function renderTerminal(d){
 
   const ratesSection=`<div class="card" style="margin-bottom:10px" id="sec-rates">
     <h3>🏦 Taux directeurs banques centrales</h3>
-    <p class="small" style="margin-bottom:8px">Taux directeurs live (Fed via FRED) + taux de référence connus pour les autres banques. Un taux élevé = politique restrictive = pression baissière sur les actions.</p>
+    <p class="small" style="margin-bottom:8px">Taux directeurs : observations officielles datées. Les taux anciens ou non documentés ne sont pas présentés comme actuels.</p>
     ${rates.note?`<div style="font-size:9.5px;color:#fff200;background:rgba(255,242,0,.06);border:1px solid rgba(255,242,0,.2);border-radius:7px;padding:5px 9px;margin-bottom:8px">${esc(rates.note)}</div>`:""}
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:7px">
       ${(rates.rates||[]).map(r=>{
@@ -2654,13 +2686,13 @@ function renderTerminal(d){
         const rateColor=r.rate!=null?(r.rate>=4.5?"#ff3b6b":r.rate>=2?"#fff200":"#00ff88"):"#6b7a99";
         const trend=noteHasHike?"↑":noteHasCut?"↓":"→";
         const trendC=noteHasHike?"#ff3b6b":noteHasCut?"#00ff88":"#6b7a99";
-        const isLive=r.source&&r.source.includes("live");
+        const recent=r.date&&Number.isFinite(Date.parse(r.date))&&Date.now()-Date.parse(r.date)<=45*86400000&&Date.now()>=Date.parse(r.date);const isLive=false;
         return `<div style="background:rgba(255,255,255,.025);border:1px solid ${isLive?"rgba(0,212,255,.25)":"#1c2d48"};border-radius:9px;padding:9px;text-align:center">
           <div style="font-size:9px;color:#6b7a99;font-weight:700;text-transform:uppercase;letter-spacing:.5px">${esc(r.bank)}${isLive?` <span style="color:#00d4ff;font-size:7px">LIVE</span>`:""}</div>
           <div style="font-size:8px;color:#6b7a99;margin-bottom:3px">${esc(r.area)}</div>
-          <div style="font-family:'JetBrains Mono',monospace;font-size:19px;font-weight:700;color:${rateColor}">${r.rate!=null?r.rate+"%":"N/A"} <span style="font-size:13px;color:${trendC}">${trend}</span></div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:19px;font-weight:700;color:${rateColor}">${r.rate!=null&&recent?esc(r.rate)+"%":"N/A"} <span style="font-size:13px;color:${trendC}">${trend}</span></div>
           ${r.date?`<div style="font-size:8px;color:#6b7a99;margin-top:2px">${esc(r.date)}</div>`:""}
-          ${r.note?`<div style="font-size:8px;color:#6b7a99;margin-top:2px;line-height:1.3">${esc(r.note)}</div>`:""}
+          <div style="font-size:8px;color:#6b7a99;margin-top:2px">${esc(r.source||"Source inconnue")} · ${recent?"Observation récente":"Ancien / indisponible"}</div>
         </div>`;
       }).join("")||"<div class='small'>Aucun taux disponible.</div>"}
     </div>
@@ -2741,7 +2773,7 @@ function renderTerminal(d){
             <span id="tna-${ai}" style="font-size:10.5px;font-weight:700;color:#e8eefc;flex:1;line-height:1.35">${esc(a.title)}</span>
             <div style="display:flex;gap:4px;align-items:center;flex-shrink:0">
               <span style="font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:800;color:${c}">${sc}</span>
-              <span style="font-size:9.5px;font-weight:800;color:${ndc};background:${ndc}18;border-radius:4px;padding:1px 5px;font-family:'JetBrains Mono',monospace">${nd} ${np}%</span>
+              <span style="font-size:9.5px;font-weight:800;color:${ndc};background:${ndc}18;border-radius:4px;padding:1px 5px;font-family:'JetBrains Mono',monospace">À SURVEILLER</span>
             </div>
           </div>
           <div style="font-size:9.5px;color:#6b7a99">${esc(a.source||"")} · ${esc(timeAgo(a.pub))} · ${esc((a.impacted||[]).slice(0,3).join(", ")||"—")}</div>
@@ -2789,7 +2821,7 @@ function renderTerminal(d){
     ${(eco.items||[]).length?`<div style="display:flex;flex-direction:column;gap:5px" id="calList" data-items="${esc(JSON.stringify((eco.items||[]).slice(0,60)))}">
       ${(eco.items||[]).slice(0,35).map(e=>{
         const ic=e.impact==="fort"?"#ff3b6b":e.impact==="moyen"?"#fff200":"#6b7a99";
-        const dir=e.direction||getEventDirection(e.event,e.impact,e.actual,e.consensus,e.country).dir;
+        const dir="ATTENTE";
         const prob=null;
         const dc=dir==="ACHAT"?"#00ff88":dir==="VENTE"?"#ff3b6b":"#fff200";
         const dbg=dir==="ACHAT"?"rgba(0,255,136,.12)":dir==="VENTE"?"rgba(255,59,107,.12)":"rgba(255,242,0,.08)";
@@ -2830,7 +2862,7 @@ function renderTerminal(d){
     </div>`:"<div class='small'>Ajoute FINNHUB_API_KEY ou FMP_API_KEY pour les résultats d'entreprises.</div>"}
   </div>`;
 
-  if(eco.items?.length) _calItems = eco.items.slice(0,60);
+  _calItems = (eco.items||[]).slice(0,60);
   return kpiSection+themesSection+ratesSection+yieldSection+heatSection+corrSection+newsSection+ecoSection+earnSection;
 }
 
@@ -2850,13 +2882,13 @@ function filterCalendar(){
   const filtered=_calItems.filter(e=>{
     if(impact!=="all" && e.impact!==impact) return false;
     if(country!=="all" && !(e.country||"").toUpperCase().includes(country)) return false;
-    const eDir=e.direction||getEventDirection(e.event,e.impact,e.actual,e.consensus,e.country).dir;
+    const eDir="ATTENTE";
     if(dir!=="all" && eDir!==dir) return false;
     return true;
   });
   calList.innerHTML=filtered.length?filtered.slice(0,40).map(e=>{
     const ic=e.impact==="fort"?"#ff3b6b":e.impact==="moyen"?"#fff200":"#6b7a99";
-    const eDir=e.direction||getEventDirection(e.event,e.impact,e.actual,e.consensus,e.country).dir;
+    const eDir="ATTENTE";
     const eProb=e.probability||getEventDirection(e.event,e.impact,e.actual,e.consensus,e.country).prob;
     const dc=eDir==="ACHAT"?"#00ff88":eDir==="VENTE"?"#ff3b6b":"#fff200";
     const dbg=eDir==="ACHAT"?"rgba(0,255,136,.12)":eDir==="VENTE"?"rgba(255,59,107,.12)":"rgba(255,242,0,.08)";
@@ -2873,7 +2905,7 @@ function filterCalendar(){
           ${e.actual?`<span style="color:#6b7a99">Réel: <span style="font-family:'JetBrains Mono',monospace;color:#00d4ff;font-weight:700">${esc(e.actual)}</span></span>`:""}
           ${e.previous?`<span style="color:#6b7a99">Préc: <span style="font-family:'JetBrains Mono',monospace">${esc(e.previous)}</span></span>`:""}
         </div>
-        <div style="display:inline-flex;align-items:center;gap:4px;background:${dbg};border:1px solid ${dc}44;border-radius:5px;padding:2px 8px;font-size:10px;font-weight:800;color:${dc};font-family:'JetBrains Mono',monospace;flex-shrink:0">${eDir} ${eProb}%</div>
+        <div style="display:inline-flex;align-items:center;gap:4px;background:${dbg};border:1px solid ${dc}44;border-radius:5px;padding:2px 8px;font-size:10px;font-weight:800;color:${dc};font-family:'JetBrains Mono',monospace;flex-shrink:0">${eDir==="ATTENTE"?"À SURVEILLER":"BIAIS INDICATIF "+esc(eDir)}</div>
       </div>
     </div>`;
   }).join(""):`<div class="small" style="padding:10px 0">Aucun événement pour ces filtres.</div>`;
@@ -3001,9 +3033,11 @@ function makeSubChart(LWC,cId,h=100){
   return LWC.createChart(el,{width:el.offsetWidth||window.innerWidth-24,height:h,layout:{background:{type:"solid",color:"rgba(4,6,14,.99)"},textColor:"#6b7a99"},grid:{vertLines:{color:"rgba(255,255,255,.03)"},horzLines:{color:"rgba(255,255,255,.03)"}},rightPriceScale:{borderColor:"rgba(255,255,255,.06)"},timeScale:{borderColor:"rgba(255,255,255,.06)",timeVisible:true},crosshair:{mode:1},handleScroll:true,handleScale:true});
 }
 function renderChart(candles){
+  const requestId=_chartRequest;
   return new Promise((resolve,reject)=>{
     loadLWC(LWC=>{
       try{
+      if(requestId!==_chartRequest){resolve();return;}
       const container=document.getElementById("chartCanvas");
       if(!container){resolve();return;}
       if(chartInstance){try{chartInstance.remove();}catch{}chartInstance=null;chartSeries=null;}
@@ -3258,26 +3292,31 @@ function saveNotesLocal(notes){
   try{ localStorage.setItem(NOTES_KEY, JSON.stringify(notes)); }catch(e){ console.warn("Notes local save:", e); }
 }
 
+let _notesVersion=null,_notesDirty=false,_notesSyncFlight=null,_notesChanged=0;
+function notesStatus(t){const e=document.getElementById("notesSyncStatus");if(e)e.textContent=t;}
+function markNotesDirty(){_notesDirty=true;_notesChanged++;try{localStorage.setItem("pgi_notes_dirty","1");}catch{}}
 async function syncNotesFromCloud(){
-  const statusEl = document.getElementById("notesSyncStatus");
-  try{
-    const d = await api("/api/notes");
-    if(d.success && Array.isArray(d.notes) && d.notes.length >= _notes.length){
-      _notes = d.notes;
-      saveNotesLocal(_notes);
-      if(statusEl) statusEl.textContent = "☁️ Synchronisé " + new Date().toLocaleTimeString("fr-FR");
-      return true;
-    }
-  }catch(e){
-    if(statusEl) statusEl.textContent = "📱 Mode local";
-  }
-  return false;
+ if(!privateToken()){notesStatus("Mode local · accès privé requis");return false;}
+ if(_notesSyncFlight)return false;
+ const started=_notesChanged;
+ try{
+  const d=await api("/api/notes");if(!d.success||!Array.isArray(d.notes)||!d.version)throw Error("Réponse de synchronisation invalide");
+  if(_notesChanged!==started||document.activeElement?.classList.contains("note-textarea")){notesStatus("Modifications en cours · sauvegarde locale");return false;}
+  if(_notesDirty){
+   if(JSON.stringify(_notes)===JSON.stringify(d.notes)){_notesVersion=d.version;_notesDirty=false;localStorage.removeItem("pgi_notes_dirty");}
+   else{notesStatus("Conflit local/cloud · données locales conservées");return false;}
+  }else if(_notes.length&&!d.notes.length){notesStatus("Notes locales conservées · cloud vide");return false;}
+  else{_notes=d.notes;_notesVersion=d.version;saveNotesLocal(_notes);}
+  notesStatus("Synchronisé "+new Date().toLocaleTimeString("fr-FR"));return true;
+ }catch(e){notesStatus("Mode local · "+e.message);return false;}
 }
-
 async function syncNotesToCloud(){
-  try{
-    await api("/api/notes", {method:"PUT", body:JSON.stringify({notes:_notes})});
-  }catch(e){ /* silent fallback */ }
+ if(!privateToken()){notesStatus("Sauvegardé localement · accès privé requis");return;}
+ if(_notesSyncFlight)return;
+ if(!_notesVersion){notesStatus("Synchronisation suspendue · relire le cloud avant écriture");return;}
+ const changed=_notesChanged,snapshot=JSON.parse(JSON.stringify(_notes));
+ _notesSyncFlight=(async()=>{try{const d=await api("/api/notes",{method:"PUT",body:JSON.stringify({notes:snapshot,baseVersion:_notesVersion})});if(!d.version)throw Error("Version de sauvegarde manquante");_notesVersion=d.version;if(_notesChanged===changed){_notesDirty=false;localStorage.removeItem("pgi_notes_dirty");notesStatus("Synchronisé "+new Date().toLocaleTimeString("fr-FR"));}else notesStatus("Modifications locales en attente");}catch(e){notesStatus("Sauvegardé localement · "+e.message);}})();
+ await _notesSyncFlight;_notesSyncFlight=null;
 }
 
 function updateNotesBadge(){
@@ -3295,7 +3334,7 @@ function renderNotes(){
     container.innerHTML = `<div style="text-align:center;padding:40px 20px;color:#6b7a99">
       <div style="font-size:36px;margin-bottom:12px">📝</div>
       <div style="font-size:14px;font-weight:600;color:#a8b8d8;margin-bottom:6px">Aucune note pour le moment</div>
-      <div style="font-size:12px">Cliquez sur "+ Nouvelle note" pour commencer.<br>Vos notes sont sauvegardées localement et synchronisées dans le cloud.</div>
+      <div style="font-size:12px">Cliquez sur "+ Nouvelle note" pour commencer.<br>Vos notes sont sauvegardées localement. La synchronisation cloud nécessite un accès privé.</div>
       <button class="btn" style="--btn-neon:#c084fc;margin-top:16px;padding:10px 20px" onclick="addNote()">+ Créer ma première note</button>
     </div>`;
     return;
@@ -3340,7 +3379,7 @@ function handleNoteKey(e, idx){
 function addNote(){
   const now = new Date().toISOString();
   _notes.unshift({ id: "note_"+Date.now(), content:"", createdAt:now, updatedAt:now });
-  saveNotesLocal(_notes);
+  markNotesDirty();saveNotesLocal(_notes);
   updateNotesBadge();
   renderNotes();
   requestAnimationFrame(()=>{
@@ -3355,7 +3394,7 @@ function saveNote(idx){
   if(!ta) return;
   _notes[idx].content = ta.value;
   _notes[idx].updatedAt = new Date().toISOString();
-  saveNotesLocal(_notes);
+  markNotesDirty();saveNotesLocal(_notes);
   const flash = document.getElementById("note-flash-"+idx);
   if(flash){ flash.classList.add("show"); setTimeout(()=>flash.classList.remove("show"), 2000); }
   syncNotesToCloud();
@@ -3364,7 +3403,7 @@ function saveNote(idx){
 function deleteNote(idx){
   if(!confirm("Supprimer cette note définitivement ?")) return;
   _notes.splice(idx, 1);
-  saveNotesLocal(_notes);
+  markNotesDirty();saveNotesLocal(_notes);
   updateNotesBadge();
   renderNotes();
   syncNotesToCloud();
@@ -3372,6 +3411,7 @@ function deleteNote(idx){
 
 async function initNotes(){
   _notes = loadNotesLocal();
+  _notesDirty=localStorage.getItem("pgi_notes_dirty")==="1";
   updateNotesBadge();
   await syncNotesFromCloud();
   updateNotesBadge();
