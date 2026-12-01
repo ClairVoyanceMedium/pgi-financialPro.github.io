@@ -967,7 +967,7 @@ function showScreen(name){
   if(name==="terminal") loadTerminal();
   if(name==="charts"){const input=document.getElementById("chartSymbolInput");if(input&&!input.value.trim())input.value=chartCurrentSymbol||"^FCHI";if(input?.value.trim())loadChart();}
   if(name==="marches")loadMarkets();
-  if(name==="news")loadNews();
+  if(name==="news")loadNewsPage();
   // v9.2: tant que l'utilisateur reste sur l'ecran Graphiques, le prix live
   // se resynchronise toutes les 25s avec la meme source que les cartes.
   if(_chartLiveInterval){ clearInterval(_chartLiveInterval); _chartLiveInterval=null; }
