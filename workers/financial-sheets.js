@@ -14,13 +14,20 @@ function equal(a,b){if(typeof a!=="string"||typeof b!=="string"||a.length!==b.le
 export default {async fetch(req,env,ctx){
  const u=new URL(req.url);
  if(req.method!=="GET")return new Response("Method not allowed",{status:405});
- if(!equal(u.searchParams.get("token"),env.SHEETS_READ_TOKEN))return new Response("Unauthorized",{status:401,headers:{"Cache-Control":"no-store"}});
- const key=u.pathname.split("/").pop(),feed=feeds[key];
- if(!feed)return new Response("Not found",{status:404});
- // Cache only authenticated response, using a private token-free synthetic key.
- const ck=new Request(u.origin+"/__feed_cache_v1/"+key);
- try{const hit=await caches.default.match(ck);if(hit)return hit;}catch{}
- try{const d=await env.FINANCE_MEMORY.prepare(feed.sql).all(),t=new Date().toISOString();
+ if(typeof env.SHEETS_READ_TOKEN!=="string"||env.SHEETS_READ_TOKEN.length<32||!equal(u.searchParams.get("token"),env.SHEETS_READ_TOKEN))return new Response("Unauthorized",{status:401,headers:{"Cache-Control":"no-store"}});
+ if(!u.pathname.startsWith("/export/"))return new Response("Not found",{status:404});
+ const key=u.pathname.split("/").pop();
+ let feed,statement;
+ if(key==="history.csv"){
+   const symbol=(u.searchParams.get("symbol")||"").trim().toUpperCase();
+   if(!/^[A-Z0-9.^=\-]{1,32}$/.test(symbol))return new Response("Invalid instrument",{status:400,headers:{"Cache-Control":"no-store"}});
+   feed=feeds["recent.csv"];
+   statement=env.FINANCE_MEMORY.prepare("SELECT symbol,session_ts,open,high,low,close,adj_close,volume,source,collected_at FROM market_daily WHERE symbol=? ORDER BY session_ts DESC LIMIT 5000").bind(symbol);
+ }else{
+   if(!Object.hasOwn(feeds,key))return new Response("Not found",{status:404});
+   feed=feeds[key];statement=env.FINANCE_MEMORY.prepare(feed.sql);
+ }
+ try{const d=await statement.all(),t=new Date().toISOString();
  const lines=[feed.headers,...(d.results||[]).map(r=>feed.map(r,t))].map(row=>row.map(csv).join(",")).join("\r\n")+"\r\n";
  const res=new Response(lines,{headers:{"Content-Type":"text/csv; charset=utf-8","Cache-Control":"private, max-age=300","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"}});
  return res;
