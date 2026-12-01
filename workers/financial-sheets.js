@@ -1,0 +1,28 @@
+
+const feeds={
+ "storage.csv":{headers:["Indicateur","Valeur","Unité","Horodatage UTC"],sql:"SELECT 'Observations historiques' AS label,COUNT(*) AS value,'lignes' AS unit FROM market_daily UNION ALL SELECT 'Instruments collectés',COUNT(*),'instruments' FROM ingest_state WHERE last_success IS NOT NULL UNION ALL SELECT 'Instruments tentés',COUNT(*),'instruments' FROM ingest_state UNION ALL SELECT 'Modèles entraînés',COUNT(*),'modèles' FROM model_state UNION ALL SELECT 'Modèles validés',COUNT(*),'modèles' FROM model_state WHERE json_extract(payload,'$.validated')=1 UNION ALL SELECT 'Prévisions enregistrées',COUNT(*),'prévisions' FROM forecast_log UNION ALL SELECT 'Prévisions résolues',COUNT(*),'prévisions' FROM forecast_log WHERE status='resolved' UNION ALL SELECT 'Erreurs de collecte',COUNT(*),'instruments' FROM ingest_state WHERE last_error IS NOT NULL",map:(r,t)=>[r.label,r.value,r.unit,t]},
+ "forecasts.csv":{headers:["Clé","Instrument","Session UTC","Horizon séances","Version","P(hausse)","Cours de référence","Émission UTC","Statut"],sql:"SELECT symbol,asof_ts,horizon_sessions,model_version,p_up,reference_close,issued_at,status FROM forecast_log ORDER BY asof_ts DESC,symbol LIMIT 3000",map:r=>[r.symbol+'|'+r.asof_ts+'|'+r.horizon_sessions+'|'+r.model_version,r.symbol,iso(r.asof_ts),r.horizon_sessions,r.model_version,r.p_up,r.reference_close,iso(r.issued_at),r.status]},
+ "results.csv":{headers:["Clé","Instrument","Session UTC","Horizon séances","Version","P(hausse)","Rendement réalisé","Résolution UTC","Statut"],sql:"SELECT symbol,asof_ts,horizon_sessions,model_version,p_up,realized_return,realized_ts,status FROM forecast_log WHERE status!='pending' ORDER BY asof_ts DESC,symbol LIMIT 3000",map:r=>[r.symbol+'|'+r.asof_ts+'|'+r.horizon_sessions+'|'+r.model_version,r.symbol,iso(r.asof_ts),r.horizon_sessions,r.model_version,r.p_up,r.realized_return,iso(r.realized_ts),r.status]},
+ "models.csv":{headers:["Instrument","Version","Entraîné UTC","Entraînement","Validation","Hors échantillon","Validé","P(hausse) historique","Log-loss","Référence log-loss","Brier","Référence Brier","Erreur calibration"],sql:"SELECT symbol,model_version,trained_at,train_count,validation_count,holdout_count,payload FROM model_state ORDER BY symbol",map:r=>{const p=JSON.parse(r.payload);return [r.symbol,r.model_version,iso(r.trained_at),r.train_count,r.validation_count,r.holdout_count,p.validated?"OUI":"NON",p.pUp,p.holdout?.logloss,p.baseline?.logloss,p.holdout?.brier,p.baseline?.brier,p.holdout?.ece]}},
+ "stats.csv":{headers:["Instrument","Observations","Première session UTC","Dernière session UTC","Prévisions résolues","Précision directionnelle","Brier prospectif"],sql:"WITH m AS (SELECT symbol,COUNT(*) AS n,MIN(session_ts) AS first,MAX(session_ts) AS last FROM market_daily GROUP BY symbol), f AS (SELECT symbol,COUNT(*) AS n,AVG(CASE WHEN (p_up>=0.5 AND realized_return>0) OR (p_up<0.5 AND realized_return<=0) THEN 1.0 ELSE 0.0 END) AS accuracy,AVG((p_up-CASE WHEN realized_return>0 THEN 1.0 ELSE 0.0 END)*(p_up-CASE WHEN realized_return>0 THEN 1.0 ELSE 0.0 END)) AS brier FROM forecast_log WHERE status='resolved' AND realized_return IS NOT NULL GROUP BY symbol) SELECT m.*,f.n AS resolved,f.accuracy,f.brier FROM m LEFT JOIN f USING(symbol) ORDER BY m.symbol",map:r=>[r.symbol,r.n,iso(r.first),iso(r.last),r.resolved??0,r.accuracy,r.brier]},
+ "supervision.csv":{headers:["Instrument","Dernière tentative UTC","Dernier succès UTC","Observations","Dernière erreur"],sql:"SELECT symbol,last_attempt,last_success,rows_added,last_error FROM ingest_state ORDER BY symbol",map:r=>[r.symbol,iso(r.last_attempt),iso(r.last_success),r.rows_added,r.last_error]},
+ "recent.csv":{headers:["Clé","Instrument","Session UTC","Ouverture","Plus haut","Plus bas","Clôture","Clôture ajustée","Volume","Source","Collecte UTC"],sql:"SELECT * FROM market_daily ORDER BY collected_at DESC,symbol,session_ts DESC LIMIT 1500",map:r=>[r.symbol+'|'+r.session_ts,r.symbol,iso(r.session_ts),r.open,r.high,r.low,r.close,r.adj_close,r.volume,r.source,iso(r.collected_at)]}
+};
+function iso(t){return Number.isFinite(t)&&t>0?new Date(t*1000).toISOString():"";}
+function csv(v){if(v==null)return "";if(typeof v==="number")return Number.isFinite(v)?String(v):"";let s=String(v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';}
+function equal(a,b){if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
+export default {async fetch(req,env,ctx){
+ const u=new URL(req.url);
+ if(req.method!=="GET")return new Response("Method not allowed",{status:405});
+ if(!equal(u.searchParams.get("token"),env.SHEETS_READ_TOKEN))return new Response("Unauthorized",{status:401,headers:{"Cache-Control":"no-store"}});
+ const key=u.pathname.split("/").pop(),feed=feeds[key];
+ if(!feed)return new Response("Not found",{status:404});
+ // Cache only authenticated response, using a private token-free synthetic key.
+ const ck=new Request(u.origin+"/__feed_cache_v1/"+key);
+ try{const hit=await caches.default.match(ck);if(hit)return hit;}catch{}
+ try{const d=await env.FINANCE_MEMORY.prepare(feed.sql).all(),t=new Date().toISOString();
+ const lines=[feed.headers,...(d.results||[]).map(r=>feed.map(r,t))].map(row=>row.map(csv).join(",")).join("\r\n")+"\r\n";
+ const res=new Response(lines,{headers:{"Content-Type":"text/csv; charset=utf-8","Cache-Control":"private, max-age=300","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"}});
+ return res;
+ }catch(e){return new Response("Export unavailable",{status:503,headers:{"Cache-Control":"no-store"}});}
+}};
