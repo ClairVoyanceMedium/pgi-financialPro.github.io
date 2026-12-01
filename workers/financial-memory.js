@@ -1,5 +1,5 @@
 
-const VERSION="memory-v1.0";
+const VERSION="memory-v1.1";
 const SYMBOLS=Object.freeze("EURUSD=X GBPUSD=X USDJPY=X EURJPY=X GBPJPY=X USDCHF=X AUDUSD=X USDCAD=X EURGBP=X NZDUSD=X GC=F SI=F PA=F PL=F CL=F BZ=F NG=F HG=F CC=F CT=F ZW=F ZC=F ^FCHI ^GDAXI ^NDX ^GSPC ^DJI ^VIX ^FTSE DX-Y.NYB BTC-USD ETH-USD SOL-USD XRP-USD XLM-USD BNB-USD ADA-USD DOT-USD NVDA AAPL MSFT TSLA AMZN META MC.PA TTE.PA AIR.PA SAN.PA AMD".split(" "));
 const nowSec=()=>Math.floor(Date.now()/1000);
 const valid=x=>typeof x==="number"&&Number.isFinite(x)&&x>0;
@@ -42,7 +42,7 @@ async function ingest(env,symbol,state){
  const now=nowSec();const db=env.FINANCE_MEMORY;
  await db.prepare("INSERT INTO ingest_state(symbol,last_attempt) VALUES(?,?) ON CONFLICT(symbol) DO UPDATE SET last_attempt=excluded.last_attempt").bind(symbol,now).run();
  try{
-  const range=state?.last_success?"1mo":"3y";
+  const range=state?.last_success&&new Date().getUTCDay()!==0?"1mo":"5y";
   const url="https://query1.finance.yahoo.com/v8/finance/chart/"+encodeURIComponent(symbol)+"?interval=1d&range="+range;
   const r=await fetch(url,{headers:{"Accept":"application/json","User-Agent":"Mozilla/5.0 PGI Financial Pro"},signal:AbortSignal.timeout(12000)});
   if(!r.ok)throw Error("Provider HTTP "+r.status);
@@ -69,7 +69,7 @@ async function ingest(env,symbol,state){
 }
 async function refresh(env){
  const result=await env.FINANCE_MEMORY.prepare("SELECT symbol,last_attempt,last_success FROM ingest_state").all(),states=new Map((result.results||[]).map(x=>[x.symbol,x]));
- const eligible=SYMBOLS.filter(s=>nowSec()-(states.get(s)?.last_attempt||0)>20*3600).sort((a,b)=>(states.get(a)?.last_attempt||0)-(states.get(b)?.last_attempt||0)).slice(0,3);
+ const eligible=SYMBOLS.filter(s=>nowSec()-(states.get(s)?.last_attempt||0)>20*3600).sort((a,b)=>(states.get(a)?.last_attempt||0)-(states.get(b)?.last_attempt||0)).slice(0,1);
  for(const symbol of eligible)await ingest(env,symbol,states.get(symbol));
 }
 export default {
@@ -81,8 +81,8 @@ export default {
   if(u.pathname==="/health")return new Response(JSON.stringify({ok:true,version:VERSION,universe:SYMBOLS.length,memory:!!env.FINANCE_MEMORY}),{headers});
   if(u.pathname!=="/models")return new Response(JSON.stringify({error:"Not found"}),{status:404,headers});
   const key=new Request(u.origin+"/models");try{const cached=await caches.default.match(key);if(cached)return cached;}catch{}
-  const r=await env.FINANCE_MEMORY.prepare("SELECT symbol,trained_at,payload FROM model_state").all();
-  const models=(r.results||[]).map(x=>{const p=JSON.parse(x.payload);return {symbol:x.symbol,trainedAt:x.trained_at,asof:p.asof,horizonSessions:p.horizonSessions,validated:p.validated,pUp:p.validated?p.pUp:null,holdoutCount:p.holdoutCount,holdout:p.holdout,baseline:p.baseline};});
+  const r=await env.FINANCE_MEMORY.prepare("SELECT m.symbol,m.trained_at,m.payload,f.issued_at AS issued_at FROM model_state m LEFT JOIN forecast_log f ON f.symbol=m.symbol AND f.model_version=m.model_version AND f.horizon_sessions=1 AND f.asof_ts=CAST(json_extract(m.payload,'$.asof') AS INTEGER) AND f.status='pending'").all();
+  const models=(r.results||[]).map(x=>{const p=JSON.parse(x.payload);return {symbol:x.symbol,trainedAt:x.trained_at,asof:p.asof,horizonSessions:p.horizonSessions,validated:p.validated,pUp:p.validated&&x.issued_at&&nowSec()-x.issued_at<=129600?p.pUp:null,issuedAt:x.issued_at||null,holdoutCount:p.holdoutCount,holdout:p.holdout,baseline:p.baseline};});
   const res=new Response(JSON.stringify({version:VERSION,models}),{headers});ctx.waitUntil(caches.default.put(key,res.clone()).catch(()=>{}));return res;
  }
 };
