@@ -412,8 +412,9 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
     <h3>Analyser un instrument</h3>
     <label>Instrument</label>
     <input id="anSymbolText" value="nvidia" placeholder="ex : pétrole, or, nasdaq, gaz naturel, palladium, eur usd, NVDA">
-    <label>Montant (€)</label>
-    <input id="anAmount" type="number" value="1000">
+    <label>Capital affecté (€)</label>
+    <input id="anAmount" type="number" value="1000" min="1">
+    <label>Budget de perte théorique (€)</label><input id="anRisk" type="number" value="10" min="0.01" step="0.01">
     <label>Levier</label>
     <input id="anLeverage" type="number" value="1">
     <button class="btn btn-cyan btn-block" onclick="runAnalyze()">Analyser</button>
@@ -2266,7 +2267,7 @@ async function runAnalyze(){
     if(vEl) vEl.innerHTML="⏳ Récupération du prix live de "+esc(s.name)+"…";
     const amount=Number(document.getElementById("anAmount").value),leverage=Number(document.getElementById("anLeverage").value);
     if(!Number.isFinite(amount)||amount<=0||!Number.isFinite(leverage)||leverage<1)throw Error("Montant positif et levier supérieur ou égal à 1 requis.");
-    const [qs,term,mem]=await Promise.all([getQuotes([s.symbol]),getRiskContext(),getFinancialMemory()]);
+    const [qs,term,mem,history]=await Promise.all([getQuotes([s.symbol]),getRiskContext(),getFinancialMemory(),api("/chart?symbol="+encodeURIComponent(s.symbol)+"&interval=1day&limit=80").catch(()=>null)]);
     const q=qs.find(x=>x.symbol.toUpperCase()===s.symbol.toUpperCase());if(!q)throw Error("Cotation indisponible pour cet instrument.");
     const sig=checkedSignal(q,{s:s.symbol,n:s.name,c:s.category},term),livePrice=Number(q.regularMarketPrice),liveChangePct=q.regularMarketChangePercent;
     const d={price:livePrice,changePct:liveChangePct};
@@ -2274,6 +2275,9 @@ async function runAnalyze(){
     const exposure=amount*leverage;if(!Number.isFinite(exposure))throw Error("Exposition calculée invalide.");
     const simulated=sig.entry>0&&sig.target>0&&sig.stop>0?{gain:exposure*Math.abs(sig.target-sig.entry)/sig.entry,loss:exposure*Math.abs(sig.stop-sig.entry)/sig.entry}:null;
     const dir=a.direction||"ATTENTE";
+    const budget=Number(document.getElementById("anRisk").value);if(!Number.isFinite(budget)||budget<=0||budget>amount)throw Error("Budget de perte positif, inférieur ou égal au capital requis.");
+    const bars=(history?.candles||[]).filter(c=>[c.high,c.low,c.close].every(v=>Number.isFinite(v)&&v>0)).sort((a,b)=>a.time-b.time),closes=bars.map(c=>c.close),rsi=calcRSI(closes,14).at(-1),ma=calcSMA(closes,20).at(-1),tr=bars.slice(-15).slice(1).map((c,i)=>Math.max(c.high-c.low,Math.abs(c.high-bars[bars.length-15+i].close),Math.abs(c.low-bars[bars.length-15+i].close))),atr=bars.length>=15&&tr.length===14?tr.reduce((a,b)=>a+b,0)/14:null;
+    const model=mem.get(s.symbol),fraction=sig.entry>0&&sig.stop>0?Math.abs(sig.entry-sig.stop)/sig.entry:null,capExposure=fraction>0?Math.min(exposure,budget/fraction):null;
     const dirColor=dir==="ACHAT"?"#00ff88":dir==="VENTE"?"#ff3b6b":"#fff200";
     const dirBg=dir==="ACHAT"?"rgba(0,255,136,.08)":dir==="VENTE"?"rgba(255,59,107,.08)":"rgba(255,242,0,.06)";
     if(vEl) vEl.textContent=s.name+" ("+s.symbol+") · "+sig.quality.reason+" · "+sig.quality.source+" · "+flashDate(Number(q.regularMarketTime)*1000);
@@ -2281,7 +2285,7 @@ async function runAnalyze(){
       <div style="background:${dirBg};border:1.5px solid ${dirColor}55;border-radius:12px;padding:14px;text-align:center;margin-bottom:12px">
         <div style="font-size:11px;color:#6b7a99;font-weight:700;letter-spacing:.8px;text-transform:uppercase;margin-bottom:4px">${esc(s.name)} (${esc(s.symbol)})</div>
         <div style="font-family:'JetBrains Mono',monospace;font-size:13px;color:#6b7a99;margin-bottom:6px">Cours observé : <span style="color:#e8eefc;font-size:18px;font-weight:700">${money(livePrice||d.price)}</span> <span class="${clsPct(liveChangePct??d.changePct)}" style="font-size:12px">${cpct(liveChangePct??d.changePct)}</span></div>
-        <div style="font-size:26px;font-weight:800;color:${dirColor};font-family:'Montserrat',sans-serif;text-shadow:0 0 16px ${dirColor}">${dir}</div>
+        <div style="font-size:26px;font-weight:800;color:${dirColor};font-family:'Montserrat',sans-serif;text-shadow:0 0 16px ${dirColor}">${dir==="ATTENTE"?"PAS D’ORDRE CONFIRMÉ":dir==="VENTE"?"VENTE / SHORT":dir}</div><div class="small">Biais observé : ${esc(sig.bias||"NEUTRE")}</div>
         <div style="font-size:13px;font-weight:700;color:#a8b8d8;margin-top:4px">Score indicatif : <span style="color:${dirColor}">${esc(a.probabilite??"—")}/100</span></div>
       </div>
       <div class="metric-grid">
@@ -2292,12 +2296,14 @@ async function runAnalyze(){
         <div class="metric"><div class="metric-k">Niveau de risque</div><div class="metric-v ${a.niveau_risque==="Élevé"?"neg":a.niveau_risque==="Faible"?"pos":"neu"}" style="font-size:14px">${esc(a.niveau_risque||"—")}</div></div>
         <div class="metric"><div class="metric-k">Horizon temps</div><div class="metric-v" style="font-size:13px">${esc(a.horizon_temps||"Court terme")}</div></div>
       </div>
+      <div class="card" style="margin:8px 0"><h3>Diagnostic technique et risque</h3><div class="small">Historique : ${bars.length} bougies · ${esc(history?.source||"indisponible")} · ${bars.length?esc(flashDate(bars.at(-1).time*1000)):"—"}</div><div class="metric-grid"><div class="metric"><div class="metric-k">RSI 14 journalier</div><div class="metric-v">${money(rsi)}</div></div><div class="metric"><div class="metric-k">Moyenne mobile 20</div><div class="metric-v">${money(ma)}</div></div><div class="metric"><div class="metric-k">True Range moyen 14</div><div class="metric-v">${money(atr)}</div></div><div class="metric"><div class="metric-k">Exposition max. indicative</div><div class="metric-v">${capExposure==null?"—":money(capExposure)+" €"}</div></div></div><div class="small">Budget : ${money(budget)} € · Benter : ${esc(memoryEvidence(model))}. L’exposition est une simulation de perte au stop, non garantie, hors frais et gaps.</div><button class="btn btn-cyan btn-block" data-analysis-chart>Voir graphique et indicateurs</button><button class="btn btn-purple btn-block" data-analysis-chat>Interroger le conseiller financier</button></div>
       <div class="small" style="margin-bottom:8px">Exposition théorique : ${money(exposure)} € (${money(amount)} € × ${money(leverage)}). ${simulated?"Simulation brute à variation équivalente : gain "+money(simulated.gain)+" € / perte au stop "+money(simulated.loss)+" €. Hors frais, change et glissement ; perte réelle potentiellement supérieure.":"Aucun gain/perte simulé faute de signal actif."}</div>
       ${a.resume?`<div style="background:rgba(255,255,255,.03);border-radius:10px;padding:11px;margin-bottom:10px;font-size:12.5px;line-height:1.6;color:#a8b8d8">${esc(a.resume)}</div>`:""}
       ${(a.raisons||[]).length?`<div style="margin-bottom:4px;font-size:10px;color:#6b7a99;font-weight:700;text-transform:uppercase;letter-spacing:.8px">Raisons du signal :</div>
       <div style="display:flex;flex-direction:column;gap:4px">${(a.raisons||[]).map((r,i)=>`<div style="display:flex;gap:8px;align-items:flex-start;font-size:12px;color:#a8b8d8;padding:5px 8px;background:rgba(255,255,255,.025);border-radius:7px"><span style="color:${dirColor};font-weight:700;flex-shrink:0">${i+1}.</span><span>${esc(r)}</span></div>`).join("")}</div>`:""}
       <div class="small" style="margin-top:10px;color:#6b7a99;padding:8px;background:rgba(255,242,0,.04);border-radius:7px;border-left:2px solid rgba(255,242,0,.3)">⚠️ Analyse fournie à titre indicatif. Tout investissement comporte un risque de perte. RSI = Relative Strength Index (force du mouvement) | R/R = Ratio Rendement/Risque</div>
     </div>`;
+    res.querySelector("[data-analysis-chart]").onclick=()=>{document.getElementById("chartSymbolInput").value=s.symbol;showScreen("charts");};res.querySelector("[data-analysis-chat]").onclick=()=>{showScreen("assistant");document.getElementById("chatInput").value="Analyse "+s.symbol+" : contexte macro, news, technique, risques et conditions d’entrée. Cite les sources et distingue les scénarios.";sendChat();};
   }catch(e){ res.innerHTML=`<div class='card'><div class='error'>${esc(e.message)}</div></div>`; }
 }
 
@@ -2555,10 +2561,12 @@ function scrollTerminalTo(id){
   else if(!document.getElementById("terminalContent")?.children.length) loadTerminal();
 }
 
+let _terminalBusy=false,_terminalLast=0;
 async function loadTerminal(){
+  if(_terminalBusy)return;_terminalBusy=true;_terminalLast=Date.now();
   const res=document.getElementById("terminalContent");
-  if(!res) return;
-  res.innerHTML=`<div class='loading'>🔄 Chargement Bloomberg Terminal…</div>`;
+  if(!res){_terminalBusy=false;return;}
+  if(!res.querySelector(".terminal-kpi-grid"))res.innerHTML=`<div class='loading'>Chargement Terminal financier…</div>`;
   try{
     const d=await api("/terminal");
     const st=document.getElementById("stTerminal");
@@ -2574,8 +2582,9 @@ async function loadTerminal(){
     const st=document.getElementById("stTerminal");
     if(st){st.textContent="Terminal erreur";st.className="pill err";}
     res.innerHTML=`<div class='error'>${esc(e.message)}</div>`;
-  }
+  }finally{_terminalBusy=false;}
 }
+setInterval(()=>{if(!document.hidden&&document.getElementById("terminalScreen")?.classList.contains("active")&&Date.now()-_terminalLast>=300000)loadTerminal();},30000);
 
 async function loadTerminalAISummary(){
   const res=document.getElementById("terminalContent");
@@ -2818,7 +2827,7 @@ function renderTerminal(d){
   </div>`;
 
   _calItems = (eco.items||[]).slice(0,60);
-  return kpiSection+themesSection+ratesSection+yieldSection+heatSection+corrSection+newsSection+ecoSection+earnSection;
+  return `<div class="card small">Dernière réception : ${esc(flashDate(Date.parse(d.ts||"")))} · Données publiques, fréquence variable selon source. ${["economicCalendar","centralRates","yieldCurve","correlations","sectorHeatmap","earnings","globalNews"].map(k=>esc(k)+": "+(d[k]?.ok?"OK":"indisponible")).join(" · ")}</div>`+kpiSection+themesSection+ratesSection+yieldSection+heatSection+corrSection+newsSection+ecoSection+earnSection;
 }
 
 // ══════════════════════════════════════════════════
