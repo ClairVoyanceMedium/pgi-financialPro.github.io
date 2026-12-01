@@ -1,5 +1,5 @@
 
-const VERSION="memory-v1.1";
+const VERSION="memory-v1.2";
 const SYMBOLS=Object.freeze("EURUSD=X GBPUSD=X USDJPY=X EURJPY=X GBPJPY=X USDCHF=X AUDUSD=X USDCAD=X EURGBP=X NZDUSD=X GC=F SI=F PA=F PL=F CL=F BZ=F NG=F HG=F CC=F CT=F ZW=F ZC=F ^FCHI ^GDAXI ^NDX ^GSPC ^DJI ^VIX ^FTSE DX-Y.NYB BTC-USD ETH-USD SOL-USD XRP-USD XLM-USD BNB-USD ADA-USD DOT-USD NVDA AAPL MSFT TSLA AMZN META MC.PA TTE.PA AIR.PA SAN.PA AMD".split(" "));
 const nowSec=()=>Math.floor(Date.now()/1000);
 const valid=x=>typeof x==="number"&&Number.isFinite(x)&&x>0;
@@ -36,7 +36,7 @@ function fit(rows){
  const baseline=loss(te,()=>prior),holdout=loss(te,predict);
  const validated=weight>0&&holdout.logloss<baseline.logloss-.002&&holdout.brier<=baseline.brier&&holdout.ece<=.10;
  const latest=features(rows,rows.length-1);
- return {version:VERSION,train:tr.length,validation:va.length,holdoutCount:te.length,prior,weight,holdout,baseline,validated,asof:rows.at(-1).session_ts,pUp:validated&&latest?predict(latest):null,mean,sd,w,horizonSessions:1};
+ return {version:VERSION,train:tr.length,validation:va.length,holdoutCount:te.length,prior,weight,holdout,baseline,validated,asof:rows.at(-1).session_ts,pUp:validated&&latest?predict(latest):null,shadowP:latest?predict(latest):null,mean,sd,w,horizonSessions:1};
 }
 async function ingest(env,symbol,state){
  const now=nowSec();const db=env.FINANCE_MEMORY;
@@ -61,10 +61,10 @@ async function ingest(env,symbol,state){
   await db.prepare("UPDATE ingest_state SET last_success=?,rows_added=?,last_error=NULL WHERE symbol=?").bind(now,rows.length,symbol).run();
   const model=fit(rows);
   if(model)await db.prepare("INSERT INTO model_state(symbol,model_version,trained_at,train_count,validation_count,holdout_count,payload) VALUES(?,?,?,?,?,?,?) ON CONFLICT(symbol) DO UPDATE SET model_version=excluded.model_version,trained_at=excluded.trained_at,train_count=excluded.train_count,validation_count=excluded.validation_count,holdout_count=excluded.holdout_count,payload=excluded.payload").bind(symbol,VERSION,now,model.train,model.validation,model.holdoutCount,JSON.stringify(model)).run();
-  const pending=await db.prepare("SELECT asof_ts,issued_at,model_version,horizon_sessions FROM forecast_log WHERE symbol=? AND status='pending' ORDER BY asof_ts LIMIT 30").bind(symbol).all();
+  const pending=await db.prepare("SELECT asof_ts,issued_at,model_version,horizon_sessions,reference_close FROM forecast_log WHERE symbol=? AND status='pending' ORDER BY asof_ts LIMIT 30").bind(symbol).all();
   const idx=new Map(rows.map((x,i)=>[x.session_ts,i]));
-  for(const p of pending.results||[]){const i=idx.get(p.asof_ts);if(i==null||!rows[i+p.horizon_sessions])continue;const n=rows[i+p.horizon_sessions],outcome=price(n)/price(rows[i])-1;await db.prepare("UPDATE forecast_log SET status=?,realized_return=?,realized_ts=? WHERE symbol=? AND asof_ts=? AND horizon_sessions=? AND model_version=?").bind(n.session_ts>p.issued_at?"resolved":"late",outcome,n.session_ts,symbol,p.asof_ts,p.horizon_sessions,p.model_version).run();}
-  if(model?.validated&&model.pUp!=null&&model.asof===t.at(-1)&&now-model.asof<129600)await db.prepare("INSERT OR IGNORE INTO forecast_log(symbol,asof_ts,horizon_sessions,model_version,p_up,reference_close,issued_at) VALUES(?,?,?,?,?,?,?)").bind(symbol,model.asof,1,VERSION,model.pUp,price(rows.at(-1)),now).run();
+  for(const p of pending.results||[]){const i=idx.get(p.asof_ts);if(i==null||!rows[i+p.horizon_sessions])continue;const n=rows[i+p.horizon_sessions],base=p.reference_close,revision=valid(base)&&Math.abs(price(rows[i])/base-1)>.005;const outcome=valid(base)&&!revision?price(n)/base-1:null;const status=outcome==null?"revised":n.session_ts>p.issued_at?"resolved":"late";await db.prepare("UPDATE forecast_log SET status=?,realized_return=?,realized_ts=? WHERE symbol=? AND asof_ts=? AND horizon_sessions=? AND model_version=?").bind(status,outcome,n.session_ts,symbol,p.asof_ts,p.horizon_sessions,p.model_version).run();}
+  if(model&&Number.isFinite(model.shadowP)&&model.asof===bars.at(-1)?.[0]&&model.asof===t.at(-1)&&now-model.asof<129600)await db.prepare("INSERT OR IGNORE INTO forecast_log(symbol,asof_ts,horizon_sessions,model_version,p_up,reference_close,issued_at,baseline_p) VALUES(?,?,?,?,?,?,?,?)").bind(symbol,model.asof,1,VERSION,model.shadowP,price(rows.at(-1)),now,model.prior).run();
  }catch(e){await db.prepare("UPDATE ingest_state SET last_error=? WHERE symbol=?").bind(String(e.message).slice(0,200),symbol).run();}
 }
 async function refresh(env){
@@ -80,9 +80,13 @@ export default {
   if(req.method!=="GET")return new Response(JSON.stringify({error:"Read only"}),{status:405,headers});
   if(u.pathname==="/health")return new Response(JSON.stringify({ok:true,version:VERSION,universe:SYMBOLS.length,memory:!!env.FINANCE_MEMORY}),{headers});
   if(u.pathname!=="/models")return new Response(JSON.stringify({error:"Not found"}),{status:404,headers});
-  const key=new Request(u.origin+"/models");try{const cached=await caches.default.match(key);if(cached)return cached;}catch{}
-  const r=await env.FINANCE_MEMORY.prepare("SELECT m.symbol,m.trained_at,m.payload,f.issued_at AS issued_at FROM model_state m LEFT JOIN forecast_log f ON f.symbol=m.symbol AND f.model_version=m.model_version AND f.horizon_sessions=1 AND f.asof_ts=CAST(json_extract(m.payload,'$.asof') AS INTEGER) AND f.status='pending'").all();
-  const models=(r.results||[]).map(x=>{const p=JSON.parse(x.payload);return {symbol:x.symbol,trainedAt:x.trained_at,asof:p.asof,horizonSessions:p.horizonSessions,validated:p.validated,pUp:p.validated&&x.issued_at&&nowSec()-x.issued_at<=129600?p.pUp:null,issuedAt:x.issued_at||null,holdoutCount:p.holdoutCount,holdout:p.holdout,baseline:p.baseline};});
+  const key=new Request(u.origin+"/models?version="+VERSION);try{const cached=await caches.default.match(key);if(cached)return cached;}catch{}
+  const r=await env.FINANCE_MEMORY.prepare("SELECT m.symbol,m.model_version,m.trained_at,m.payload,f.issued_at AS issued_at,f.p_up AS issued_p_up,f.reference_close AS reference_close FROM model_state m LEFT JOIN forecast_log f ON f.symbol=m.symbol AND f.model_version=m.model_version AND f.horizon_sessions=1 AND f.asof_ts=CAST(json_extract(m.payload,'$.asof') AS INTEGER) AND f.status='pending'").all();
+  const stats=await env.FINANCE_MEMORY.prepare("SELECT symbol,model_version,COUNT(*) AS n,AVG((p_up-CASE WHEN realized_return>0 THEN 1.0 ELSE 0.0 END)*(p_up-CASE WHEN realized_return>0 THEN 1.0 ELSE 0.0 END)) AS brier,AVG((baseline_p-CASE WHEN realized_return>0 THEN 1.0 ELSE 0.0 END)*(baseline_p-CASE WHEN realized_return>0 THEN 1.0 ELSE 0.0 END)) AS baseline_brier,AVG(CASE WHEN (p_up>=0.5 AND realized_return>0) OR (p_up<0.5 AND realized_return<=0) THEN 1.0 ELSE 0.0 END) AS accuracy FROM forecast_log WHERE status='resolved' AND realized_return IS NOT NULL AND baseline_p IS NOT NULL AND realized_ts>=? GROUP BY symbol,model_version").bind(nowSec()-90*86400).all();
+  const bySymbol=new Map((stats.results||[]).map(x=>[x.symbol+"|"+x.model_version,x]));
+  const models=(r.results||[]).map(x=>{const p=JSON.parse(x.payload),a=bySymbol.get(x.symbol+"|"+x.model_version);const count=a?.n||0,brier=a?.brier??null,baselineBrier=a?.baseline_brier??null,accuracy=a?.accuracy??null;const qualified=count>=30&&Number.isFinite(brier)&&Number.isFinite(baselineBrier)&&brier<baselineBrier-.005&&accuracy>=.55;
+  const usable=p.validated&&x.model_version===VERSION&&qualified&&x.issued_at&&nowSec()-x.issued_at>=0&&nowSec()-x.issued_at<=129600&&Number.isFinite(x.issued_p_up);
+  return {symbol:x.symbol,trainedAt:x.trained_at,asof:p.asof,horizonSessions:p.horizonSessions,validated:p.validated,pUp:usable?x.issued_p_up:null,issuedAt:x.issued_at||null,referenceClose:x.reference_close??null,holdoutCount:p.holdoutCount,holdout:p.holdout,baseline:p.baseline,prospective:{count,brier,baselineBrier,accuracy,qualified,windowDays:90}};});
   const res=new Response(JSON.stringify({version:VERSION,models}),{headers});ctx.waitUntil(caches.default.put(key,res.clone()).catch(()=>{}));return res;
  }
 };
