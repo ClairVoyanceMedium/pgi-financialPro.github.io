@@ -904,6 +904,7 @@ async function getFinancialMemory(){
 function memoryEvidence(m){
   if(!m||Date.now()/1000-Number(m.trainedAt)>172800)return "Mémoire : historique en collecte ou modèle non disponible.";
   if(!m.validated)return "Mémoire : modèle historique non supérieur au référentiel hors échantillon.";
+  if(!m.prospective?.qualified)return "Mémoire : validation prospective "+(m.prospective?.count||0)+"/30 ; Benter non diffusé.";
   if(m.pUp==null||!Number.isFinite(m.pUp)||m.pUp<0||m.pUp>1||!m.issuedAt||Date.now()/1000-m.issuedAt>129600)return "Mémoire : modèle validé sur "+m.holdoutCount+" observations ; aucune prévision prospective active.";
   return "Modèle historique J+1 : hausse "+Math.round(m.pUp*100)+"%, estimation statistique à partir de la dernière clôture, distincte du score live.";
 }
@@ -1600,7 +1601,7 @@ function showOpportunityFlash(o){
  if(now-_flashLast<300000||now-(_flashKeys.get(key)||0)<1800000)return;
  if(!quoteQuality(o.q).ok)return;
  _flashLast=now;_flashKeys.set(key,now);
- const box=document.createElement("aside");box.id="pgiOpportunityFlash";box.setAttribute("role","status");box.setAttribute("aria-live","polite");box.style.cssText="position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:10001;width:calc(100% - 24px);max-width:460px;background:#0a1020;border:2px solid #00ff88;border-radius:14px;padding:14px;box-shadow:0 0 24px rgba(0,255,136,.24);color:#e8eefc";
+ const box=document.createElement("aside");box.id="pgiOpportunityFlash";box.dataset.pgiExpiry=String(Math.floor((Number(o.q.regularMarketTime)+120)*1000));box.setAttribute("role","status");box.setAttribute("aria-live","polite");box.style.cssText="position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:10001;width:calc(100% - 24px);max-width:460px;background:#0a1020;border:2px solid #00ff88;border-radius:14px;padding:14px;box-shadow:0 0 24px rgba(0,255,136,.24);color:#e8eefc";
  box.innerHTML='<div style="font-size:11px;font-weight:800;color:#00ff88;letter-spacing:.7px">FLASH MARCHÉ · '+(o.benter?"BENTER":"CLASSIQUE")+'</div><div style="font-size:17px;font-weight:800;margin:5px 0">'+esc(o.name)+' · '+esc(o.direction)+'</div><div style="font-size:12px">Score technique '+o.prob+'/100 · Cours '+money(o.price)+' · '+esc(o.quality.source)+'</div><div style="font-size:11px;margin:6px 0;color:#a8b8d8">'+esc(o.raisons[0])+'<br>'+esc(o.macro.reasons[0])+'<br>'+esc(o.macro.reasons[1])+'</div><div style="font-size:10px;color:#fff200">Signal indicatif, pas une certitude de gain.</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-cyan" type="button" data-open>Voir le scanner</button><button class="btn" type="button" data-close>Fermer</button></div>';
  box.querySelector("[data-close]").onclick=()=>box.remove();box.querySelector("[data-open]").onclick=()=>{box.remove();showScreen("scanner");runScanPro();};document.body.appendChild(box);
  setTimeout(()=>box.remove(),20000);
@@ -1640,7 +1641,10 @@ function quantScorePro(q, newsRisk, yieldSpread){
   if(!active)raisons.push("Abstention : données insuffisantes ou signal trop faible.");
   return {direction,prob,conviction,score:50+50*evidence,entry:active?price:null,target,stop,rr:active?"2.5:1":"—",raisons,rsi:null,volRatio,pct,dayRange,convLabel:conviction>=60?"Forte":conviction>=35?"Modérée":"Faible",trendBull:trend!=null&&trend>0.1,trendBear:trend!=null&&trend< -0.1};
 }
+let _scannerBusy=false,_scannerLast=0,_scannerStarted=false;
 async function runScanPro(){
+  if(_scannerBusy)return;
+  _scannerBusy=true;_scannerStarted=true;_scannerLast=Date.now();
   const res = document.getElementById("scanResults");
   const status = document.getElementById("scanLiveStatus");
   const threshold = parseInt(document.getElementById("scanThreshold").value || "70");
@@ -1706,7 +1710,7 @@ async function runScanPro(){
     if(status) status.textContent = benter.length+" Benter · "+strong.length+" classique(s) · "+quotes.length+"/"+markets.length+" cours";
     const header=(name,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+name+'</div>';
     const empty=t=>'<div class="card small">'+esc(t)+'</div>';
-    const watch=allScored.filter(o=>o.direction==="ATTENTE").slice(0,5);
+    const watch=allScored.filter(o=>o.direction==="ATTENTE"||o.prob<threshold).slice(0,5).map(o=>o.direction==="ATTENTE"?o:{...o,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",raisons:["Score inférieur au seuil demandé : observation uniquement.",...o.raisons]});
     res.innerHTML=header("SCAN LIVE BENTER","#ff806d")+(benter.length?benter.map(renderOppPro).join(""):empty("Aucune carte Benter validée disponible. Apprentissage et contrôle prospectif en cours."))+
       header("SCAN LIVE CLASSIQUE","#00ff88")+(strong.length?strong.map(renderOppPro).join(""):empty("Aucune opportunité répondant aux critères de fraîcheur, de convergence et de risque. Aucun signal forcé."))+
       (watch.length?header("SURVEILLANCE — pas de signal exploitable","#6b7a99")+watch.map(renderOppPro).join(""):"")+
@@ -1715,8 +1719,20 @@ async function runScanPro(){
   }catch(e){
     res.innerHTML=`<div class='card'><div class='error'>Erreur : ${esc(e.message)}</div></div>`;
     console.error("Scanner:", e);
-  }
+  }finally{_scannerBusy=false;}
 }
+
+function expirePGISignals(){
+ const now=Date.now();
+ document.querySelectorAll("[data-pgi-expiry]").forEach(el=>{
+  const expiry=Number(el.dataset.pgiExpiry);if(!Number.isFinite(expiry)||now>=expiry){
+   if(el.id==="pgiOpportunityFlash"||el.tagName==="BUTTON"){el.remove();return;}
+   el.removeAttribute("data-pgi-expiry");el.innerHTML='<div style="font-size:11px;color:#fff200">Cotation expirée — signal retiré. Actualisation automatique en cours.</div>';
+  }
+ });
+}
+setInterval(()=>{expirePGISignals();if(!document.hidden&&_scannerStarted&&!_scannerBusy&&document.getElementById("scannerScreen")?.classList.contains("active")&&Date.now()-_scannerLast>=120000)runScanPro();},10000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)expirePGISignals();});
 
 function renderOppPro(o){
   const dir = o.direction;
@@ -1724,7 +1740,7 @@ function renderOppPro(o){
   const cls = dir==="ACHAT"?"buy":dir==="VENTE"?"sell":"wait";
   const convW = Math.round(o.conviction);
   const convC = convW >= 70 ? "#00ff88" : convW >= 50 ? "#fff200" : "#ff3b6b";
-  return `<div class="opp-pro-card ${cls}">
+  return `<div class="opp-pro-card ${cls}" ${dir!=="ATTENTE"&&o.q?.regularMarketTime?`data-pgi-expiry="${Math.floor((Number(o.q.regularMarketTime)+120)*1000)}"`:""}>
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
       <div>
         <div style="font-size:13.5px;font-weight:800;color:#e8eefc">${esc(o.name)}</div>
@@ -2158,6 +2174,7 @@ function updateSmartBar(signals){
 
     const btn = document.createElement("button");
     btn.dataset.sym = s.symbol;
+    if(s.q?.regularMarketTime)btn.dataset.pgiExpiry=String(Math.floor((Number(s.q.regularMarketTime)+120)*1000));
     btn.title = displayDir + " sur " + s.name + " — cliquer pour graphique";
     btn.style.cssText = "flex:1;min-width:calc(25% - 5px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;"
       + "background:" + bg + ";border:1px solid " + brd + ";border-radius:14px;"
