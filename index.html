@@ -454,7 +454,7 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
       <button class="send-btn" onclick="sendChat()">➤</button>
     </div>
   </div>
-  <div class="card"><h3>Règle IA</h3><div class="small">Chaque analyse conclut par <b>ACHAT</b>, <b>VENTE</b> ou <b>ATTENTE</b> avec entrée, objectif, stop-loss, probabilité et niveau de risque.</div></div>
+  <div class="card"><h3>Règle IA</h3><div class="small">Chaque analyse conclut par <b>ACHAT</b>, <b>VENTE</b> ou <b>ATTENTE</b> avec score indicatif, niveaux et niveau de risque si les données le permettent.</div></div>
 </div>
 
 <!-- ═══════════════════════════════════════
@@ -471,7 +471,7 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
     <input id="alertEmail" value="clairvoyance1998@gmail.com">
     <label>Fréquence (heures)</label>
     <input id="alertFreq" type="number" value="2" min="0.083" step="0.5">
-    <label>Seuil de probabilité minimum (%)</label>
+    <label>Seuil de score minimum (/100)</label>
     <input id="alertThreshold" type="number" value="75" min="50" max="95">
     <label>Instruments à suivre</label>
     <textarea id="alertTracked">or
@@ -796,7 +796,7 @@ async function yahooBatch(symbols) {
 // ══════════════════════════════════════════════════════════════
 const _quoteCache = new Map();
 
-async function getQuotes(symbols) {
+async function _getQuotesBatch(symbols) {
   if (!symbols || !symbols.length) return [];
   const now = Date.now();
   const toFetch = [], fromCache = [];
@@ -836,8 +836,8 @@ async function getQuotes(symbols) {
           const data = d[id];
           if (data?.usd) {
             const price = data.usd;
-            const pct   = data.usd_24h_change||0;
-            const prev = pct > -100 ? price/(1+pct/100) : null;
+            const pct   = Number.isFinite(data.usd_24h_change)?data.usd_24h_change:null;
+            const prev = pct!=null&&pct > -100 ? price/(1+pct/100) : null;
             const chg = prev==null?null:price-prev;
             fetched.push({
               symbol:sym, shortName:id.charAt(0).toUpperCase()+id.slice(1),
@@ -874,6 +874,39 @@ async function getQuotes(symbols) {
   return [...fromCache, ...fetched];
 }
 
+const _quoteInFlight = new Map();
+async function getQuotes(symbols){
+  const wanted=[...new Set((symbols||[]).map(x=>String(x).trim().toUpperCase()).filter(Boolean))];
+  const pending=wanted.filter(x=>!_quoteInFlight.has(x));
+  for(let i=0;i<pending.length;i+=10){
+    const chunk=pending.slice(i,i+10);
+    const promise=_getQuotesBatch(chunk).catch(()=>[]).finally(()=>{for(const symbol of chunk)if(_quoteInFlight.get(symbol)===promise)_quoteInFlight.delete(symbol);});
+    for(const symbol of chunk)_quoteInFlight.set(symbol,promise);
+  }
+  const batches=await Promise.all([...new Set(wanted.map(x=>_quoteInFlight.get(x)).filter(Boolean))]);
+  const bySymbol=new Map(batches.flat().filter(x=>x&&Number.isFinite(+x.regularMarketPrice)&&+x.regularMarketPrice>0).map(x=>[String(x.symbol).toUpperCase(),x]));
+  return wanted.map(x=>bySymbol.get(x)).filter(Boolean);
+}
+const _memoryUrl="https://pgi-financial-memory.clairvoyance1998.workers.dev";
+let _memoryCache=null,_memoryInFlight=null;
+async function getFinancialMemory(){
+  if(_memoryCache&&Date.now()-_memoryCache.ts<300000)return _memoryCache.data;
+  if(_memoryInFlight)return _memoryInFlight;
+  _memoryInFlight=(async()=>{try{
+    const r=await fetch(_memoryUrl+"/models",{signal:AbortSignal.timeout(6000)});
+    if(!r.ok)throw Error("Memory HTTP "+r.status);
+    const d=await r.json();if(!Array.isArray(d.models))throw Error("Invalid memory response");
+    const data=new Map(d.models.map(m=>[m.symbol,m]));
+    _memoryCache={ts:Date.now(),data};return data;
+  }catch{return new Map();}finally{_memoryInFlight=null;}})();
+  return _memoryInFlight;
+}
+function memoryEvidence(m){
+  if(!m||Date.now()/1000-Number(m.trainedAt)>172800)return "Mémoire : historique en collecte ou modèle non disponible.";
+  if(!m.validated)return "Mémoire : modèle historique non supérieur au référentiel hors échantillon.";
+  if(m.pUp==null||!Number.isFinite(m.pUp)||m.pUp<0||m.pUp>1||!m.issuedAt||Date.now()/1000-m.issuedAt>129600)return "Mémoire : modèle validé sur "+m.holdoutCount+" observations ; aucune prévision prospective active.";
+  return "Modèle historique J+1 : hausse "+Math.round(m.pUp*100)+"%, estimation statistique à partir de la dernière clôture, distincte du score live.";
+}
 function invalidateQuotes(symbols){
   for (const s of (symbols||[])) _quoteCache.delete(s);
 }
@@ -904,7 +937,7 @@ function aiProvider(){ const p=localStorage.getItem(LS.provider)||"groq"; return
 function getAiKey(){ return localStorage.getItem(LS.aiKey)||""; }
 
 async function api(path, opts={}){
-  const r = await fetch(W()+path, {...opts, headers:{"Content-Type":"application/json",...(opts.headers||{})}});
+  const r = await fetch(W()+path, {...opts, signal:opts.signal||AbortSignal.timeout(45000), headers:{...(opts.body!=null?{"Content-Type":"application/json"}:{}),...(opts.headers||{})}});
   const d = await r.json().catch(()=>({error:"Réponse non JSON"}));
   if(!r.ok) throw new Error(d.error||"Erreur API "+r.status);
   return d;
@@ -1546,6 +1579,7 @@ async function runScanPro(){
   const res = document.getElementById("scanResults");
   const status = document.getElementById("scanLiveStatus");
   const threshold = parseInt(document.getElementById("scanThreshold").value || "70");
+  const horizon = document.getElementById("scanHorizon")?.value||"court";
   res.innerHTML = `<div style="text-align:center;padding:20px">
     <div style="width:36px;height:36px;border:2.5px solid #1c2d48;border-top-color:#ff174d;border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 12px"></div>
     <div style="font-size:13px;color:#e8eefc;font-weight:700">Scan en cours…</div>
@@ -1563,14 +1597,16 @@ async function runScanPro(){
     const progEl = document.getElementById("scanProgress");
     if(progEl) progEl.textContent = `Fetching ${markets.length} instruments depuis Yahoo Finance…`;
 
-    const [quotesResult, termCtx] = await Promise.allSettled([
+    const [quotesResult, termCtx, historyCtx] = await Promise.allSettled([
       getQuotes(markets.map(m=>m.s)),
-      api("/terminal").catch(()=>null)
+      api("/terminal",{signal:AbortSignal.timeout(12000)}).catch(()=>null),
+      getFinancialMemory()
     ]);
 
     const quotes = (quotesResult.status==="fulfilled" ? quotesResult.value : []) || [];
     const term   = (termCtx.status==="fulfilled" ? termCtx.value : null) || null;
-    const newsRisk   = Number(term?.globalNews?.risk?.avgRisk || 30);
+    const newsRisk   = term?.globalNews?.risk?.avgRisk ?? null;
+    const memory = historyCtx.status==="fulfilled"?historyCtx.value:new Map();
     const yieldSpread= term?.yieldCurve?.spread10y2y ?? null;
 
     if(!quotes.length){
@@ -1595,6 +1631,7 @@ async function runScanPro(){
       const q = quotes.find(qq => qq.symbol === m.s || qq.symbol === m.s.toUpperCase());
       if(!q || !(q.regularMarketPrice > 0)) return null;
       const sig = quantScorePro(q, newsRisk, yieldSpread);
+      sig.raisons.splice(1,0,memoryEvidence(memory.get(m.s)));
       return { symbol:m.s, name:m.n, category:m.c, price:q.regularMarketPrice, ...sig, q };
     }).filter(Boolean);
 
@@ -1609,7 +1646,7 @@ async function runScanPro(){
       ? strong.length + " signal(s) ≥" + threshold + "/100 sur " + quotes.length + " instruments"
       : "Top signaux sur " + quotes.length + " instruments (aucun ≥" + threshold + "/100 — seuil élevé)";
     res.innerHTML = `<div style="margin-bottom:10px;display:flex;align-items:center;gap:8px">
-          <span style="font-size:12px;font-weight:700;color:#e8eefc">${headerMsg}</span>
+          <span style="font-size:12px;font-weight:700;color:#e8eefc">${headerMsg} · ${horizon==="intraday"?"Intraday non calibré":horizon==="moyen"?"Horizon moyen non calibré":"Score journalier indicatif"}</span>
         </div>
         ${displayStrong.map(o=>renderOppPro(o)).join("")}
         ${weak.length && strong.length?`<div style="margin:12px 0 6px;font-size:10px;color:#6b7a99;font-weight:700;text-transform:uppercase;letter-spacing:.8px">Signaux secondaires</div>${weak.map(o=>renderOppProSmall(o)).join("")}`:""}`;
@@ -2027,7 +2064,7 @@ async function loadOppBand(force=false){
     const signals = BAND_MARKETS.map(m=>{
       const q=quotes.find(qq=>qq.symbol===m.s || qq.symbol===m.s.toUpperCase());
       if(!q||!q.regularMarketPrice) return null;
-      const sig=quantScorePro(q,30,null);
+      const sig=quantScorePro(q,null,null);
       return {...sig, symbol:m.s, name:m.n, price:q.regularMarketPrice};
     }).filter(Boolean)
       .sort((a,b)=>(b.prob+b.conviction*0.4)-(a.prob+a.conviction*0.4))
@@ -2159,7 +2196,7 @@ function oppCard(o){
   return `<div class="opp-card ${klass}">
     <div class="opp-header"><span class="opp-name">${esc(o.display||o.instrument||o.symbol||"—")}</span><span class="opp-dir ${dir}">${esc(dir)}</span></div>
     <div class="metric-grid">
-      <div class="metric"><div class="metric-k">Probabilité</div><div class="metric-v">${esc(o.probabilite||"—")}%</div></div>
+      <div class="metric"><div class="metric-k">Score indicatif</div><div class="metric-v">${esc(o.probabilite??"—")}/100</div></div>
       <div class="metric"><div class="metric-k">Ratio R/R</div><div class="metric-v">${esc(o.ratio||"—")}</div></div>
     </div>
     <div class="small">Entrée : <span class="mono">${esc(o.entree||"—")}</span> · Objectif : <span class="mono">${esc(o.cible||"—")}</span> · Stop : <span class="mono">${esc(o.stopLoss||"—")}</span></div>
@@ -2202,13 +2239,13 @@ async function runAnalyze(){
     const dir=a.direction||"ATTENTE";
     const dirColor=dir==="ACHAT"?"#00ff88":dir==="VENTE"?"#ff3b6b":"#fff200";
     const dirBg=dir==="ACHAT"?"rgba(0,255,136,.08)":dir==="VENTE"?"rgba(255,59,107,.08)":"rgba(255,242,0,.06)";
-    if(vEl) vEl.innerHTML=`<span style="color:#00ff88">✓</span> ${esc(s.name)} (${esc(s.symbol)}) — Prix live récupéré à ${new Date().toLocaleTimeString("fr-FR")}`;
+    if(vEl) vEl.innerHTML=`<span style="color:#00ff88">✓</span> ${esc(s.name)} (${esc(s.symbol)}) — ${Number(livePrice||d.price)>0?"Cours reçu à "+new Date().toLocaleTimeString("fr-FR"):"Cours indisponible"}`;
     res.innerHTML=`<div class="card" style="border-color:${dirColor}44">
       <div style="background:${dirBg};border:1.5px solid ${dirColor}55;border-radius:12px;padding:14px;text-align:center;margin-bottom:12px">
         <div style="font-size:11px;color:#6b7a99;font-weight:700;letter-spacing:.8px;text-transform:uppercase;margin-bottom:4px">${esc(s.name)} (${esc(s.symbol)})</div>
         <div style="font-family:'JetBrains Mono',monospace;font-size:13px;color:#6b7a99;margin-bottom:6px">Prix live : <span style="color:#e8eefc;font-size:18px;font-weight:700">${money(livePrice||d.price)}</span> <span class="${clsPct(liveChangePct??d.changePct)}" style="font-size:12px">${cpct(liveChangePct??d.changePct)}</span></div>
         <div style="font-size:26px;font-weight:800;color:${dirColor};font-family:'Montserrat',sans-serif;text-shadow:0 0 16px ${dirColor}">${dir}</div>
-        <div style="font-size:13px;font-weight:700;color:#a8b8d8;margin-top:4px">Probabilité : <span style="color:${dirColor}">${esc(a.probabilite||"—")}%</span></div>
+        <div style="font-size:13px;font-weight:700;color:#a8b8d8;margin-top:4px">Score indicatif : <span style="color:${dirColor}">${esc(a.probabilite??"—")}/100</span></div>
       </div>
       <div class="metric-grid">
         <div class="metric"><div class="metric-k">Entrée recommandée</div><div class="metric-v" style="font-size:15px">${esc(a.prix_entree||money(d.price)||"—")}</div></div>
