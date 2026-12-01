@@ -2276,7 +2276,7 @@ async function runAnalyze(){
     const simulated=sig.entry>0&&sig.target>0&&sig.stop>0?{gain:exposure*Math.abs(sig.target-sig.entry)/sig.entry,loss:exposure*Math.abs(sig.stop-sig.entry)/sig.entry}:null;
     const dir=a.direction||"ATTENTE";
     const budget=Number(document.getElementById("anRisk").value);if(!Number.isFinite(budget)||budget<=0||budget>amount)throw Error("Budget de perte positif, inférieur ou égal au capital requis.");
-    const bars=(history?.candles||[]).filter(c=>[c.high,c.low,c.close].every(v=>Number.isFinite(v)&&v>0)).sort((a,b)=>a.time-b.time),closes=bars.map(c=>c.close),rsi=calcRSI(closes,14).at(-1),ma=calcSMA(closes,20).at(-1),tr=bars.slice(-15).slice(1).map((c,i)=>Math.max(c.high-c.low,Math.abs(c.high-bars[bars.length-15+i].close),Math.abs(c.low-bars[bars.length-15+i].close))),atr=bars.length>=15&&tr.length===14?tr.reduce((a,b)=>a+b,0)/14:null;
+    const bars=(history?.candles||[]).filter(c=>[c.high,c.low,c.close].every(v=>Number.isFinite(v)&&v>0)).sort((a,b)=>a.time-b.time),closes=bars.map(c=>c.close),rsi=calcRSI(closes,14).at(-1),ma=calcSMA(closes,20).at(-1),recentBars=bars.slice(-15),tr=recentBars.slice(1).map((c,i)=>Math.max(c.high-c.low,Math.abs(c.high-recentBars[i].close),Math.abs(c.low-recentBars[i].close))),atr=recentBars.length===15?tr.reduce((a,b)=>a+b,0)/14:null;
     const model=mem.get(s.symbol),fraction=sig.entry>0&&sig.stop>0?Math.abs(sig.entry-sig.stop)/sig.entry:null,capExposure=fraction>0?Math.min(exposure,budget/fraction):null;
     const dirColor=dir==="ACHAT"?"#00ff88":dir==="VENTE"?"#ff3b6b":"#fff200";
     const dirBg=dir==="ACHAT"?"rgba(0,255,136,.08)":dir==="VENTE"?"rgba(255,59,107,.08)":"rgba(255,242,0,.06)";
@@ -2393,10 +2393,13 @@ async function loadNewsPage(){
 // ASSISTANT IA — Multi-turn chat
 // ═══════════════════════════════════════════════════════════
 let chatHistory=[];
+let _chatBusy=false;
 async function sendChat(){
+  if(_chatBusy)return;
   const input=document.getElementById("chatInput");
   const box=document.getElementById("chatBox");
   const msg=input.value.trim(); if(!msg) return;
+  _chatBusy=true;
   chatHistory.push({role:"user",content:msg});
   box.innerHTML+=`<div class="msg user">${esc(msg)}</div>`;
   input.value=""; box.scrollTop=box.scrollHeight;
@@ -2408,12 +2411,12 @@ async function sendChat(){
     const reply=d.reply||"";
     chatHistory.push({role:"assistant",content:reply});
     const el=document.getElementById(loadId);
-    if(el) el.outerHTML=`<div class="msg ai">${esc(reply).replace(/\n/g,"<br>")}</div>`;
+    if(el) el.outerHTML=`<div class="msg ai">${esc(reply).replace(/\n/g,"<br>")}${d.research?`<div class="small" style="border-top:1px solid #26344c;margin-top:8px;padding-top:6px">Recherche ciblée : ${Number(d.research.newsCount)||0} articles · ${Number(d.research.forumCount)||0} titres de forums non vérifiés · ${esc(flashDate(Date.parse(d.research.checkedAt||"")))}</div>`:""}</div>`;
     speak(reply);
   }catch(e){
     const el=document.getElementById(loadId);
     if(el) el.outerHTML=`<div class="msg ai" style="color:#ff3b6b">${esc(e.message)}</div>`;
-  }
+  }finally{_chatBusy=false;}
   box.scrollTop=box.scrollHeight;
 }
 function fillChatHome(btn){
