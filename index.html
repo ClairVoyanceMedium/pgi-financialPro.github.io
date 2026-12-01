@@ -367,12 +367,12 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
         </select>
       </div>
       <div>
-        <label style="margin-top:0">Seuil min %</label>
+        <label style="margin-top:0">Seuil score /100</label>
         <select id="scanThreshold">
-          <option value="60">60%+ (Tous signaux)</option>
-          <option value="70" selected>70%+ (Recommandé)</option>
-          <option value="75">75%+ (Fort signal)</option>
-          <option value="80">80%+ (Très fort)</option>
+          <option value="60">60/100+ (Tous signaux)</option>
+          <option value="70" selected>70/100+ (Recommandé)</option>
+          <option value="75">75/100+ (Fort signal)</option>
+          <option value="80">80/100+ (Très fort)</option>
         </select>
       </div>
     </div>
@@ -837,15 +837,15 @@ async function getQuotes(symbols) {
           if (data?.usd) {
             const price = data.usd;
             const pct   = data.usd_24h_change||0;
-            const chg   = price * pct / 100;
-            const prev  = price - chg;
+            const prev = pct > -100 ? price/(1+pct/100) : null;
+            const chg = prev==null?null:price-prev;
             fetched.push({
               symbol:sym, shortName:id.charAt(0).toUpperCase()+id.slice(1),
               regularMarketPrice:price, regularMarketChange:chg,
               regularMarketChangePercent:pct, regularMarketVolume:0,
-              regularMarketDayHigh:price*1.01, regularMarketDayLow:price*0.99,
-              regularMarketOpen:prev, regularMarketPreviousClose:prev,
-              fiftyTwoWeekHigh:price, fiftyTwoWeekLow:price,
+              regularMarketDayHigh:null, regularMarketDayLow:null,
+              regularMarketOpen:null, regularMarketPreviousClose:prev,
+              fiftyTwoWeekHigh:null, fiftyTwoWeekLow:null,
               averageVolume:0, currency:"USD"
             });
           }
@@ -909,8 +909,8 @@ async function api(path, opts={}){
   if(!r.ok) throw new Error(d.error||"Erreur API "+r.status);
   return d;
 }
-function money(n){ n=Number(n); return Number.isFinite(n)?n.toLocaleString("fr-FR",{maximumFractionDigits:6}):"—"; }
-function cpct(n){ n=Number(n); if(!Number.isFinite(n)) return "—"; return(n>=0?"+":"")+n.toFixed(2)+"%"; }
+function money(n){ if(n==null||n==="")return "—"; n=Number(n); return Number.isFinite(n)?n.toLocaleString("fr-FR",{maximumFractionDigits:6}):"—"; }
+function cpct(n){ if(n==null||n==="")return "—"; n=Number(n); if(!Number.isFinite(n)) return "—"; return(n>=0?"+":"")+n.toFixed(2)+"%"; }
 function clsPct(n){ n=Number(n); return n>0?"pos":n<0?"neg":"neu"; }
 function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function timeAgo(d){ if(!d) return ""; const diff=Math.floor((Date.now()-new Date(d))/60000); if(diff<1) return "À l'instant"; if(diff<60) return "Il y a "+diff+" min"; const h=Math.floor(diff/60); if(h<24) return "Il y a "+h+"h"; return "Il y a "+(Math.floor(h/24))+"j"; }
@@ -1509,126 +1509,38 @@ function setScanFilter(btn){
 // la direction du signal soit TOUJOURS cohérente avec le mouvement réel du prix.
 // Seuil dur 0.4%: au-dessus, force ACHAT/VENTE sans exception.
 function quantScorePro(q, newsRisk, yieldSpread){
-  const price  = Number(q.regularMarketPrice||0);
-  const pct    = Number(q.regularMarketChangePercent||0);
-  const high   = Number(q.regularMarketDayHigh||price);
-  const low    = Number(q.regularMarketDayLow||price);
-  const vol    = Number(q.regularMarketVolume||0);
-  const avgVol = Number(q.averageVolume||q.averageDailyVolume3Month||vol||1);
-  const open   = Number(q.regularMarketOpen||price);
-  const prev   = Number(q.regularMarketPreviousClose||price);
-  const w52h   = Number(q.fiftyTwoWeekHigh||price*1.2);
-  const w52l   = Number(q.fiftyTwoWeekLow||price*0.8);
-  const dayRange = Math.max(high - low, price * 0.001);
-  const volRatio = avgVol > 0 ? vol/avgVol : 1;
-
-  // ── MOMENTUM RÉEL — signal primaire (35%) ──
-  let momScore = 50;
-  if      (pct >  4)    momScore = 92;
-  else if (pct >  2)    momScore = 80;
-  else if (pct >  1)    momScore = 70;
-  else if (pct >  0.4)  momScore = 62;
-  else if (pct >  0.1)  momScore = 56;
-  else if (pct < -4)    momScore = 8;
-  else if (pct < -2)    momScore = 20;
-  else if (pct < -1)    momScore = 30;
-  else if (pct < -0.4)  momScore = 38;
-  else if (pct < -0.1)  momScore = 44;
-  else                  momScore = 50;
-
-  // ── TENDANCE 52 SEMAINES (25%) — tiebreaker seulement ──
-  let w52pos = 0.5;
-  if(w52h > w52l) w52pos = Math.max(0, Math.min(1, (price - w52l) / (w52h - w52l)));
-  const trendScore = w52pos > 0.65 ? 70 : w52pos > 0.55 ? 60 : w52pos < 0.35 ? 30 : w52pos < 0.45 ? 40 : 50;
-  const trendBull  = w52pos > 0.55;
-  const trendBear  = w52pos < 0.45;
-
-  // ── VOLUME (20%) ──
-  let volScore = 50;
-  if(volRatio > 2.5)      volScore = pct >= 0 ? 85 : 15;
-  else if(volRatio > 1.7) volScore = pct >= 0 ? 72 : 28;
-  else if(volRatio > 1.2) volScore = pct >= 0 ? 62 : 38;
-  else                    volScore = 50;
-
-  // ── RSI APPROXIMATIF (10%) ──
-  const rsi = Math.max(5, Math.min(95, 50 + pct * 4.5));
-  let rsiScore = 50;
-  if      (rsi > 75) rsiScore = 22;
-  else if (rsi > 60) rsiScore = 62;
-  else if (rsi < 25) rsiScore = 78;
-  else if (rsi < 40) rsiScore = 38;
-  else               rsiScore = 50;
-
-  // ── GAP OUVERTURE (10%) ──
-  const gap = prev > 0 ? ((open - prev) / prev) * 100 : 0;
-  const gapScore = gap > 1 ? 68 : gap > 0.3 ? 57 : gap < -1 ? 32 : gap < -0.3 ? 43 : 50;
-
-  // ── SCORE COMPOSITE — momentum dominant ──
-  let score = (
-    momScore   * 0.35 +
-    trendScore * 0.25 +
-    volScore   * 0.20 +
-    rsiScore   * 0.10 +
-    gapScore   * 0.10
-  );
-
-  if(newsRisk > 70)  score -= 4;
-  if(yieldSpread !== null && yieldSpread < -0.5) score -= 2;
-  if(volRatio > 2.5 && Math.abs(pct) > 1.5) score += 3;
-  score = Math.max(5, Math.min(95, score));
-
-  // ── DIRECTION — toujours cohérente avec le mouvement réel ──
-  // Seuil dur 0.4%: au-dessus, la direction suit OBLIGATOIREMENT le prix réel.
-  let direction;
-  const strongUp   = pct >  0.4;
-  const strongDown = pct < -0.4;
-  if(strongUp)         direction = "ACHAT";
-  else if(strongDown)  direction = "VENTE";
-  else if(score >= 56) direction = "ACHAT";
-  else if(score <= 44) direction = "VENTE";
-  else if(trendBull)   direction = "ACHAT";
-  else if(trendBear)   direction = "VENTE";
-  else                 direction = pct >= 0 ? "ACHAT" : "VENTE";
-
-  // ── PROBABILITÉ ──
-  const distFromNeutral = Math.abs(score - 50);
-  let prob = 52 + distFromNeutral * 0.85;
-  if(volRatio > 2) prob += 6;
-  else if(volRatio > 1.5) prob += 3;
-  if(Math.abs(pct) > 2) prob += 7;
-  else if(Math.abs(pct) > 1) prob += 4;
-  else if(Math.abs(pct) > 0.4) prob += 2;
-  if((direction === "ACHAT" && trendBull) || (direction === "VENTE" && trendBear)) prob += 4;
-  const symSeed = (q.symbol||"X").split("").reduce((a,c)=>a+c.charCodeAt(0),0);
-  const noise = ((symSeed * 17) % 9) - 4;
-  prob = Math.round(Math.min(88, Math.max(53, prob + noise)));
-
-  // ── CONVICTION ──
-  const conviction = Math.round(Math.min(100, distFromNeutral * 2.2 + (volRatio>1.5?8:0) + (Math.abs(pct)>1?7:0)));
-  const convLabel = conviction >= 60 ? "Forte" : conviction >= 35 ? "Modérée" : "Faible";
-
-  // ── NIVEAUX TECHNIQUES ──
-  const atr = dayRange;
-  const entry  = price;
-  const target = direction === "ACHAT" ? price + atr * 2.5 : price - atr * 2.5;
-  const stop   = direction === "ACHAT" ? price - atr * 1.0 : price + atr * 1.0;
-  const rr     = "2.5:1";
-
-  // ── RAISONS ARGUMENTÉES ──
-  const raisons = [];
-  raisons.push("Variation journalière " + (pct>=0?"+":"") + pct.toFixed(2) + "% — signal " + direction + " primaire");
-  if(Math.abs(pct) > 0.1)
-    raisons.push("Momentum " + (pct>0?"haussier":"baissier") + " confirmé par le prix réel du marché");
-  if(volRatio > 1.4)
-    raisons.push("Volume " + volRatio.toFixed(1) + "× la moyenne — pression " + (pct>=0?"acheteuse":"vendeuse") + " institutionnelle");
-  if((trendBull&&direction==="ACHAT")||(trendBear&&direction==="VENTE"))
-    raisons.push("Tendance long terme 52S confirme le signal — position dans le " + (trendBull?"haut":"bas") + " du range (" + (w52pos*100).toFixed(0) + "%)");
-  if(rsi > 68) raisons.push("RSI " + rsi.toFixed(0) + " — dynamique acheteuse forte");
-  else if(rsi < 32) raisons.push("RSI " + rsi.toFixed(0) + " — zone de survente, rebond potentiel");
-  if(raisons.length < 2)
-    raisons.push("Score composite " + score.toFixed(0) + "/100 — convergence momentum + volume + tendance");
-
-  return { direction, prob, conviction, score, entry, target, stop, rr, raisons, rsi, volRatio, pct, dayRange, convLabel, trendBull, trendBear };
+  // Heuristic ranking only. This score is not a calibrated probability.
+  const positive=v=>v!=null&&v!==""&&Number.isFinite(+v)&&+v>0?+v:null;
+  const finite=v=>v!=null&&v!==""&&Number.isFinite(+v)?+v:null;
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const price=positive(q.regularMarketPrice),pct=finite(q.regularMarketChangePercent);
+  const high=positive(q.regularMarketDayHigh),low=positive(q.regularMarketDayLow);
+  const open=positive(q.regularMarketOpen),prev=positive(q.regularMarketPreviousClose);
+  const vol=positive(q.regularMarketVolume),avg=positive(q.averageVolume||q.averageDailyVolume3Month);
+  const wHigh=positive(q.fiftyTwoWeekHigh),wLow=positive(q.fiftyTwoWeekLow);
+  const volRatio=vol!=null&&avg!=null&&vol!==avg?vol/avg:null;
+  const dayRange=high!=null&&low!=null&&high>low&&price!=null&&price>=low&&price<=high?high-low:null;
+  const trend=wHigh!=null&&wLow!=null&&wHigh>wLow&&price!=null&&price>=wLow&&price<=wHigh?clamp((price-wLow)/(wHigh-wLow)*2-1,-1,1):null;
+  const gap=open!=null&&prev!=null?100*(open-prev)/prev:null;
+  const momentum=pct==null?null:clamp(pct/2,-1,1);
+  const factors=[];
+  if(momentum!=null)factors.push([momentum,0.50]);
+  if(trend!=null)factors.push([trend,0.30]);
+  if(gap!=null&&open!==price)factors.push([clamp(gap/2,-1,1),0.10]);
+  if(volRatio!=null&&momentum!=null)factors.push([Math.sign(momentum)*clamp((volRatio-1)/2,0,1),0.10]);
+  const coverage=factors.reduce((a,f)=>a+f[1],0),evidence=factors.reduce((a,f)=>a+f[0]*f[1],0);
+  const risk=finite(newsRisk),riskFactor=risk==null?0.85:1-clamp((risk-30)/100,0,0.5);
+  const conviction=Math.round(clamp(Math.abs(evidence)*100*riskFactor,0,100));
+  const prob=Math.round(clamp(50+conviction/2,50,100));
+  const direction=price==null||pct==null||dayRange==null||coverage<0.7||conviction<20?"ATTENTE":evidence>0?"ACHAT":"VENTE";
+  const active=direction!=="ATTENTE",distance=dayRange==null?null:Math.min(dayRange,price*0.2);
+  const target=active?price+(direction==="ACHAT"?1:-1)*distance*2.5:null;
+  const stop=active?price-(direction==="ACHAT"?1:-1)*distance:null;
+  const raisons=["Score indicatif non calibré — aucune probabilité de réussite mesurée.",pct==null?"Variation indisponible":"Variation observée : "+pct.toFixed(2)+"%"];
+  if(trend!=null)raisons.push("Position dans la fourchette 52 semaines : "+Math.round((trend+1)*50)+"%");
+  if(volRatio!=null)raisons.push("Volume relatif : "+volRatio.toFixed(2)+"x");
+  if(!active)raisons.push("Abstention : données insuffisantes ou signal trop faible.");
+  return {direction,prob,conviction,score:50+50*evidence,entry:active?price:null,target,stop,rr:active?"2.5:1":"—",raisons,rsi:null,volRatio,pct,dayRange,convLabel:conviction>=60?"Forte":conviction>=35?"Modérée":"Faible",trendBull:trend!=null&&trend>0.1,trendBear:trend!=null&&trend< -0.1};
 }
 async function runScanPro(){
   const res = document.getElementById("scanResults");
@@ -1687,15 +1599,15 @@ async function runScanPro(){
     }).filter(Boolean);
 
     const allScored = scored.sort((a,b) => (b.prob + b.conviction*0.5) - (a.prob + a.conviction*0.5));
-    const strong = allScored.filter(o => o.prob >= threshold);
-    const weak = allScored.filter(o => o.prob < threshold).slice(0, 5);
+    const strong = allScored.filter(o => o.direction !== "ATTENTE" && o.prob >= threshold);
+    const weak = allScored.filter(o => o.direction !== "ATTENTE" && o.prob < threshold).slice(0, 5);
 
-    if(status) status.textContent = `${strong.length} signal(s) · ${strong[0]?.prob||0}% max`;
+    if(status) status.textContent = `${strong.length} signal(s) · ${strong[0]?.prob||0}/100 max`;
 
     const displayStrong = strong.length ? strong : allScored.slice(0,5);
     const headerMsg = strong.length
-      ? strong.length + " signal(s) ≥" + threshold + "% sur " + quotes.length + " instruments"
-      : "Top signaux sur " + quotes.length + " instruments (aucun ≥" + threshold + "% — seuil élevé)";
+      ? strong.length + " signal(s) ≥" + threshold + "/100 sur " + quotes.length + " instruments"
+      : "Top signaux sur " + quotes.length + " instruments (aucun ≥" + threshold + "/100 — seuil élevé)";
     res.innerHTML = `<div style="margin-bottom:10px;display:flex;align-items:center;gap:8px">
           <span style="font-size:12px;font-weight:700;color:#e8eefc">${headerMsg}</span>
         </div>
@@ -1722,7 +1634,7 @@ function renderOppPro(o){
       </div>
       <div style="text-align:right;flex-shrink:0">
         <div style="font-size:20px;font-weight:800;color:${dc};font-family:'JetBrains Mono',monospace;text-shadow:0 0 10px ${dc}">${dir}</div>
-        <div style="font-size:13px;font-weight:700;color:#a8b8d8">${o.prob}% <span style="font-size:9px">confiance</span></div>
+        <div style="font-size:13px;font-weight:700;color:#a8b8d8">${o.prob}/100 <span style="font-size:9px">score indicatif</span></div>
       </div>
     </div>
     <div style="margin-bottom:10px">
@@ -1752,9 +1664,9 @@ function renderOppPro(o){
       </div>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
-      <span style="font-size:10px;color:#6b7a99">Var: <span style="color:${o.pct>=0?"#00ff88":"#ff3b6b"};font-weight:700">${o.pct>=0?"+":""}${o.pct.toFixed(2)}%</span></span>
-      <span style="font-size:10px;color:#6b7a99">RSI: <span style="font-weight:700;color:${o.rsi>70?"#ff3b6b":o.rsi<30?"#00ff88":"#a8b8d8"}">${o.rsi.toFixed(0)}</span></span>
-      <span style="font-size:10px;color:#6b7a99">Vol: <span style="font-weight:700;color:#a8b8d8">${o.volRatio.toFixed(1)}x</span></span>
+      <span style="font-size:10px;color:#6b7a99">Var: <span style="color:${o.pct>=0?"#00ff88":"#ff3b6b"};font-weight:700">${cpct(o.pct)}</span></span>
+      <span style="font-size:10px;color:#6b7a99">RSI: <span style="font-weight:700;color:${o.rsi>70?"#ff3b6b":o.rsi<30?"#00ff88":"#a8b8d8"}">${o.rsi==null?"—":o.rsi.toFixed(0)}</span></span>
+      <span style="font-size:10px;color:#6b7a99">Vol: <span style="font-weight:700;color:#a8b8d8">${o.volRatio==null?"—":o.volRatio.toFixed(1)+"x"}</span></span>
       <span style="font-size:10px;color:#6b7a99">R/R: <span style="font-weight:700;color:#c084fc">${o.rr}</span></span>
     </div>
     <div style="display:flex;flex-direction:column;gap:3px">
@@ -1772,8 +1684,8 @@ function renderOppProSmall(o){
   return `<div style="display:flex;align-items:center;gap:8px;padding:8px 11px;background:rgba(255,255,255,.022);border:1px solid #1c2d48;border-radius:9px;margin-bottom:5px">
     <div style="flex:1"><span style="font-size:11.5px;font-weight:700;color:#e8eefc">${esc(o.name)}</span><span style="font-size:9.5px;color:#6b7a99;margin-left:5px">${esc(o.category)}</span></div>
     <div style="font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:#a8b8d8">${money(o.price)}</div>
-    <span style="font-size:10px;font-weight:800;color:${o.pct>=0?"#00ff88":"#ff3b6b"}">${o.pct>=0?"+":""}${o.pct.toFixed(2)}%</span>
-    <span style="font-size:9.5px;font-weight:800;color:${dc};background:${dc}18;border:1px solid ${dc}44;border-radius:5px;padding:2px 6px;font-family:'JetBrains Mono',monospace">${o.direction} ${o.prob}%</span>
+    <span style="font-size:10px;font-weight:800;color:${o.pct>=0?"#00ff88":"#ff3b6b"}">${cpct(o.pct)}</span>
+    <span style="font-size:9.5px;font-weight:800;color:${dc};background:${dc}18;border:1px solid ${dc}44;border-radius:5px;padding:2px 6px;font-family:'JetBrains Mono',monospace">${o.direction} ${o.prob}/100</span>
   </div>`;
 }
 
@@ -1998,16 +1910,16 @@ async function loadCoursBand(force=false){
       const up     = pct >= 0;
       const flat   = Math.abs(pct) < 0.01;
       // v9.1: direction ultra simple — cohérente par construction avec le prix réel
-      const dir    = flat ? "—" : up ? "ACHAT" : "VENTE";
+      const dir    = flat ? "—" : up ? "HAUSSE" : "BAISSE";
       const dc     = flat ? "#fff200" : up ? "#00ff88" : "#ff3b6b";
-      const probVal = flat ? 50 : Math.round(Math.min(88, 55 + Math.abs(pct) * 8));
+      
       const fmt = price < 1 ? price.toFixed(5) : price < 10 ? price.toFixed(4) : price < 1000 ? price.toFixed(2) : Math.round(price).toLocaleString("fr-FR");
 
       return `<div class="opp-item" onclick="document.getElementById('chartSymbolInput').value='${m.s}';showScreen('charts');loadChart()" title="${esc(m.n)} — Cliquer pour graphique" style="cursor:pointer">
         <span style="font-size:10px;font-weight:700;color:#a8b8d8;letter-spacing:.3px">${esc(m.n)}</span>
         <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;font-weight:700;color:#e8eefc">${fmt}</span>
         <span style="font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;color:${dc}">${up&&!flat?"▲ ":flat?"":"▼ "}${pct>=0?"+":""}${pct.toFixed(2)}%</span>
-        ${!flat?`<span style="font-size:9px;font-weight:800;color:${dc};font-family:'JetBrains Mono',monospace;background:${dc}18;border:1px solid ${dc}44;border-radius:4px;padding:1px 5px">${dir} ${probVal}%</span>`:""}
+        ${!flat?`<span style="font-size:9px;font-weight:800;color:${dc};font-family:'JetBrains Mono',monospace;background:${dc}18;border:1px solid ${dc}44;border-radius:4px;padding:1px 5px">${dir}</span>`:""}
       </div>`;
     }).filter(Boolean);
 
@@ -2162,15 +2074,13 @@ function updateSmartBar(signals){
     // v9.1 FIX: si |pct| > 0.4%, la direction affichée DOIT correspondre au mouvement reel,
     // meme si le signal d'origine disait autre chose (belt-and-suspenders au rendu).
     const pctVal = Number(s.pct || 0);
-    const displayDir = Math.abs(pctVal) > 0.4
-      ? (pctVal > 0 ? "ACHAT" : "VENTE")
-      : s.direction;
+    const displayDir = s.direction;
     const isAchat = displayDir === "ACHAT";
     const dc  = isAchat ? "#00ff88" : "#ff3b6b";
     const bg  = isAchat ? "rgba(0,255,136,.08)" : "rgba(255,59,107,.08)";
     const brd = isAchat ? "rgba(0,255,136,.4)"  : "rgba(255,59,107,.4)";
     const pct = (pctVal >= 0 ? "+" : "") + pctVal.toFixed(1) + "%";
-    const horizon = s.convLabel === "Forte" ? "Intraday" : s.convLabel === "Modérée" ? "1-3 jours" : "Court terme";
+    const horizon = "Score journalier indicatif";
     const targetStr = s.target && s.target > 0 ? (s.target < 10 ? s.target.toFixed(4) : s.target.toFixed(2)) : "—";
     const stopStr   = s.stop   && s.stop   > 0 ? (s.stop   < 10 ? s.stop.toFixed(4)   : s.stop.toFixed(2))   : "—";
 
@@ -2192,7 +2102,7 @@ function updateSmartBar(signals){
 
     const meta = document.createElement("span");
     meta.style.cssText = "font-size:9.5px;color:" + dc + ";font-family:monospace;font-weight:600";
-    meta.textContent = s.prob + "% · " + pct;
+    meta.textContent = s.prob + "/100 · " + pct;
 
     const sep = document.createElement("div");
     sep.style.cssText = "width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0";
