@@ -1541,6 +1541,71 @@ function setScanFilter(btn){
 // FIX: momentum primaire (35%) domine la tendance 52S (25%) pour que
 // la direction du signal soit TOUJOURS cohérente avec le mouvement réel du prix.
 // Seuil dur 0.4%: au-dessus, force ACHAT/VENTE sans exception.
+
+let _riskContext=null,_riskFlight=null;
+async function getRiskContext(){
+ if(_riskContext&&Date.now()-_riskContext.at<300000)return _riskContext.data;
+ if(_riskFlight)return _riskFlight;
+ _riskFlight=(async()=>{const out=await Promise.allSettled(["/terminal/economic-calendar","/terminal/global-news","/terminal/yield-curve"].map(p=>api(p,{signal:AbortSignal.timeout(18000)})));const get=i=>out[i].status==="fulfilled"?out[i].value:null;
+ const data={economicCalendar:get(0),globalNews:get(1),yieldCurve:get(2)};_riskContext={at:Date.now(),data};return data;})().finally(()=>{_riskFlight=null;});
+ return _riskFlight;
+}
+function quoteQuality(q,now=Date.now()/1000){
+ const t=Number(q?.regularMarketTime),age=now-t,source=q?.quoteSource||"Source non vérifiée",state=String(q?.marketState||"UNKNOWN").toUpperCase();
+ const delay=q?.exchangeDataDelayedBy==null?null:Number(q.exchangeDataDelayedBy);
+ const fresh=Number.isFinite(t)&&t>0&&age>=-30&&age<=120;
+ const open=state==="REGULAR"||state==="OPEN";
+ const ok=fresh&&open&&!(delay!=null&&delay>0);
+ return {ok,age,fresh,open,source,reason:!fresh?"Cotation non horodatée ou âgée de plus de 2 min":!open?"Séance fermée ou état non confirmé":delay>0?"Flux fournisseur différé":"Cotation récente ; latence exacte non garantie"};
+}
+function macroRiskFor(m,term,now=Date.now()){
+ const articles=Array.isArray(term?.globalNews?.articles)?term.globalNews.articles:[];
+ const recent=articles.filter(a=>{const t=Date.parse(a.pub);return Number.isFinite(t)&&now-t>=-120000&&now-t<=21600000&&a.source&&a.title;});
+ const newsAge=now-Date.parse(term?.globalNews?.ts||"");
+ const newsOk=term?.globalNews?.ok===true&&recent.length>0&&Number.isFinite(newsAge)&&newsAge>=-120000&&newsAge<=1200000;
+ const symbol=String(m.s||m.symbol||"").toUpperCase(),name=String(m.n||m.name||"").toLowerCase();
+ const type=m.c||m.category||"";
+ const relevant=a=>{const title=(String(a.title||"")+" "+String(a.desc||"")).toLowerCase();const impacted=(a.impacted||[]).join(" ").toLowerCase();const parts=type==="Forex"||symbol.endsWith("=X")?["dollar","inflation","central bank","fed","ecb","taux","eur/usd","yen","forex","bce"]:type==="Crypto"||symbol.endsWith("-USD")?["bitcoin","crypto","fed","taux","inflation"]:type==="Commodité"||symbol.endsWith("=F")?["pétrole","oil","gaz","gas","gold","or","energy","sanction","inflation","geopolit"]:["indices","stocks","bourse","nasdaq","banque","fed","inflation","taux","recession"];return (name.length>=4&&title.includes(name))||parts.some(x=>title.includes(x)||impacted.includes(x));};
+ const related=recent.filter(relevant).sort((a,b)=>(Number(b.riskScore)||0)-(Number(a.riskScore)||0));
+ const highNews=related.some(a=>Number(a.riskScore)>=65&&now-Date.parse(a.pub)<=7200000);
+ const calendar=term?.economicCalendar,items=Array.isArray(calendar?.items)?calendar.items:[];
+ const calendarOk=calendar?.ok===true&&calendar.source&&calendar.source!=="none"&&items.length>0;
+ const day=new Date(now).toISOString().slice(0,10);
+ const highEvents=items.filter(x=>String(x.impact).toLowerCase()==="fort").filter(x=>{const d=String(x.date||"");if(!d.startsWith(day))return false;const raw=d.includes("T")?d:(d+"T"+String(x.time||""));if(!/(Z|[+-]\d\d:\d\d)$/.test(raw))return true;const t=Date.parse(raw);return !Number.isFinite(t)||Math.abs(t-now)<=3600000;});
+ const risk=related.length?Math.max(...related.map(x=>Number(x.riskScore)||0)):null;
+ const reasons=[!newsOk?"Actualités récentes non confirmées":highNews?"Actualité à risque élevé : "+String(related[0]?.title||"").slice(0,130):"Actualités vérifiées : "+recent.length+" titres datés (6 h)",!calendarOk?"Calendrier macro non confirmé":highEvents.length?"Publication macro importante proche ou horaire incertain : "+String(highEvents[0]?.event||"").slice(0,100):"Calendrier macro contrôlé ; aucun événement fort proche identifié"];
+ if(related[0]&&newsOk)reasons.push("Actualité liée : "+String(related[0].title).slice(0,140)+" ("+String(related[0].source)+")");
+ const y=term?.yieldCurve;
+ if(y?.ok===true&&y.spread10y2y!=null&&Number.isFinite(+y.spread10y2y))reasons.push("Courbe des taux 10 ans/2 ans : "+Number(y.spread10y2y).toFixed(2)+" (contexte, non signal direct)");
+ return {ok:newsOk&&calendarOk&&!highNews&&!highEvents.length,risk,newsOk,calendarOk,highNews,highEvents,reasons};
+}
+function checkedSignal(q,m,term){
+ const quality=quoteQuality(q),macro=macroRiskFor(m,term),sig=quantScorePro(q,macro.risk,null);
+ const reasons=[quality.source+" · "+(quality.fresh?new Date(Number(q.regularMarketTime)*1000).toLocaleTimeString("fr-FR",{timeZone:"Europe/Paris"}):"heure non confirmée")+" · "+quality.reason,...macro.reasons,...sig.raisons];
+ if(!quality.ok||!macro.ok){sig.direction="ATTENTE";sig.entry=null;sig.target=null;sig.stop=null;sig.rr="—";}
+ return {...sig,q,quality,macro,raisons:reasons};
+}
+function benterCard(o,m,threshold){
+ if(!o.quality.ok||!o.macro.ok||!m?.validated||!Number.isFinite(m.pUp)||!m.issuedAt||Date.now()/1000-m.issuedAt>129600||Date.now()/1000-Number(m.trainedAt)>172800||m.holdoutCount<100)return null;
+ const prospective=m.prospective;
+ if(!prospective?.qualified)return null;
+ const p=Math.max(m.pUp,1-m.pUp),direction=m.pUp>=.5?"ACHAT":"VENTE";
+ if(p<Math.max(.60,Math.min(.85,threshold/100))||direction!==o.direction||o.prob<threshold)return null;
+ return {...o,benter:true,benterP:p,raisons:["Modèle Benter adapté · prochaine clôture vs clôture de référence · "+Math.round(p*100)+"% directionnelle estimée, non garantie.","Validation indépendante : "+m.holdoutCount+" observations ; "+prospective.count+" prévisions prospectives résolues.",...o.raisons]};
+}
+let _flashLast=0,_flashKeys=new Map();
+function showOpportunityFlash(o){
+ if(!o||document.hidden||!o.quality?.ok||!o.macro?.ok||o.direction==="ATTENTE"||o.prob<85||document.getElementById("pgiOpportunityFlash"))return;
+ const now=Date.now(),key=o.symbol+"|"+o.direction+"|"+(o.benter?"benter":"classic");
+ if(now-_flashLast<300000||now-(_flashKeys.get(key)||0)<1800000)return;
+ if(!quoteQuality(o.q).ok)return;
+ _flashLast=now;_flashKeys.set(key,now);
+ const box=document.createElement("aside");box.id="pgiOpportunityFlash";box.setAttribute("role","status");box.setAttribute("aria-live","polite");box.style.cssText="position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:10001;width:calc(100% - 24px);max-width:460px;background:#0a1020;border:2px solid #00ff88;border-radius:14px;padding:14px;box-shadow:0 0 24px rgba(0,255,136,.24);color:#e8eefc";
+ box.innerHTML='<div style="font-size:11px;font-weight:800;color:#00ff88;letter-spacing:.7px">FLASH MARCHÉ · '+(o.benter?"BENTER":"CLASSIQUE")+'</div><div style="font-size:17px;font-weight:800;margin:5px 0">'+esc(o.name)+' · '+esc(o.direction)+'</div><div style="font-size:12px">Score technique '+o.prob+'/100 · Cours '+money(o.price)+' · '+esc(o.quality.source)+'</div><div style="font-size:11px;margin:6px 0;color:#a8b8d8">'+esc(o.raisons[0])+'<br>'+esc(o.macro.reasons[0])+'<br>'+esc(o.macro.reasons[1])+'</div><div style="font-size:10px;color:#fff200">Signal indicatif, pas une certitude de gain.</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-cyan" type="button" data-open>Voir le scanner</button><button class="btn" type="button" data-close>Fermer</button></div>';
+ box.querySelector("[data-close]").onclick=()=>box.remove();box.querySelector("[data-open]").onclick=()=>{box.remove();showScreen("scanner");runScanPro();};document.body.appendChild(box);
+ setTimeout(()=>box.remove(),20000);
+}
+
 function quantScorePro(q, newsRisk, yieldSpread){
   // Heuristic ranking only. This score is not a calibrated probability.
   const positive=v=>v!=null&&v!==""&&Number.isFinite(+v)&&+v>0?+v:null;
@@ -1599,7 +1664,7 @@ async function runScanPro(){
 
     const [quotesResult, termCtx, historyCtx] = await Promise.allSettled([
       getQuotes(markets.map(m=>m.s)),
-      api("/terminal",{signal:AbortSignal.timeout(12000)}).catch(()=>null),
+      getRiskContext(),
       getFinancialMemory()
     ]);
 
@@ -1630,27 +1695,23 @@ async function runScanPro(){
     const scored = markets.map(m => {
       const q = quotes.find(qq => qq.symbol === m.s || qq.symbol === m.s.toUpperCase());
       if(!q || !(q.regularMarketPrice > 0)) return null;
-      const sig = quantScorePro(q, newsRisk, yieldSpread);
-      sig.raisons.splice(1,0,memoryEvidence(memory.get(m.s)));
+      const sig = checkedSignal(q,m,term);
+      sig.raisons.push(memoryEvidence(memory.get(m.s)));
       return { symbol:m.s, name:m.n, category:m.c, price:q.regularMarketPrice, ...sig, q };
     }).filter(Boolean);
 
-    const allScored = scored.sort((a,b) => (b.prob + b.conviction*0.5) - (a.prob + a.conviction*0.5));
+    const allScored = scored.sort((a,b) => b.prob-a.prob);
     const strong = allScored.filter(o => o.direction !== "ATTENTE" && o.prob >= threshold);
-    const weak = allScored.filter(o => o.direction !== "ATTENTE" && o.prob < threshold).slice(0, 5);
-
-    if(status) status.textContent = `${strong.length} signal(s) · ${strong[0]?.prob||0}/100 max`;
-
-    const displayStrong = strong.length ? strong : allScored.slice(0,5);
-    const headerMsg = strong.length
-      ? strong.length + " signal(s) ≥" + threshold + "/100 sur " + quotes.length + " instruments"
-      : "Top signaux sur " + quotes.length + " instruments (aucun ≥" + threshold + "/100 — seuil élevé)";
-    res.innerHTML = `<div style="margin-bottom:10px;display:flex;align-items:center;gap:8px">
-          <span style="font-size:12px;font-weight:700;color:#e8eefc">${headerMsg} · ${horizon==="intraday"?"Intraday non calibré":horizon==="moyen"?"Horizon moyen non calibré":"Score journalier indicatif"}</span>
-        </div>
-        ${displayStrong.map(o=>renderOppPro(o)).join("")}
-        ${weak.length && strong.length?`<div style="margin:12px 0 6px;font-size:10px;color:#6b7a99;font-weight:700;text-transform:uppercase;letter-spacing:.8px">Signaux secondaires</div>${weak.map(o=>renderOppProSmall(o)).join("")}`:""}`;
-
+    const benter = horizon==="moyen"?[]:strong.map(o=>benterCard(o,memory.get(o.symbol),threshold)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
+    if(status) status.textContent = benter.length+" Benter · "+strong.length+" classique(s) · "+quotes.length+"/"+markets.length+" cours";
+    const header=(name,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+name+'</div>';
+    const empty=t=>'<div class="card small">'+esc(t)+'</div>';
+    const watch=allScored.filter(o=>o.direction==="ATTENTE").slice(0,5);
+    res.innerHTML=header("SCAN LIVE BENTER","#ff806d")+(benter.length?benter.map(renderOppPro).join(""):empty("Aucune carte Benter validée disponible. Apprentissage et contrôle prospectif en cours."))+
+      header("SCAN LIVE CLASSIQUE","#00ff88")+(strong.length?strong.map(renderOppPro).join(""):empty("Aucune opportunité répondant aux critères de fraîcheur, de convergence et de risque. Aucun signal forcé."))+
+      (watch.length?header("SURVEILLANCE — pas de signal exploitable","#6b7a99")+watch.map(renderOppPro).join(""):"")+
+      '<div class="small" style="color:#6b7a99;margin-top:10px">Cours reçus : '+quotes.length+'/'+markets.length+' · Seuil '+threshold+'/100 · Les scores classiques ne sont pas des probabilités. Le modèle Benter concerne la prochaine séance.</div>';
+    showOpportunityFlash(benter[0]||strong[0]);
   }catch(e){
     res.innerHTML=`<div class='card'><div class='error'>Erreur : ${esc(e.message)}</div></div>`;
     console.error("Scanner:", e);
@@ -1667,11 +1728,11 @@ function renderOppPro(o){
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
       <div>
         <div style="font-size:13.5px;font-weight:800;color:#e8eefc">${esc(o.name)}</div>
-        <div style="font-size:10px;color:#6b7a99;margin-top:1px">${esc(o.symbol)} · ${esc(o.category)}</div>
+        <div style="font-size:10px;color:#6b7a99;margin-top:1px">${esc(o.symbol)} · ${esc(o.category||"")} ${o.benter?" · BENTER J+1":""}</div>
       </div>
       <div style="text-align:right;flex-shrink:0">
         <div style="font-size:20px;font-weight:800;color:${dc};font-family:'JetBrains Mono',monospace;text-shadow:0 0 10px ${dc}">${dir}</div>
-        <div style="font-size:13px;font-weight:700;color:#a8b8d8">${o.prob}/100 <span style="font-size:9px">score indicatif</span></div>
+        <div style="font-size:13px;font-weight:700;color:#a8b8d8">${o.prob}/100 <span style="font-size:9px">score indicatif</span>${o.benter?`<div style="font-size:11px;color:#ff806d">Est. direction J+1 : ${Math.round(o.benterP*100)}%</div>`:""}</div>
       </div>
     </div>
     <div style="margin-bottom:10px">
@@ -1702,12 +1763,12 @@ function renderOppPro(o){
     </div>
     <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
       <span style="font-size:10px;color:#6b7a99">Var: <span style="color:${o.pct>=0?"#00ff88":"#ff3b6b"};font-weight:700">${cpct(o.pct)}</span></span>
-      <span style="font-size:10px;color:#6b7a99">RSI: <span style="font-weight:700;color:${o.rsi>70?"#ff3b6b":o.rsi<30?"#00ff88":"#a8b8d8"}">${o.rsi==null?"—":o.rsi.toFixed(0)}</span></span>
+      <span style="font-size:10px;color:#6b7a99">RSI: <span style="font-weight:700;color:${o.rsi!=null&&o.rsi>70?"#ff3b6b":o.rsi!=null&&o.rsi<30?"#00ff88":"#a8b8d8"}">${o.rsi==null?"—":o.rsi.toFixed(0)}</span></span>
       <span style="font-size:10px;color:#6b7a99">Vol: <span style="font-weight:700;color:#a8b8d8">${o.volRatio==null?"—":o.volRatio.toFixed(1)+"x"}</span></span>
       <span style="font-size:10px;color:#6b7a99">R/R: <span style="font-weight:700;color:#c084fc">${o.rr}</span></span>
     </div>
     <div style="display:flex;flex-direction:column;gap:3px">
-      ${o.raisons.slice(0,3).map(r=>`<div style="display:flex;gap:6px;font-size:11px;color:#a8b8d8;padding:4px 7px;background:rgba(255,255,255,.022);border-radius:6px;border-left:2px solid ${dc}66"><span style="color:${dc};flex-shrink:0">›</span>${esc(r)}</div>`).join("")}
+      ${o.raisons.slice(0,9).map(r=>`<div style="display:flex;gap:6px;font-size:11px;color:#a8b8d8;padding:4px 7px;background:rgba(255,255,255,.022);border-radius:6px;border-left:2px solid ${dc}66"><span style="color:${dc};flex-shrink:0">›</span>${esc(r)}</div>`).join("")}
     </div>
     <div style="margin-top:8px;display:flex;gap:6px">
       <button onclick="document.getElementById('chartSymbolInput').value='${esc(o.symbol)}';showScreen('charts');loadChart()" class="btn btn-cyan" style="padding:5px 10px;font-size:10.5px;flex:1">📈 Graphique</button>
@@ -2046,49 +2107,23 @@ function resetSignauxConfig(){
   if(inp) inp.value = BAND_DEFAULT_SYMBOLS.map(m=>m.n+"="+m.s).join("\n");
 }
 
-let oppBandLastLoad=0;
+let oppBandLastLoad=0,_oppTimer=null,_oppBusy=false;
 async function loadOppBand(force=false){
-  const now=Date.now();
-  // v9.1: timer reduit de 300000ms (5min) a 120000ms (2min)
-  if(!force && now-oppBandLastLoad<120000 && oppBandLastLoad>0) return;
-  try{
-    const BAND_MARKETS = getBandMarkets();
-    const quotes = await getQuotes(BAND_MARKETS.map(m=>m.s));
-
-    if(!quotes.length){
-      oppBandLastLoad=0;
-      setTimeout(()=>loadOppBand(true), 8000);
-      return;
-    }
-
-    const signals = BAND_MARKETS.map(m=>{
-      const q=quotes.find(qq=>qq.symbol===m.s || qq.symbol===m.s.toUpperCase());
-      if(!q||!q.regularMarketPrice) return null;
-      const sig=quantScorePro(q,null,null);
-      return {...sig, symbol:m.s, name:m.n, price:q.regularMarketPrice};
-    }).filter(Boolean)
-      .sort((a,b)=>(b.prob+b.conviction*0.4)-(a.prob+a.conviction*0.4))
-      .slice(0,8);
-
-    oppBandLastLoad=now;
-    if(signals.length){
-      updateSmartBar(signals.slice(0,8).map(o=>({
-        symbol:o.symbol, name:o.name, direction:o.direction,
-        prob:o.prob, pct:o.pct, price:o.price,
-        target:o.target, stop:o.stop, entry:o.entry,
-        convLabel:o.convLabel||"Modérée", dayRange:o.dayRange||0
-      })));
-    } else {
-      updateSmartBar([]);
-    }
-    // v9.1: timer reduit de 300000ms (5min) a 120000ms (2min)
-    setTimeout(()=>loadOppBand(true),120000);
-  }catch(e){
-    console.warn("loadOppBand:", e.message);
-    oppBandLastLoad=now;
-    setTimeout(()=>loadOppBand(true),120000);
-  }
+ clearTimeout(_oppTimer);
+ if(_oppBusy)return;
+ if(document.hidden){_oppTimer=setTimeout(()=>loadOppBand(true),120000);return;}
+ _oppBusy=true;oppBandLastLoad=Date.now();
+ try{
+   const markets=getBandMarkets().slice(0,30);
+   const [quotes,term,memory]=await Promise.all([getQuotes(markets.map(m=>m.s)),getRiskContext(),getFinancialMemory()]);
+   const signals=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return null;return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};}).filter(Boolean).filter(o=>o.direction!=="ATTENTE"&&o.prob>=75).sort((a,b)=>b.prob-a.prob);
+   updateSmartBar(signals.slice(0,8));
+   const benter=signals.map(o=>benterCard(o,memory.get(o.symbol),75)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
+   showOpportunityFlash(benter.find(o=>o.prob>=85)||signals.find(o=>o.prob>=85));
+ }catch(e){console.warn("Smart Bar",e.message);updateSmartBar([]);}
+ finally{_oppBusy=false;_oppTimer=setTimeout(()=>loadOppBand(true),120000);}
 }
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-oppBandLastLoad>=120000)loadOppBand(true);});
 
 function updateSmartBar(signals){
   const bar = document.getElementById("smartBar");
@@ -2097,7 +2132,7 @@ function updateSmartBar(signals){
   if(!signals || !signals.length){
     const sp = document.createElement("span");
     sp.style.cssText = "font-size:9px;color:#6b7a99;width:100%;text-align:center";
-    sp.textContent = "Calcul en cours...";
+    sp.textContent = "Aucun signal confirmé actuellement";
     bar.appendChild(sp); return;
   }
   const actionable = signals.filter(function(s){ return s.direction !== "ATTENTE"; }).slice(0,8);
