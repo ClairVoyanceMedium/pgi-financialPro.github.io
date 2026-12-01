@@ -965,7 +965,9 @@ function showScreen(name){
   if(target){ target.classList.add("active"); window.scrollTo(0,0); }
   if(name==="alertes") loadAlertStatus();
   if(name==="terminal") loadTerminal();
-  if(name==="charts" && chartCurrentSymbol) loadChart();
+  if(name==="charts"){const input=document.getElementById("chartSymbolInput");if(input&&!input.value.trim())input.value=chartCurrentSymbol||"^FCHI";if(input?.value.trim())loadChart();}
+  if(name==="marches")loadMarkets();
+  if(name==="news")loadNews();
   // v9.2: tant que l'utilisateur reste sur l'ecran Graphiques, le prix live
   // se resynchronise toutes les 25s avec la meme source que les cartes.
   if(_chartLiveInterval){ clearInterval(_chartLiveInterval); _chartLiveInterval=null; }
@@ -980,9 +982,9 @@ const CLOCKS_DATA = [
   {id:"paris",    name:"Paris",     tz:"Europe/Paris",      open:"09:00",close:"17:30",days:[1,2,3,4,5],row:1,idx:"^FCHI", idxLabel:"CAC 40"},
   {id:"londres",  name:"Londres",   tz:"Europe/London",     open:"08:00",close:"16:30",days:[1,2,3,4,5],row:1,idx:"^FTSE", idxLabel:"FTSE 100"},
   {id:"newyork",  name:"New York",  tz:"America/New_York",  open:"09:30",close:"16:00",days:[1,2,3,4,5],row:1,idx:"^DJI",  idxLabel:"Dow Jones"},
-  {id:"tokyo",    name:"Tokyo",     tz:"Asia/Tokyo",        open:"09:00",close:"15:00",days:[1,2,3,4,5],row:2,idx:"^N225", idxLabel:"Nikkei 225"},
-  {id:"singapour",name:"Singapour", tz:"Asia/Singapore",    open:"09:00",close:"17:00",days:[1,2,3,4,5],row:2,idx:"^STI",  idxLabel:"STI"},
-  {id:"hongkong", name:"Hong Kong", tz:"Asia/Hong_Kong",    open:"09:30",close:"16:00",days:[1,2,3,4,5],row:2,idx:"^HSI",  idxLabel:"Hang Seng"},
+  {id:"tokyo",    name:"Tokyo",     tz:"Asia/Tokyo",        open:"09:00",close:"15:30",breaks:[["11:30","12:30"]],days:[1,2,3,4,5],row:2,idx:"^N225", idxLabel:"Nikkei 225"},
+  {id:"singapour",name:"Singapour", tz:"Asia/Singapore",    open:"09:00",close:"17:00",breaks:[["12:00","13:00"]],days:[1,2,3,4,5],row:2,idx:"^STI",  idxLabel:"STI"},
+  {id:"hongkong", name:"Hong Kong", tz:"Asia/Hong_Kong",    open:"09:30",close:"16:00",breaks:[["12:00","13:00"]],days:[1,2,3,4,5],row:2,idx:"^HSI",  idxLabel:"Hang Seng"},
   {id:"sydney",   name:"Sydney",    tz:"Australia/Sydney",  open:"10:00",close:"16:00",days:[1,2,3,4,5],row:3,idx:"^AXJO", idxLabel:"ASX 200"}
 ];
 
@@ -1024,7 +1026,7 @@ function makeClock80s(c){
     <circle cx="44" cy="44" r="1.5" fill="#e81010"/>
     <ellipse cx="36" cy="30" rx="16" ry="9" fill="url(#gl-${id})" opacity=".65"/>
   </svg>`;
-  const clickFn = c.idx ? `onclick="document.getElementById('chartSymbolInput').value='${c.idx}';showScreen('charts');loadChart()" title="Voir le graphique ${c.idxLabel||''}"` : "";
+  const clickFn = c.idx ? `onclick="document.getElementById('chartSymbolInput').value='${c.idx}';showScreen('charts')" title="Voir le graphique ${c.idxLabel||''}"` : "";
   return `<div class="clock-card" id="clock-${id}" style="cursor:${c.idx?'pointer':'default'}" ${clickFn}>
     <span class="clock-city">${c.name}</span>
     ${svg}
@@ -1039,28 +1041,29 @@ function makeClock80s(c){
   </div>`;
 }
 
+let _clockBusy=false;
+const _clockQuotes=new Map();
 async function loadClockIndexes(){
-  const syms = CLOCKS_DATA.filter(function(c){ return c.idx; }).map(function(c){ return c.idx; });
-  if(!syms.length) return;
-  try{
-    const quotes = await getQuotes(syms);
-    var map = {};
-    quotes.forEach(function(q){ map[q.symbol] = q; });
-    CLOCKS_DATA.forEach(function(c){
-      if(!c.idx) return;
-      var q = map[c.idx];
-      var pEl = document.getElementById("ci-p-"+c.id);
-      var cEl = document.getElementById("ci-c-"+c.id);
-      if(!pEl || !cEl) return;
-      if(!q || !q.regularMarketPrice){ pEl.textContent="—"; return; }
-      var p   = q.regularMarketPrice;
-      var pct = q.regularMarketChangePercent || 0;
-      var up  = pct >= 0;
-      pEl.textContent = p >= 1000 ? Math.round(p).toLocaleString("fr-FR") : p.toFixed(2);
-      cEl.textContent = (up ? "▲ +" : "▼ ") + Math.abs(pct).toFixed(2) + "%";
-      cEl.style.color = up ? "#00ff88" : "#ff3b6b";
-    });
-  }catch(e){ console.warn("Clock indexes:", e.message); }
+ if(_clockBusy||document.hidden)return;
+ _clockBusy=true;
+ try{
+  const quotes=await getQuotes(CLOCKS_DATA.map(c=>c.idx));
+  for(const q of quotes)_clockQuotes.set(q.symbol,q);
+  for(const c of CLOCKS_DATA){
+   const q=_clockQuotes.get(c.idx),pEl=document.getElementById("ci-p-"+c.id),cEl=document.getElementById("ci-c-"+c.id);
+   if(!pEl||!cEl)continue;
+   if(!q||!Number.isFinite(+q.regularMarketPrice)||+q.regularMarketPrice<=0){pEl.textContent="—";cEl.textContent="Indisponible";cEl.style.color="#6b7a99";continue;}
+   pEl.textContent=Number(q.regularMarketPrice).toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2});
+   const pct=q.regularMarketChangePercent==null?null:Number(q.regularMarketChangePercent);
+   cEl.textContent=Number.isFinite(pct)?cpct(pct):"Variation —";
+   cEl.style.color=!Number.isFinite(pct)||pct===0?"#6b7a99":pct>0?"#00ff88":"#ff3b6b";
+   const stamp=Number(q.regularMarketTime);
+   const desc=stamp>0?new Date(stamp*1000).toLocaleString("fr-FR",{timeZone:"Europe/Paris"}):"heure non confirmée";
+   pEl.title=(q.quoteSource||"Source non confirmée")+" · "+desc;
+   cEl.title=pEl.title;
+  }
+ }catch(e){console.warn("Clock indexes:",e.message);}
+ finally{_clockBusy=false;}
 }
 
 function buildClocks(){
@@ -1084,7 +1087,7 @@ function buildClocks(){
 }
 
 function getTimeParts(tz){
-  const p=new Intl.DateTimeFormat("en-US",{timeZone:tz,hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).formatToParts(new Date());
+  const p=new Intl.DateTimeFormat("en-US",{timeZone:tz,hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
   const g=t=>+p.find(x=>x.type===t)?.value;
   return {h:g("hour"),m:g("minute"),s:g("second")};
 }
@@ -1097,19 +1100,18 @@ function rotateLine(id, deg){
 function minOf(hhmm){ const [h,m]=hhmm.split(":").map(Number); return h*60+m; }
 
 function countdown(c){
-  const wd=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(new Intl.DateTimeFormat("en-US",{timeZone:c.tz,weekday:"short"}).format(new Date()));
-  const p=getTimeParts(c.tz);
-  const now=p.h*60+p.m+p.s/60;
-  const op=minOf(c.open), cl=minOf(c.close);
-  const isDayOk=c.days.includes(wd);
-  const open=isDayOk&&now>=op&&now<cl;
-  let mins;
-  if(open) mins=cl-now;
-  else if(isDayOk&&now<op) mins=op-now;
-  else { let add=1; while(add<8){ const d=(wd+add)%7; if(c.days.includes(d))break; add++; } mins=add*1440-now+op; }
-  mins=Math.max(0,Math.floor(mins));
-  const h=Math.floor(mins/60), m=mins%60;
-  return {open, label:(open?"Ferme":"Ouvre")+" dans "+h+"h"+String(m).padStart(2,"0")+"m"};
+ const wd=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(new Intl.DateTimeFormat("en-US",{timeZone:c.tz,weekday:"short"}).format(new Date()));
+ const p=getTimeParts(c.tz),now=(p.h%24)*60+p.m+p.s/60,op=minOf(c.open),cl=minOf(c.close);
+ const day=c.days.includes(wd),pause=(c.breaks||[]).map(([a,b])=>[minOf(a),minOf(b)]).find(([a,b])=>now>=a&&now<b);
+ let open=day&&now>=op&&now<cl&&!pause,mins,label;
+ if(open){const next=(c.breaks||[]).map(([a])=>minOf(a)).find(a=>a>now);mins=(next??cl)-now;label=next!=null?"Pause":"Ferme";}
+ else if(day&&pause){mins=pause[1]-now;label="Reprise";}
+ else if(day&&now<op){mins=op-now;label="Ouvre";}
+ else{let add=1;while(add<8&&!c.days.includes((wd+add)%7))add++;mins=add*1440-now+op;label="Ouvre";}
+ mins=Math.max(0,Math.ceil(mins));
+ const q=_clockQuotes.get(c.idx),state=String(q?.marketState||"").toUpperCase(),age=Date.now()/1000-Number(q?.regularMarketTime||0);
+ const conflict=open&&state==="CLOSED";
+ return {open:open&&!conflict,status:conflict?"À CONFIRMER":day&&pause?"PAUSE":open?(age>=-30&&age<=120&&state==="REGULAR"?"OUVERT":"HORAIRE OUVERT"):"FERMÉ",label:conflict?"Séance non confirmée":label+" dans "+Math.floor(mins/60)+"h"+String(mins%60).padStart(2,"0")+"m"};
 }
 
 function renderClocks(){
@@ -1123,7 +1125,7 @@ function renderClocks(){
     const cs=document.getElementById("cs-"+c.id);
     const cc=document.getElementById("cc-"+c.id);
     if(ct) ct.textContent=time;
-    if(cs){ cs.textContent=cd.open?"OUVERT":"FERMÉ"; cs.className="clock-status "+(cd.open?"open":"closed"); }
+    if(cs){ cs.textContent=cd.status; cs.className="clock-status "+(cd.open?"open":"closed"); }
     if(cc) cc.textContent=cd.label;
     card.className="clock-card "+(cd.open?"is-open":"is-closed");
     const secDeg = t.s*6;
@@ -1147,7 +1149,7 @@ function newsIcon(title){ const t=(title||"").toLowerCase(); for(const [k,v] of 
 
 let newsScrollPaused=false, newsScrollInterval=null;
 function toggleNewsScroll(){ newsScrollPaused=!newsScrollPaused; const btn=document.getElementById("newsPauseBtn"); if(btn) btn.textContent=newsScrollPaused?"▶":"⏸"; }
-function startNewsAutoScroll(){ clearInterval(newsScrollInterval); newsScrollInterval=setInterval(()=>{ if(newsScrollPaused) return; const el=document.getElementById("newsList"); if(!el) return; el.scrollTop+=1; if(el.scrollTop+el.clientHeight>=el.scrollHeight-4) el.scrollTop=0; },40); }
+function startNewsAutoScroll(){ clearInterval(newsScrollInterval); newsScrollInterval=setInterval(()=>{ if(newsScrollPaused||document.hidden) return; const el=document.getElementById("newsList"); if(!el||el._interacting||!el.clientHeight) return; el.scrollTop+=1; if(el.scrollTop+el.clientHeight>=el.scrollHeight-4) el.scrollTop=0; },40); }
 
 const TRANS_CACHE = new Map();
 async function translateToFR(text){
@@ -1174,36 +1176,23 @@ async function translateBatch(texts, onEach){
   }
 }
 
+let _homeNewsBusy=false,_homeNewsTimer=null;
 async function loadNewsPanel(){
-  const list=document.getElementById("newsList");
-  if(!list) return;
-  try{
-    const d=await api("/news");
-    const articles=d.articles||[];
-    if(!articles.length){ list.innerHTML="<div class='loading'>Aucune news disponible</div>"; return; }
-    list.innerHTML=articles.map((a,i)=>{
-      const {dir,prob}=newsDirObj(a.riskScore||0,a.title);
-      const dc=dir==="ACHAT"?"#00ff88":dir==="VENTE"?"#ff3b6b":"#fff200";
-      return `<div class="news-item" id="ni-${i}" onclick="window.open('${esc(a.link||"")}','_blank')">
-        <div class="news-item-icon">${newsIcon(a.title)}</div>
-        <div class="news-item-body">
-          <div class="news-item-title" id="nt-${i}">${esc(a.title||"")}</div>
-          <div style="display:flex;align-items:center;gap:5px;margin-top:2px">
-            <span style="font-size:9.5px;color:#6b7a99">${esc(a.source||"")} · ${esc(timeAgo(a.pub))}</span>
-            <span style="font-size:9px;font-weight:800;color:${dc};font-family:'JetBrains Mono',monospace;background:${dc}18;padding:1px 5px;border-radius:4px">${dir} ${prob}%</span>
-          </div>
-        </div>
-        <div class="news-item-arrow">›</div>
-      </div>`;}).join("");
-    startNewsAutoScroll();
-    for(let i=0;i<Math.min(20,articles.length);i++){
-      translateToFR(articles[i].title||"").then(tr=>{
-        const el=document.getElementById("nt-"+i);
-        if(el&&tr&&tr!==articles[i].title) el.textContent=tr;
-      });
-      if(i%5===4) await new Promise(r=>setTimeout(r,250));
-    }
-  }catch(e){ list.innerHTML=`<div class='loading'>${esc(e.message)}</div>`; }
+ clearTimeout(_homeNewsTimer);if(_homeNewsBusy)return;
+ const list=document.getElementById("newsList");if(!list)return;
+ if(document.hidden){_homeNewsTimer=setTimeout(loadNewsPanel,300000);return;}
+ _homeNewsBusy=true;
+ try{
+  const d=await api("/terminal/global-news",{signal:AbortSignal.timeout(20000)});
+  const seen=new Set(),articles=(Array.isArray(d.articles)?d.articles:[]).filter(a=>a.title&&Number.isFinite(Date.parse(a.pub))&&Date.now()-Date.parse(a.pub)>=-120000&&Date.now()-Date.parse(a.pub)<=48*3600000).sort((a,b)=>Date.parse(b.pub)-Date.parse(a.pub)).filter(a=>{const k=a.title.toLowerCase().trim();if(seen.has(k))return false;seen.add(k);return true;}).slice(0,30);
+  if(!articles.length){list.innerHTML="<div class='loading'>Aucune actualité récente reçue</div>";return;}
+  list.innerHTML=articles.map((a,i)=>{const risk=Number(a.riskScore),dc=risk>=65?"#ff3b6b":risk>=35?"#fff200":"#a8b8d8";return `<div class="news-item" data-news-index="${i}"><div class="news-item-icon">${newsIcon(a.title)}</div><div class="news-item-body"><div class="news-item-title" id="nt-${i}">${esc(a.title_fr||a.title)}</div><div style="display:flex;align-items:center;gap:5px;margin-top:2px"><span style="font-size:9.5px;color:#6b7a99">${esc(a.source||"")} · ${esc(timeAgo(a.pub))}</span><span style="font-size:9px;font-weight:800;color:${dc}">${Number.isFinite(risk)?"Risque "+risk+"/100":"Risque —"}</span></div></div><div class="news-item-arrow">›</div></div>`;}).join("");
+  for(const el of list.querySelectorAll("[data-news-index]")){const a=articles[Number(el.dataset.newsIndex)];try{const u=new URL(a.link);if(!["http:","https:"].includes(u.protocol))continue;el.onclick=()=>window.open(u.href,"_blank","noopener,noreferrer");}catch{}}
+  startNewsAutoScroll();
+  if(!list._pgiTouch){list._pgiTouch=true;let timer;const pause=()=>{list._interacting=true;clearTimeout(timer);};const resume=()=>{clearTimeout(timer);timer=setTimeout(()=>list._interacting=false,3000);};for(const e of ["touchstart","pointerdown"])list.addEventListener(e,pause,{passive:true});for(const e of ["touchend","touchcancel","pointerup","pointercancel","pointerleave"])list.addEventListener(e,resume,{passive:true});}
+  for(let i=0;i<Math.min(12,articles.length);i++){const el=document.getElementById("nt-"+i),a=articles[i];if(!a.title_fr)translateToFR(a.title).then(tr=>{if(el?.isConnected&&tr)el.textContent=tr;});}
+ }catch(e){list.innerHTML="<div class='loading'>Actualités indisponibles — nouvelle tentative automatique</div>";}
+ finally{_homeNewsBusy=false;_homeNewsTimer=setTimeout(loadNewsPanel,300000);}
 }
 
 // ══════════════════════════════════════════════════
@@ -1736,7 +1725,7 @@ function expirePGISignals(){
  const now=Date.now();
  document.querySelectorAll("[data-pgi-expiry]").forEach(el=>{
   const expiry=Number(el.dataset.pgiExpiry);if(!Number.isFinite(expiry)||now>=expiry){
-   if(el.id==="pgiOpportunityFlash"||el.tagName==="BUTTON"){el.remove();return;}
+   if(el.id==="pgiOpportunityFlash"||el.tagName==="BUTTON"){const parent=el.parentElement;el.remove();if(parent?.id==="smartBar"&&!parent.children.length)updateSmartBar([],"Cotations expirées, actualisation automatique");return;}
    el.removeAttribute("data-pgi-expiry");el.innerHTML='<div style="font-size:11px;color:#fff200">Cotation expirée — signal retiré. Actualisation automatique en cours.</div>';
   }
  });
@@ -1797,7 +1786,7 @@ function renderOppPro(o){
       ${o.raisons.slice(0,9).map(r=>`<div style="display:flex;gap:6px;font-size:11px;color:#a8b8d8;padding:4px 7px;background:rgba(255,255,255,.022);border-radius:6px;border-left:2px solid ${dc}66"><span style="color:${dc};flex-shrink:0">›</span>${esc(r)}</div>`).join("")}
     </div>
     <div style="margin-top:8px;display:flex;gap:6px">
-      <button onclick="document.getElementById('chartSymbolInput').value='${esc(o.symbol)}';showScreen('charts');loadChart()" class="btn btn-cyan" style="padding:5px 10px;font-size:10.5px;flex:1">📈 Graphique</button>
+      <button onclick="document.getElementById('chartSymbolInput').value='${esc(o.symbol)}';showScreen('charts')" class="btn btn-cyan" style="padding:5px 10px;font-size:10.5px;flex:1">📈 Graphique</button>
       <button onclick="document.getElementById('anSymbolText').value='${esc(o.name)}';showScreen('analyse');runAnalyze()" class="btn btn-purple" style="padding:5px 10px;font-size:10.5px;flex:1">🎯 Analyser en détail</button>
     </div>
   </div>`;
@@ -1895,7 +1884,7 @@ let _coursLastLoad = 0;
 // l'utilisateur) puis on la re-decoupe correctement sur le PREMIER "=",
 // et on sauvegarde le resultat repare pour que ca ne se reproduise plus.
 function fixCorruptedMarkets(markets, storageKey){
-  if(!Array.isArray(markets)) return markets;
+  if(!Array.isArray(markets)) return [];
   let fixed = false;
   const repaired = markets.map(m=>{
     if(m && typeof m.n === "string" && m.n.includes("=")){
@@ -1910,13 +1899,13 @@ function fixCorruptedMarkets(markets, storageKey){
     try{ localStorage.setItem(storageKey, JSON.stringify(repaired)); }catch{}
     console.info("PGI: configuration "+storageKey+" réparée automatiquement (bug de parsing corrigé)");
   }
-  return repaired;
+  return repaired.filter(m=>m&&typeof m.n==="string"&&m.n.trim()&&typeof m.s==="string"&&/^[A-Za-z0-9.^=\-]{1,32}$/.test(m.s.trim())).map(m=>({n:m.n.trim(),s:m.s.trim().toUpperCase()})).filter((m,i,a)=>a.findIndex(x=>x.s===m.s)===i).slice(0,50);
 }
 
 function getCoursSymbols(){
   try{
     const saved = localStorage.getItem("pgi_cours_symbols");
-    if(saved) return fixCorruptedMarkets(JSON.parse(saved), "pgi_cours_symbols");
+    if(saved){const v=fixCorruptedMarkets(JSON.parse(saved),"pgi_cours_symbols");if(v.length)return v;}
   }catch{}
   return COURS_SYMBOLS;
 }
@@ -1955,8 +1944,8 @@ function applyCoursConfig(){
     if(eq < 1) continue;
     markets.push({n:line.slice(0,eq).trim(), s:line.slice(eq+1).trim()});
   }
-  if(!markets.length) return;
-  localStorage.setItem("pgi_cours_symbols", JSON.stringify(markets));
+  const valid=fixCorruptedMarkets(markets);if(!valid.length){alert("Aucun symbole valide.");return;}
+  localStorage.setItem("pgi_cours_symbols", JSON.stringify(valid));
   document.getElementById("coursModal")?.remove();
   _coursLastLoad = 0;
   loadCoursBand(true);
@@ -1986,7 +1975,7 @@ function startCoursAutoScroll(){
   _coursScrollInterval = setInterval(()=>{
     const track = document.getElementById("oppBandTrack");
     if(!track) return;
-    if(_coursScrollPaused || track._userInteracting) return;
+    if(document.hidden||_coursScrollPaused || track._userInteracting || !track.clientWidth) return;
     track.scrollLeft += 1;
     const half = track.scrollWidth / 2;
     if(half > 0 && track.scrollLeft >= half) track.scrollLeft = 0;
@@ -2002,70 +1991,37 @@ function initCoursTrackInteraction(){
   const resumeTemp = ()=>{ resumeTimeout = setTimeout(()=>{ track._userInteracting = false; }, 3000); };
   track.addEventListener("touchstart", pauseTemp, {passive:true});
   track.addEventListener("touchend", resumeTemp, {passive:true});
+  track.addEventListener("touchcancel",resumeTemp,{passive:true});
   track.addEventListener("mousedown", pauseTemp, {passive:true});
   track.addEventListener("mouseup", resumeTemp, {passive:true});
   track.addEventListener("mouseleave", resumeTemp, {passive:true});
 }
 
+let _coursBusy=false,_coursTimer=null;
 async function loadCoursBand(force=false){
-  const now = Date.now();
-  if(!force && now - _coursLastLoad < 120000 && _coursLastLoad > 0) return;
-  const inner = document.getElementById("oppBandInner");
-  if(!inner) return;
-  if(_coursLastLoad === 0) inner.innerHTML = '<div class="opp-loading">📊 Chargement cours…</div>';
-  _coursLastLoad = now;
-
-  try{
-    const markets = getCoursSymbols();
-    const quotes = await getQuotes(markets.map(m=>m.s));
-
-    if(!quotes.length){
-      inner.innerHTML = '<div class="opp-loading">📊 Cours indisponibles — vérification en cours…</div>';
-      _coursLastLoad = 0;
-      setTimeout(()=>loadCoursBand(true), 15000);
-      return;
-    }
-
-    const items = markets.map(m=>{
-      const q = quotes.find(qq => qq.symbol === m.s || qq.symbol === m.s.toUpperCase());
-      if(!q || !q.regularMarketPrice) return null;
-      const price  = Number(q.regularMarketPrice);
-      const pct    = Number(q.regularMarketChangePercent || 0);
-      const up     = pct >= 0;
-      const flat   = Math.abs(pct) < 0.01;
-      // v9.1: direction ultra simple — cohérente par construction avec le prix réel
-      const dir    = flat ? "—" : up ? "HAUSSE" : "BAISSE";
-      const dc     = flat ? "#fff200" : up ? "#00ff88" : "#ff3b6b";
-      
-      const fmt = price < 1 ? price.toFixed(5) : price < 10 ? price.toFixed(4) : price < 1000 ? price.toFixed(2) : Math.round(price).toLocaleString("fr-FR");
-
-      return `<div class="opp-item" onclick="document.getElementById('chartSymbolInput').value='${m.s}';showScreen('charts');loadChart()" title="${esc(m.n)} — Cliquer pour graphique" style="cursor:pointer">
-        <span style="font-size:10px;font-weight:700;color:#a8b8d8;letter-spacing:.3px">${esc(m.n)}</span>
-        <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;font-weight:700;color:#e8eefc">${fmt}</span>
-        <span style="font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;color:${dc}">${up&&!flat?"▲ ":flat?"":"▼ "}${pct>=0?"+":""}${pct.toFixed(2)}%</span>
-        ${!flat?`<span style="font-size:9px;font-weight:800;color:${dc};font-family:'JetBrains Mono',monospace;background:${dc}18;border:1px solid ${dc}44;border-radius:4px;padding:1px 5px">${dir}</span>`:""}
-      </div>`;
-    }).filter(Boolean);
-
-    if(!items.length){
-      inner.innerHTML = '<div class="opp-loading">📊 Cours non disponibles momentanément</div>';
-      setTimeout(()=>loadCoursBand(true), 30000);
-      return;
-    }
-
-    const html = items.join("");
-    inner.innerHTML = html + html;
-    const track = document.getElementById("oppBandTrack");
-    if(track) track.scrollLeft = 0;
-    initCoursTrackInteraction();
-    startCoursAutoScroll();
-
-  }catch(e){
-    console.warn("loadCoursBand:", e.message);
-    inner.innerHTML = `<div class="opp-loading">📊 Erreur chargement cours</div>`;
-  }
-
-  setTimeout(()=>loadCoursBand(true), 120000);
+ clearTimeout(_coursTimer);
+ if(_coursBusy)return;
+ const inner=document.getElementById("oppBandInner");if(!inner)return;
+ if(document.hidden){_coursTimer=setTimeout(()=>loadCoursBand(true),120000);return;}
+ _coursBusy=true;_coursLastLoad=Date.now();
+ try{
+  const markets=getCoursSymbols(),quotes=await getQuotes(markets.map(m=>m.s));
+  const map=new Map(quotes.map(q=>[q.symbol.toUpperCase(),q]));
+  const items=markets.map(m=>{
+   const q=map.get(m.s.toUpperCase()),price=Number(q?.regularMarketPrice),pct=q?.regularMarketChangePercent==null?null:Number(q.regularMarketChangePercent),has=Number.isFinite(price)&&price>0;
+   const quality=has?quoteQuality(q):null,validPct=Number.isFinite(pct);
+   const dc=!validPct||pct===0?"#6b7a99":pct>0?"#00ff88":"#ff3b6b";
+   const fmt=has?money(price):"—";
+   const state=!has?"INDISP.":quality.ok?"RÉCENT":q.marketState==="CLOSED"?"CLÔTURE":"DIFFÉRÉ / NON VÉRIFIÉ";
+   const stamp=Number(q?.regularMarketTime),at=stamp>0?new Date(stamp*1000).toLocaleString("fr-FR",{timeZone:"Europe/Paris"}):"heure non confirmée";
+   return `<div class="opp-item" data-cours-symbol="${esc(m.s)}" title="${esc((q?.quoteSource||"Source non confirmée")+" · "+at)}" style="cursor:pointer"><span style="font-size:10px;font-weight:700;color:#a8b8d8;letter-spacing:.3px">${esc(m.n)}</span><span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;font-weight:700;color:#e8eefc">${fmt}</span><span style="font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;color:${dc}">${validPct?cpct(pct):"—"}</span><span style="font-size:9px;color:${quality?.ok?"#00ff88":"#6b7a99"}">${state}</span></div>`;
+  });
+  const track=document.getElementById("oppBandTrack"),left=track?.scrollLeft||0;
+  const html=items.join("");inner.innerHTML=html?html+html:'<div class="opp-loading">Cours indisponibles</div>';
+  for(const el of inner.querySelectorAll("[data-cours-symbol]"))el.onclick=()=>{document.getElementById("chartSymbolInput").value=el.dataset.coursSymbol;showScreen("charts");};
+  if(track)track.scrollLeft=left;initCoursTrackInteraction();startCoursAutoScroll();
+ }catch(e){console.warn("loadCoursBand",e.message);inner.innerHTML='<div class="opp-loading">Cours indisponibles — nouvelle tentative automatique</div>';}
+ finally{_coursBusy=false;_coursTimer=setTimeout(()=>loadCoursBand(true),120000);}
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -2085,7 +2041,7 @@ const BAND_DEFAULT_SYMBOLS = [
 function getBandMarkets(){
   try{
     const saved = localStorage.getItem("pgi_band_markets");
-    if(saved) return fixCorruptedMarkets(JSON.parse(saved), "pgi_band_markets");
+    if(saved){const v=fixCorruptedMarkets(JSON.parse(saved),"pgi_band_markets");if(v.length)return v;}
   }catch{}
   return BAND_DEFAULT_SYMBOLS;
 }
@@ -2120,8 +2076,8 @@ function applySignauxConfig(){
     if(eq < 1) continue;
     markets.push({n:line.slice(0,eq).trim(), s:line.slice(eq+1).trim()});
   }
-  if(!markets.length) return;
-  localStorage.setItem("pgi_band_markets", JSON.stringify(markets));
+  const valid=fixCorruptedMarkets(markets);if(!valid.length){alert("Aucun symbole valide.");return;}
+  localStorage.setItem("pgi_band_markets", JSON.stringify(valid));
   document.getElementById("signauxModal")?.remove();
   oppBandLastLoad = 0;
   loadOppBand(true);
@@ -2142,8 +2098,9 @@ async function loadOppBand(force=false){
  try{
    const markets=getBandMarkets().slice(0,30);
    const [quotes,term,memory]=await Promise.all([getQuotes(markets.map(m=>m.s)),getRiskContext(),getFinancialMemory()]);
-   const signals=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return null;return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};}).filter(Boolean).filter(o=>o.direction!=="ATTENTE"&&o.prob>=75).sort((a,b)=>b.prob-a.prob);
-   updateSmartBar(signals.slice(0,8));
+   const checked=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return null;return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};}).filter(Boolean);
+   const signals=checked.filter(o=>o.direction!=="ATTENTE"&&o.prob>=75).sort((a,b)=>b.prob-a.prob);
+   updateSmartBar(signals.slice(0,8),checked.length+" / "+markets.length+" cours reçus · "+checked.filter(x=>x.quality.ok).length+" récents · "+checked.filter(x=>!x.macro.ok).length+" sous vigilance macro");
    const benter=signals.map(o=>benterCard(o,memory.get(o.symbol),75)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
    showOpportunityFlash(benter.find(o=>o.prob>=85)||signals.find(o=>o.prob>=85));
  }catch(e){console.warn("Smart Bar",e.message);updateSmartBar([]);}
@@ -2151,21 +2108,21 @@ async function loadOppBand(force=false){
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-oppBandLastLoad>=120000)loadOppBand(true);});
 
-function updateSmartBar(signals){
+function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
   const bar = document.getElementById("smartBar");
   if(!bar) return;
   bar.innerHTML = "";
   if(!signals || !signals.length){
     const sp = document.createElement("span");
     sp.style.cssText = "font-size:9px;color:#6b7a99;width:100%;text-align:center";
-    sp.textContent = "Aucun signal confirmé actuellement";
+    sp.textContent = "Aucun signal confirmé actuellement · "+diagnostic;
     bar.appendChild(sp); return;
   }
   const actionable = signals.filter(function(s){ return s.direction !== "ATTENTE"; }).slice(0,8);
   if(!actionable.length){
     const sp = document.createElement("span");
     sp.style.cssText = "font-size:9px;color:#6b7a99;width:100%;text-align:center";
-    sp.textContent = "Marches calmes";
+    sp.textContent = "Aucune opportunité validée actuellement";
     bar.appendChild(sp); return;
   }
   actionable.forEach(function(s){
@@ -2228,7 +2185,6 @@ function updateSmartBar(signals){
       var inp = document.getElementById("chartSymbolInput");
       if(inp) inp.value = sym;
       showScreen("charts");
-      loadChart();
     };
     bar.appendChild(btn);
   });
@@ -2359,7 +2315,7 @@ async function loadMarkets(){
           <div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:${dc}">${up?"▲":"▼"} ${cpct(pct)}</div>
         </div>
         <div style="flex-shrink:0;font-size:10px;font-weight:800;color:${ddc};background:${ddc}15;border:1px solid ${ddc}44;border-radius:5px;padding:3px 7px;font-family:'JetBrains Mono',monospace">${dir}</div>
-        <button onclick="document.getElementById('chartSymbolInput').value='${esc(q.symbol)}';showScreen('charts');loadChart()" style="background:none;border:1px solid #1c2d48;border-radius:7px;color:#6b7a99;padding:5px 8px;font-size:11px;cursor:pointer">📈</button>
+        <button onclick="document.getElementById('chartSymbolInput').value='${esc(q.symbol)}';showScreen('charts')" style="background:none;border:1px solid #1c2d48;border-radius:7px;color:#6b7a99;padding:5px 8px;font-size:11px;cursor:pointer">📈</button>
       </div>`;
     }).join("")}
     </div>`;
@@ -3261,7 +3217,8 @@ function init(){
   setInterval(renderClocks, 1000);
   renderClocks();
   setTimeout(loadClockIndexes, 3000);
-  setInterval(loadClockIndexes, 300000);
+  setInterval(loadClockIndexes, 120000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden){renderClocks();loadClockIndexes();loadCoursBand(true);loadNewsPanel();}});
   // v9.1: Smart Bar (opportunités) + bande COURS (Forex/Matières) — independants
   setTimeout(loadOppBand, 2000);
   setTimeout(loadCoursBand, 3500);
