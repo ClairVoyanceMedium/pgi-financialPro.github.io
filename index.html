@@ -1826,8 +1826,10 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)expirePGIS
 function renderOppPro(o){
   const dir = o.direction;
   const dirLabel=dir==="ATTENTE"?(o.bias&&o.bias!=="NEUTRE"?"BIAIS "+o.bias:"NEUTRE"):(dir==="VENTE"?"VENTE / SHORT":dir);
-  const dc = dir==="ACHAT"?"#00ff88":dir==="VENTE"?"#ff3b6b":"#fff200";
-  const cls = dir==="ACHAT"?"buy":dir==="VENTE"?"sell":"wait";
+  const up = dir==="ACHAT"||(dir==="ATTENTE"&&o.bias==="HAUSSIER");
+  const down = dir==="VENTE"||(dir==="ATTENTE"&&o.bias==="BAISSIER");
+  const dc = up?"#00ff88":down?"#ff3b6b":"#fff200";
+  const cls = up?"buy":down?"sell":"wait";
   const convW = Math.round(o.conviction);
   const convC = convW >= 70 ? "#00ff88" : convW >= 50 ? "#fff200" : "#ff3b6b";
   return `<div class="opp-pro-card ${cls}" ${dir!=="ATTENTE"&&o.q?.regularMarketTime?`data-pgi-expiry="${Math.floor((Number(o.q.regularMarketTime)+120)*1000)}"`:""}>
