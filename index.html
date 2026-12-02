@@ -1580,6 +1580,16 @@ function quoteQuality(q,now=Date.now()/1000){
  const ok=fresh&&open&&!(delay!=null&&delay>0);
  return {ok,age,fresh,open,source,reason:!fresh?"Cotation non horodatée ou âgée de plus de 2 min":!open?"Séance fermée ou état non confirmé":delay>0?"Flux fournisseur différé":"Cotation récente ; latence exacte non garantie"};
 }
+function regionMacroCovered(symbol,calendar,now=Date.now()){
+ const base=(calendar?.coverage||[]), core=["BLS","BEA","Federal Reserve","BCE"].every(x=>base.includes(x));
+ if(!core)return false;
+ if(symbol.endsWith("=X")){
+  const codes=symbol.slice(0,-2).match(/.{3}/g)||[],map={USD:"US",EUR:"EU",GBP:"GB",JPY:"JP",CHF:"CH",CAD:"CA",AUD:"AU",NZD:"NZ"};
+  const live=Number.isFinite(Date.parse(calendar.regionalExpires))&&now<Date.parse(calendar.regionalExpires);
+  return codes.length===2&&codes.every(x=>["US","EU"].includes(map[x])||(live&&(calendar.regionalCoverage||[]).includes(map[x])));
+ }
+ return !/^(\^N225|\^FTSE|\^HSI|\^AXJO|\^STI|\^KS11|\^BSESN|\^BVSP)$/.test(symbol);
+}
 function macroRiskFor(m,term,now=Date.now()){
  const articles=Array.isArray(term?.globalNews?.articles)?term.globalNews.articles:[];
  const recent=articles.filter(a=>{const t=Date.parse(a.pub);return Number.isFinite(t)&&now-t>=-120000&&now-t<=21600000&&a.source&&a.title;});
@@ -1593,13 +1603,12 @@ function macroRiskFor(m,term,now=Date.now()){
  const calendar=term?.economicCalendar,items=Array.isArray(calendar?.items)?calendar.items:[];
  const calAge=now-Date.parse(calendar?.ts||"");
  const covered=Array.isArray(calendar?.coverage)?calendar.coverage:[];
- const supportedRegion=(!symbol.endsWith("=X")||/^(EUR|USD){2}=X$/.test(symbol))&&!/^(\^N225|\^FTSE|\^HSI|\^AXJO|\^STI|\^KS11|\^BSESN|\^BVSP)$/.test(symbol);
- const partialOk=calendar?.partial!==true||(supportedRegion&&["BLS","BEA","Federal Reserve","BCE"].every(x=>covered.includes(x)));
+ const partialOk=calendar?.partial!==true||regionMacroCovered(symbol,calendar,now);
  const calendarOk=calendar?.ok===true&&calendar.source&&calendar.source!=="none"&&items.length>0&&Number.isFinite(calAge)&&calAge>=-120000&&calAge<=4500000&&partialOk;
  const day=new Date(now).toISOString().slice(0,10);
  const highEvents=items.filter(x=>String(x.impact).toLowerCase()==="fort").filter(x=>{const d=String(x.date||"");const raw=d.includes("T")?d:(d+"T"+String(x.time||""));if(!/(Z|[+-]\d\d:\d\d)$/.test(raw))return d.startsWith(day);const t=Date.parse(raw);return Number.isFinite(t)&&Math.abs(t-now)<=3600000;});
  const risk=related.length?Math.max(...related.map(x=>Number(x.riskScore)||0)):null;
- const reasons=[!newsOk?"Actualités récentes non confirmées":highNews?"Actualité à risque élevé : "+String(related[0]?.title||"").slice(0,130):"Actualités vérifiées : "+recent.length+" titres datés (6 h)",!calendarOk?"Calendrier macro incomplet pour cet instrument":highEvents.length?"Publication macro importante proche ou horaire incertain : "+String(highEvents[0]?.event||"").slice(0,100):calendar.partial?"Calendrier institutionnel US/BCE : couverture partielle, aucun événement proche identifié":"Calendrier macro contrôlé ; aucun événement fort proche identifié"];
+ const reasons=[!newsOk?"Actualités récentes non confirmées":highNews?"Actualité à risque élevé : "+String(related[0]?.title||"").slice(0,130):"Actualités vérifiées : "+recent.length+" titres datés (6 h)",!calendarOk?"Calendrier macro incomplet pour cet instrument":highEvents.length?"Publication macro importante proche ou horaire incertain : "+String(highEvents[0]?.event||"").slice(0,100):calendar.partial?"Calendrier institutionnel partiel : aucun événement fort répertorié à proximité":"Calendrier macro contrôlé ; aucun événement fort proche identifié"];
  if(related[0]&&newsOk)reasons.push("Actualité liée : "+String(related[0].title).slice(0,140)+" ("+String(related[0].source)+")");
  const y=term?.yieldCurve;
  if(y?.ok===true&&y.spread10y2y!=null&&Number.isFinite(+y.spread10y2y))reasons.push("Courbe des taux 10 ans/2 ans : "+Number(y.spread10y2y).toFixed(2)+" (contexte, non signal direct)");
