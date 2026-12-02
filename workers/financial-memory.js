@@ -59,8 +59,12 @@ function researchFeatures(rows,i){
  const ensemble=Math.abs(sum)>=2?Math.sign(sum):0;
  return {directions:[trend,breakout,reversal,ensemble],exposure,vol,z,r20,r60};
 }
+function researchDataQuality(rows){
+ const w=rows.slice(-252),n=w.length,flat=w.filter(x=>x.open===x.close&&x.high>x.low).length,zeroRange=w.filter(x=>x.high===x.low).length;
+ return {sessions:n,flatOpenCloseRate:n?flat/n:null,flatRangeRate:n?zeroRange/n:null,ok:n>=200&&flat/n<=.2&&zeroRange/n<=.05,reason:n<200?"Historique insuffisant":flat/n>.2?"Ouvertures/clôtures identiques trop fréquentes":zeroRange/n>.05?"Fourchettes nulles trop fréquentes":"Contrôle qualité élémentaire réussi"};
+}
 function researchOutcome(row,next,direction,exposure){
- if(!valid(next.open)||!valid(next.close)||!valid(row.close)||Math.abs(Math.log(next.open/row.close))>.25||Math.abs(Math.log(next.close/next.open))>.25)return null;
+ if(!valid(next.open)||!valid(next.close)||!valid(row.close)||!valid(next.high)||!valid(next.low)||next.high<=next.low||Math.abs(Math.log(next.open/row.close))>.25||Math.abs(Math.log(next.close/next.open))>.25)return null;
  const benchmark=next.close/next.open-1;
  return {gross:direction*exposure*benchmark,net:direction*exposure*benchmark-(direction?exposure*RESEARCH_COST:0),benchmark};
 }
@@ -74,8 +78,8 @@ function researchMetrics(samples){
 }
 async function researchDaily(env,symbol,rows,t,bars,now){
  const db=env.FINANCE_MEMORY;if(rows.length<65)return;
- const samples=RESEARCH_RULES.map(()=>[]);
- for(let i=Math.max(60,rows.length-253);i<rows.length-1;i++){
+ const quality=researchDataQuality(rows),samples=RESEARCH_RULES.map(()=>[]);
+ if(quality.ok)for(let i=Math.max(60,rows.length-253);i<rows.length-1;i++){
   const f=researchFeatures(rows,i);if(!f)continue;
   for(let k=0;k<RESEARCH_RULES.length;k++){const direction=f.directions[k],o=researchOutcome(rows[i],rows[i+1],direction,f.exposure);if(o)samples[k].push({...o,direction});}
  }
@@ -83,10 +87,10 @@ async function researchDaily(env,symbol,rows,t,bars,now){
  const pending=await db.prepare("SELECT * FROM research_daily_signals WHERE symbol=? AND status='pending' ORDER BY asof_ts LIMIT 30").bind(symbol).all();
  const idx=new Map(rows.map((x,i)=>[x.session_ts,i]));
  const writes=[];
- for(const a of pending.results||[]){const i=idx.get(a.asof_ts);if(i==null||!rows[i+1])continue;const n=rows[i+1],o=researchOutcome(rows[i],n,a.direction,a.exposure),status=n.session_ts<=a.issued_at?"late":Math.abs(price(rows[i])/a.reference_close-1)>.005?"revised":o?"resolved":"invalid";writes.push(db.prepare("UPDATE research_daily_signals SET status=?,target_ts=?,gross_return=?,net_return=?,benchmark_return=?,resolved_at=? WHERE symbol=? AND strategy=? AND version=? AND asof_ts=? AND status='pending'").bind(status,n.session_ts,status==="resolved"?o.gross:null,status==="resolved"?o.net:null,status==="resolved"?o.benchmark:null,now,symbol,a.strategy,a.version,a.asof_ts));}
+ for(const a of pending.results||[]){const i=idx.get(a.asof_ts);if(i==null||!rows[i+1])continue;const n=rows[i+1],o=researchOutcome(rows[i],n,a.direction,a.exposure),status=n.session_ts<=a.issued_at?"late":Math.abs(price(rows[i])/a.reference_close-1)>.005?"revised":!researchDataQuality(rows.slice(0,i+1)).ok?"invalid":o?"resolved":"invalid";writes.push(db.prepare("UPDATE research_daily_signals SET status=?,target_ts=?,gross_return=?,net_return=?,benchmark_return=?,resolved_at=? WHERE symbol=? AND strategy=? AND version=? AND asof_ts=? AND status='pending'").bind(status,n.session_ts,status==="resolved"?o.gross:null,status==="resolved"?o.net:null,status==="resolved"?o.benchmark:null,now,symbol,a.strategy,a.version,a.asof_ts));}
  for(let k=0;k<RESEARCH_RULES.length;k++){const strategy=RESEARCH_RULES[k],m=researchMetrics(samples[k]);const direction=f?.directions[k]??null;
-  writes.push(db.prepare("INSERT INTO research_daily_models(symbol,strategy,version,asof_ts,evaluated_at,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(symbol,strategy,version) DO UPDATE SET asof_ts=excluded.asof_ts,evaluated_at=excluded.evaluated_at,payload=excluded.payload").bind(symbol,strategy,RESEARCH_VERSION,asof,now,JSON.stringify({...m,direction,exposure:f?.exposure??null,volatility:f?.vol??null,status:"research-only"})));
-  if(f&&asof===bars.at(-1)?.[0]&&asof===t.at(-1)&&now-asof>=0&&now-asof<129600)writes.push(db.prepare("INSERT OR IGNORE INTO research_daily_signals(symbol,strategy,version,asof_ts,issued_at,direction,exposure,reference_close) VALUES(?,?,?,?,?,?,?,?)").bind(symbol,strategy,RESEARCH_VERSION,asof,now,direction,f.exposure,price(rows.at(-1))));
+  writes.push(db.prepare("INSERT INTO research_daily_models(symbol,strategy,version,asof_ts,evaluated_at,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(symbol,strategy,version) DO UPDATE SET asof_ts=excluded.asof_ts,evaluated_at=excluded.evaluated_at,payload=excluded.payload").bind(symbol,strategy,RESEARCH_VERSION,asof,now,JSON.stringify({...m,direction:quality.ok?direction:null,exposure:quality.ok?f?.exposure??null:null,volatility:f?.vol??null,quality,status:quality.ok?"research-only":"data-insufficient"})));
+  if(quality.ok&&f&&asof===bars.at(-1)?.[0]&&asof===t.at(-1)&&now-asof>=0&&now-asof<129600)writes.push(db.prepare("INSERT OR IGNORE INTO research_daily_signals(symbol,strategy,version,asof_ts,issued_at,direction,exposure,reference_close) VALUES(?,?,?,?,?,?,?,?)").bind(symbol,strategy,RESEARCH_VERSION,asof,now,direction,f.exposure,price(rows.at(-1))));
  }
  if(writes.length)await db.batch(writes);
 }
