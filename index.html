@@ -2292,12 +2292,15 @@ async function loadOppBand(force=false){
  _oppBusy=true;oppBandLastLoad=Date.now();
  try{
    const preferred=getBandMarkets();
-   const markets=[...new Map([...SCAN_UNIVERSES.forex,...SCAN_UNIVERSES.commodities,...preferred].map(m=>[m.s,m])).values()].slice(0,60);
+   const universe=[...new Map([...SCAN_UNIVERSES.forex,...SCAN_UNIVERSES.commodities,...preferred].map(m=>[m.s,m])).values()].slice(0,60);
+   const priority=universe.filter(m=>m.s.endsWith("=F")||m.s.endsWith("=X")),others=universe.filter(m=>!priority.includes(m));
+   const offset=others.length?(Math.floor(Date.now()/120000)*Math.max(1,30-priority.length))%others.length:0;
+   const markets=[...priority,...others.slice(offset),...others.slice(0,offset)].slice(0,30);
    const [quotes,term,memory]=await Promise.all([getQuotes(markets.map(m=>m.s)),getRiskContext(),getFinancialMemory()]);
    const initial=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return {symbol:m.s,name:m.n,bias:"INDISPONIBLE",direction:"ATTENTE",prob:null,quality:{ok:false},raisons:["Aucun cours reçu"]};return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};});
    const checked=await confirmExpertCandidates(initial,HOME_SIGNAL_THRESHOLD);
    const signals=checked.filter(o=>tradingPlan(o)&&o.prob>=HOME_SIGNAL_THRESHOLD).sort((a,b)=>b.prob-a.prob);
-   updateSmartBar(checked,quotes.length+" / "+markets.length+" cours reçus · "+checked.filter(x=>x.quality?.ok).length+" récents · "+signals.length+" plans admissibles · "+signalDiagnostics(checked));
+   updateSmartBar(checked,quotes.length+" / "+markets.length+" cours reçus · univers "+universe.length+" · "+checked.filter(x=>x.quality?.ok).length+" récents · "+signals.length+" plans admissibles · "+signalDiagnostics(checked));
    const benter=signals.map(o=>benterCard(o,memory.get(o.symbol),75)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
    showOpportunityFlash(benter.find(o=>flashDetails(o))||signals.find(o=>flashDetails(o)));
  }catch(e){console.warn("Smart Bar",e.message);updateSmartBar([]);}
