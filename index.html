@@ -1443,7 +1443,7 @@ const SPOKEN_TICKERS={"GC=F":"or","SI=F":"argent","CL=F":"pétrole W T I","BZ=F"
 function cleanTextForSpeech(text){
  let t=String(text||"").normalize("NFC").replace(/\r\n?/g,"\n").replace(/[\u00a0\u202f]/g," ");
  // Suppression du code et des sources brutes, pas des intitulés des liens.
- t=t.replace(/```[\s\S]*?```/g," ").replace(/!\[[^\]]*\]\([^)]*\)/g," ").replace(/\[([^\]\n]+)\]\([^)\n]*\)/g,"$1").replace(/\[([^\]\n]+)\]\[[^\]]*\]/g,"$1").replace(/^\s*\[[^\]]+\]:\s+https?:\/\/.*$/gm,"").replace(/https?:\/\/[^\s<>]+|www\.[^\s<>]+/gi," ").replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi," et ").replace(/&(?:lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi," ");
+ t=t.replace(/```[\s\S]*?```/g," ").replace(/!\[[^\]]*\]\([^)]*\)/g," ").replace(/\[([^\]\n]+)\]\([^)\n]*\)/g,"$1").replace(/\[([^\]\n]+)\]\[[^\]]*\]/g,"$1").replace(/^\s*\[[^\]]+\]:\s+https?:\/\/.*$/gm,"").replace(/https?:\/\/[^\s<>]+|www\.[^\s<>]+/gi," ").replace(/<\/?[a-z][a-z0-9]*(?:\s+[^<>]*?)?\s*\/?>/gi," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi," et ").replace(/&(?:lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi," ");
  // Tables : une ligne par phrase, intitulés de colonnes conservés.
  let tableHeader=null;
  t=t.split("\n").map(line=>{const trimmed=line.trim();if(/^\|.*\|$/.test(trimmed)){const cells=trimmed.slice(1,-1).split("|").map(s=>s.trim());if(cells.every(v=>/^:?-{2,}:?$/.test(v)))return "";if(!tableHeader){tableHeader=cells;return "";}return cells.map((v,i)=>v?(tableHeader[i]?tableHeader[i]+" : ":"")+v:"").filter(Boolean).join(". ")+".";
@@ -1455,7 +1455,8 @@ function cleanTextForSpeech(text){
  t=t.replace(/\b([A-Z]{3})\s*\/\s*([A-Z]{3})\b/g,(_,x,y)=>(SPOKEN_FINANCE[x]||x)+" contre "+(SPOKEN_FINANCE[y]||y));
  t=t.replace(/\b([A-Z]{2,6})-USD\b/g,(_,x)=>(SPOKEN_FINANCE[x]||x.split("").join(" "))+" contre dollar américain");
  t=t.replace(/\bR\s*\/\s*R\b/gi,"ratio gain risque").replace(/\bS\s*\/\s*R\b/gi,"supports et résistances").replace(/\bS\s*&\s*P\b/gi,"S et P").replace(/\bN\s*\/\s*A\b/gi,"non disponible");
- t=t.replace(/\b(stop[- ]loss|take[- ]profit|short|long|breakout|mean reversion|drawdown|profit factor)\b/gi,m=>({"stop-loss":"stop de protection","stop loss":"stop de protection","take-profit":"objectif de gain","take profit":"objectif de gain","short":"vente à découvert","long":"achat","breakout":"cassure","mean reversion":"retour à la moyenne","drawdown":"repli maximal","profit factor":"facteur de profit"})[m.toLowerCase()]||m);
+ t=t.replace(/\bposition\s+long(?:ue)?\b/gi,"position acheteuse");
+ t=t.replace(/\b(stop[- ]loss|take[- ]profit|short|breakout|mean reversion|drawdown|profit factor)\b/gi,m=>({"stop-loss":"stop de protection","stop loss":"stop de protection","take-profit":"objectif de gain","take profit":"objectif de gain","short":"vente à découvert","long":"achat","breakout":"cassure","mean reversion":"retour à la moyenne","drawdown":"repli maximal","profit factor":"facteur de profit"})[m.toLowerCase()]||m);
  t=t.replace(/\b(?:MA|SMA|EMA|RSI|ATR|ADX|CCI|VWAP|MACD|OBV|EPS|PMI|ISM|PIB|KPI|ETF|ATH|FMP|BCE|FED|USD|EUR|JPY|GBP|CHF|CAD|AUD|NZD|BTC|ETH|XAU|XAG|RR)(\d*)\b/g,(m,d)=>{const k=d?m.slice(0,-d.length):m;return (SPOKEN_FINANCE[k]||(k==="MA"?"moyenne mobile":k))+(d?" "+d:"");});
  // Dates, heures et intervalles avant les décimales.
  t=t.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g,(_,y,m,d)=>Number(d)+" "+(["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"][Number(m)-1]||m)+" "+y);
