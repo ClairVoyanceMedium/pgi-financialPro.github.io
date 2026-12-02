@@ -1641,10 +1641,34 @@ function expertGate(x,e,now=Date.now()/1000){
  if(news[0])ctx.push("Titre ciblé : "+String(news[0].title).slice(0,140)+" ("+news[0].source+")");
  return {...x,entry:price,target,stop,rr:rr.toFixed(2)+":1",expert:{ok:true,atr,rr,ret30,ret120,confirmedAt:now,source:e.chart.source,newsCount:news.length},raisons:[...ctx,...(x.raisons||[])]};
 }
+
+function tradingPlan(o,now=Date.now()){
+ if(!o?.expert?.ok||!o.macro?.ok||!quoteQuality(o.q,now/1000).ok||!["ACHAT","VENTE"].includes(o.direction))return null;
+ const n=v=>v!=null&&v!==""&&Number.isFinite(+v)?+v:null;
+ const e=n(o.entry),t=n(o.target),s=n(o.stop),atr=n(o.expert.atr),at=n(o.expert.confirmedAt)*1000,sign=o.direction==="ACHAT"?1:-1;
+ if([e,t,s,atr,at].some(v=>v==null||v<=0)||at>now+30000||now-at>120000)return null;
+ const loss=sign*(e-s),gain=sign*(t-e);
+ if(loss<=0||gain/loss<2)return null;
+ // Entry tolerance is a price cap, not an execution quote. Preserve >=2:1 at the worst permitted entry.
+ const worst=(t+2*s)/3;
+ const adverse=Math.min(.10*atr,Math.max(0,sign*(worst-e)));
+ const entryMin=sign>0?e-.10*atr:e-adverse,entryMax=sign>0?e+adverse:e+.10*atr;
+ const news=Date.parse(o.macro.newsCheckedAt||""),cal=Date.parse(o.macro.calendarCheckedAt||"");
+ const expiry=Math.min(Number(o.q.regularMarketTime)*1000+120000,at+120000,news+1200000,cal+4500000);
+ if(!Number.isFinite(expiry)||expiry<=now||entryMin<=0||entryMax<=entryMin)return null;
+ return {symbol:String(o.symbol||o.q.symbol||""),name:String(o.name||o.q.symbol||""),direction:o.direction,entry:e,entryMin,entryMax,target:t,stop:s,rr:gain/loss,gainPct:gain/e*100,lossPct:loss/e*100,confirmedAt:at,quoteAt:Number(o.q.regularMarketTime)*1000,entryUntil:expiry,reviewAt:at+15*60000,exitBy:at+60*60000,currency:o.q.currency||"",source:o.q.quoteSource||"Non précisée",score:o.prob,model:o.benter?"Benter + confirmation intrajournalière":"Classique"};
+}
+
+function planTime(ms){return new Intl.DateTimeFormat("fr-FR",{timeZone:"Europe/Paris",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(new Date(ms));}
+function planPrice(v){return Number(v).toLocaleString("fr-FR",{maximumFractionDigits:10});}
+function tradingPlanHTML(p){
+ if(!p)return "";
+ return '<div style="background:rgba(255,255,255,.035);border:1px solid #26344c;border-radius:8px;padding:8px;margin:8px 0;font-size:11px;line-height:1.55"><b style="color:#e8eefc">PLAN DE TRADING · INTRADAY</b><div>Ordre envisagé : '+(p.direction==="ACHAT"?"achat à cours limité":"vente à découvert à cours limité")+' (selon courtier)</div><div>Zone d’entrée : '+esc(planPrice(p.entryMin))+' à '+esc(planPrice(p.entryMax))+' '+esc(p.currency)+'</div><div>Entrée valable jusqu’à '+esc(planTime(p.entryUntil))+' (Paris)</div><div>Contrôle à '+esc(planTime(p.reviewAt))+' · Sortie temporelle au plus tard '+esc(planTime(p.exitBy))+' (Paris), ou avant clôture de séance.</div><div>Objectif : '+esc(planPrice(p.target))+' (+'+p.gainPct.toFixed(2)+' %) · Stop : '+esc(planPrice(p.stop))+' (−'+p.lossPct.toFixed(2)+' %)</div><div>Ne pas poursuivre le prix hors zone. Annuler si cotation non fraîche, contexte invalidé ou clôture proche. Durée de 60 min = règle de gestion, pas une prévision.</div><div style="color:#a8b8d8">Spread, frais, liquidité et disponibilité de vente à découvert à confirmer. Niveaux indicatifs, pas d’ordre transmis.</div></div>';
+}
 async function confirmExpertCandidates(items,threshold=70){
  const candidates=items.filter(o=>o.direction!=="ATTENTE"&&o.prob>=threshold).sort((a,b)=>b.prob-a.prob).slice(0,3);
  const selected=new Set(candidates);
- const checked=await Promise.all(candidates.map(async o=>{try{return expertGate(o,await api("/signal/evidence?symbol="+encodeURIComponent(o.symbol||o.q?.symbol),{signal:AbortSignal.timeout(24000)}));}catch{return expertGate(o,null);}}));
+ const checked=await Promise.all(candidates.map(async o=>{try{const x=expertGate(o,await api("/signal/evidence?symbol="+encodeURIComponent(o.symbol||o.q?.symbol),{signal:AbortSignal.timeout(24000)}));if(x.expert?.ok&&!tradingPlan(x))return {...x,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",expert:{ok:false},raisons:["Plan de trading non exploitable ou expiré.",...x.raisons]};return x;}catch{return expertGate(o,null);}}));
  const confirmed=new Map(candidates.map((o,i)=>[o,checked[i]]));
  return items.map(o=>confirmed.get(o)||(o.direction==="ATTENTE"?o:({...o,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",expert:{ok:false},raisons:["Confirmation approfondie non effectuée : candidat hors sélection prioritaire.",...(o.raisons||[])]})));
 }
@@ -1671,13 +1695,13 @@ function flashDetails(o,now=Date.now()){
  if(gain<=0||loss<=0||gain/loss<2)return null;
  const pos=(p-lo)/(hi-lo),change=(p-prev)/prev*100,fromOpen=(p-open)/open*100;
  if((buy&&(change<=0||fromOpen<=0||pos<.6))||(!buy&&(change>=0||fromOpen>=0||pos>.4)))return null;
- const expiry=Math.min(Number(q.regularMarketTime)*1000+120000,Date.parse(o.macro.newsCheckedAt||"")+1200000,Date.parse(o.macro.calendarCheckedAt||"")+4500000);
+ const plan=tradingPlan(o,now),expiry=plan?.entryUntil;
  if(!Number.isFinite(expiry)||expiry<=now)return null;
  const direction=buy?"ACHAT":"VENTE À DÉCOUVERT — scénario baissier";
  const why=[(buy?"Cours au-dessus":"Cours au-dessous")+" de la clôture précédente : "+cpct(change)+".",(buy?"Progression":"Repli")+" depuis l'ouverture : "+cpct(fromOpen)+".","Cours situé à "+Math.round(pos*100)+" % de la fourchette de séance (0 % = plus bas, 100 % = plus haut). Les trois critères convergent."];
  if(Number.isFinite(o.volRatio))why.push("Volume relatif mesuré : "+o.volRatio.toFixed(2)+"× la moyenne.");
  else why.push("Volume relatif indisponible : confirmation par les volumes non établie.");
- return {p,e,t,s,lo,hi,buy,gainPct:gain/e*100,lossPct:loss/e*100,rr:gain/loss,expiry,direction,why,change,fromOpen,quality,currency:q.currency||"Devise non précisée par la source",detectedAt:now,quoteAt:Number(q.regularMarketTime)*1000};
+ return {p,e,t,s,lo,hi,buy,gainPct:gain/e*100,lossPct:loss/e*100,rr:gain/loss,expiry,direction,why,change,fromOpen,quality,currency:q.currency||"Devise non précisée par la source",detectedAt:now,quoteAt:Number(q.regularMarketTime)*1000,plan};
 }
 function dismissOpportunityFlash(){
  clearInterval(_flashClock);_flashClock=null;document.getElementById("pgiOpportunityFlash")?.remove();
@@ -1714,10 +1738,10 @@ function showOpportunityFlash(o){
  line("Affiché le",flashDate(d.detectedAt))+line("Cotation du",flashDate(d.quoteAt))+line("Source",d.quality.source)+line("Âge de la cotation",Math.max(0,Math.floor(d.quality.age))+" s à la détection")+
  line("Validité maximale",flashDate(d.expiry))+ '<div data-flash-timeleft style="font-size:11px;color:#fff200"></div>'+
  heading("NIVEAUX INDICATIFS · "+d.currency)+line("Cours / entrée de référence",money(d.e))+line("Objectif théorique",money(d.t),"#00ff88")+line("Stop indicatif",money(d.s),"#ff3b6b")+line("Potentiel brut","+"+d.gainPct.toFixed(2)+" %","#00ff88")+line("Distance au stop","−"+d.lossPct.toFixed(2)+" %","#ff3b6b")+line("Gain / risque brut",d.rr.toFixed(2)+":1")+line("Score technique",o.prob+"/100 (non probabiliste)")+
- heading("POURQUOI CE SIGNAL ?")+list(d.why)+line("Plus bas / plus haut",money(d.lo)+" / "+money(d.hi))+
+ tradingPlanHTML(d.plan)+heading("POURQUOI CE SIGNAL ?")+list([...d.why,...o.raisons.slice(0,6)])+line("Plus bas / plus haut",money(d.lo)+" / "+money(d.hi))+
  heading("MACROÉCONOMIE ET ACTUALITÉS")+line("Risque lié aux titres",risk)+line("Titres récents analysés",String(m.newsCount??"—"))+line("Calendrier",m.calendarSource||"Non précisé")+line("Dernier contrôle macro",flashDate(Date.parse(m.calendarCheckedAt||"")))+line("Dernier contrôle news",flashDate(Date.parse(m.newsCheckedAt||"")))+list(m.reasons||[])+(news||'<div style="font-size:11px;color:#a8b8d8">Aucun titre directement associé identifié ; cela ne prouve pas l’absence de risque.</div>')+
  (o.benter&&bs?heading("VALIDATION BENTER · HORIZON J+1")+line("Estimation directionnelle",Math.round(o.benterP*100)+" %")+line("Observations hors échantillon",String(bs.holdoutCount))+line("Prévisions prospectives résolues",String(bs.prospectiveCount))+line("Précision passée",Number.isFinite(bs.accuracy)?(bs.accuracy*100).toFixed(1)+" %":"—")+line("Clôture de référence",money(bs.referenceClose))+line("Prévision émise",flashDate(Number(bs.issuedAt)*1000)):"")+
- heading("INVALIDATION ET RISQUES")+list(["Signal annulé à expiration de la cotation, changement de direction, franchissement du stop ou contexte macro non confirmé.","Niveaux calculés à partir de la fourchette de séance, sans garantie d’exécution ni de rendement. Frais, spread, glissement et gaps non inclus.",d.buy?"Vérifier liquidité, prix exécutable et risque avant tout achat.":"Vérifier disponibilité de l’emprunt ou de l’instrument vendeur, marge, frais et règles du courtier. Une vente à découvert peut entraîner des pertes supérieures au capital engagé."])+
+ heading("INVALIDATION ET RISQUES")+list(["Signal annulé à expiration de la cotation, changement de direction, franchissement du stop ou contexte macro non confirmé.","Niveaux calculés à partir des bougies intrajournalières, sans garantie d’exécution ni de rendement. Frais, spread, glissement et gaps non inclus.",d.buy?"Vérifier liquidité, prix exécutable et risque avant tout achat.":"Vérifier disponibilité de l’emprunt ou de l’instrument vendeur, marge, frais et règles du courtier. Une vente à découvert peut entraîner des pertes supérieures au capital engagé."])+
  '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><button class="btn btn-cyan" type="button" data-chart>Graphique</button><button class="btn btn-purple" type="button" data-recheck>Actualiser le scanner</button><button class="btn" type="button" data-close2>Fermer</button></div>';
  for(const el of box.querySelectorAll("[data-flash-news]")){const item=m.related[Number(el.dataset.flashNews)];try{const u=new URL(item.link);if(["https:","http:"].includes(u.protocol))el.onclick=()=>window.open(u.href,"_blank","noopener,noreferrer");}catch{}}
  box.querySelector("[data-close]").onclick=dismissOpportunityFlash;box.querySelector("[data-close2]").onclick=dismissOpportunityFlash;
@@ -1832,12 +1856,12 @@ async function runScanPro(){
     }).filter(Boolean);
 
     const allScored = (await confirmExpertCandidates(scored,Math.max(70,threshold))).sort((a,b) => b.prob-a.prob);
-    const strong = allScored.filter(o => o.expert?.ok && quoteQuality(o.q).ok && o.direction !== "ATTENTE" && o.prob >= threshold);
+    const strong = allScored.filter(o => tradingPlan(o) && o.prob >= threshold);
     const benter = horizon==="moyen"?[]:strong.map(o=>benterCard(o,memory.get(o.symbol),threshold)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
     if(status) status.textContent = benter.length+" Benter · "+strong.length+" classique(s) · "+quotes.length+"/"+markets.length+" cours";
     const header=(name,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+name+'</div>';
     const empty=t=>'<div class="card small">'+esc(t)+'</div>';
-    const watch=allScored.filter(o=>o.direction==="ATTENTE"&&o.q&&quoteQuality(o.q).ok&&o.bias!=="NEUTRE"&&o.prob>=threshold).slice(0,6).map(o=>o.direction==="ATTENTE"?o:{...o,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",raisons:["Score inférieur au seuil demandé : observation uniquement.",...o.raisons]});
+    const watch=allScored.filter(o=>o.direction==="ATTENTE"&&o.q&&quoteQuality(o.q).ok&&o.bias!=="NEUTRE"&&o.prob>=threshold).slice(0,0).map(o=>o.direction==="ATTENTE"?o:{...o,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",raisons:["Score inférieur au seuil demandé : observation uniquement.",...o.raisons]});
     res.innerHTML=header("SCAN LIVE BENTER","#ff806d")+(benter.length?benter.map(renderOppPro).join(""):empty("Aucune carte Benter validée disponible. Apprentissage et contrôle prospectif en cours."))+
       header("SCAN LIVE CLASSIQUE","#00ff88")+(strong.length?strong.map(renderOppPro).join(""):empty("Aucune opportunité répondant aux critères de fraîcheur, de convergence et de risque. Aucun signal forcé."))+
       (watch.length?`<details class="card"><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Surveillance : ${watch.length} biais non confirmés (aucun ordre)</summary>${watch.map(renderOppPro).join("")}</details>`:"")+
@@ -1849,11 +1873,20 @@ async function runScanPro(){
   }finally{_scannerBusy=false;}
 }
 
+function openTradingPlan(o){
+ const p=tradingPlan(o);if(!p){showScreen("scanner");runScanPro();return;}
+ document.getElementById("pgiPlanDetail")?.remove();
+ const box=document.createElement("aside");box.id="pgiPlanDetail";box.dataset.pgiExpiry=String(p.entryUntil);box.setAttribute("role","dialog");box.setAttribute("aria-label","Plan de trading");
+ box.style.cssText="position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:10002;width:calc(100% - 24px);max-width:500px;max-height:calc(100dvh - 28px);overflow-y:auto;background:#0a1020;border:1px solid "+(p.direction==="ACHAT"?"#00ff88":"#ff3b6b")+";border-radius:14px;padding:14px;color:#e8eefc;box-sizing:border-box";
+ box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><b>'+esc(p.name)+' · '+esc(p.direction==="ACHAT"?"ACHAT":"VENTE / SHORT")+'</b><button class="btn" data-close>Fermer</button></div>'+tradingPlanHTML(p)+'<div class="small">Cotation : '+esc(flashDate(p.quoteAt))+' · '+esc(p.source)+'</div><div style="font-size:11px;line-height:1.5;margin:8px 0">'+(o.raisons||[]).slice(0,12).map(r=>'<div>› '+esc(r)+'</div>').join("")+'</div><button class="btn btn-cyan btn-block" data-analysis>Calculer le risque et actualiser</button>';
+ box.querySelector("[data-close]").onclick=()=>box.remove();box.querySelector("[data-analysis]").onclick=()=>{box.remove();document.getElementById("anSymbolText").value=p.symbol;showScreen("analyse");runAnalyze();};document.body.appendChild(box);
+}
 function expirePGISignals(){
  const now=Date.now();
  document.querySelectorAll("[data-pgi-expiry]").forEach(el=>{
   const expiry=Number(el.dataset.pgiExpiry);if(!Number.isFinite(expiry)||now>=expiry){
    if(el.id==="pgiOpportunityFlash"){expireOpportunityFlash(el);return;}
+   if(el.id==="pgiPlanDetail"){el.removeAttribute("data-pgi-expiry");el.innerHTML='<div style="color:#fff200">Plan expiré : aucune entrée sans nouvelle validation.</div><button class="btn" data-close>Fermer</button>';el.querySelector("[data-close]").onclick=()=>el.remove();return;}
    if(el.tagName==="BUTTON"){const parent=el.parentElement;if(parent?.id==="smartBar"){updateSmartBar(_smartCandidates,"Cotations expirées, actualisation automatique");return;}el.remove();return;}
    el.removeAttribute("data-pgi-expiry");el.innerHTML='<div style="font-size:11px;color:#fff200">Cotation expirée — signal retiré. Actualisation automatique en cours.</div>';
   }
@@ -1863,7 +1896,7 @@ setInterval(()=>{expirePGISignals();if(!document.hidden&&_scannerStarted&&!_scan
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)expirePGISignals();});
 
 function renderOppPro(o){
-  const dir = o.direction;
+  const p=tradingPlan(o),dir=p?o.direction:"ATTENTE";
   const dirLabel=dir==="ATTENTE"?(o.bias&&o.bias!=="NEUTRE"?"BIAIS "+o.bias:"NEUTRE"):(dir==="VENTE"?"VENTE / SHORT":dir);
   const up = dir==="ACHAT"||(dir==="ATTENTE"&&o.bias==="HAUSSIER");
   const down = dir==="VENTE"||(dir==="ATTENTE"&&o.bias==="BAISSIER");
@@ -1871,7 +1904,7 @@ function renderOppPro(o){
   const cls = up?"buy":down?"sell":"wait";
   const convW = Math.round(o.conviction);
   const convC = convW >= 70 ? "#00ff88" : convW >= 50 ? "#fff200" : "#ff3b6b";
-  return `<div class="opp-pro-card ${cls}" ${dir!=="ATTENTE"&&o.q?.regularMarketTime?`data-pgi-expiry="${Math.floor((Number(o.q.regularMarketTime)+120)*1000)}"`:""}>
+  return `<div class="opp-pro-card ${cls}" ${dir!=="ATTENTE"&&o.q?.regularMarketTime?`data-pgi-expiry="${p.entryUntil}"`:""}>
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
       <div>
         <div style="font-size:13.5px;font-weight:800;color:#e8eefc">${esc(o.name)}</div>
@@ -1914,6 +1947,7 @@ function renderOppPro(o){
       <span style="font-size:10px;color:#6b7a99">Vol: <span style="font-weight:700;color:#a8b8d8">${o.volRatio==null?"—":o.volRatio.toFixed(1)+"x"}</span></span>
       <span style="font-size:10px;color:#6b7a99">R/R: <span style="font-weight:700;color:#c084fc">${o.rr}</span></span>
     </div>
+    ${tradingPlanHTML(p)}
     <div style="display:flex;flex-direction:column;gap:3px">
       ${o.raisons.slice(0,9).map(r=>`<div style="display:flex;gap:6px;font-size:11px;color:#a8b8d8;padding:4px 7px;background:rgba(255,255,255,.022);border-radius:6px;border-left:2px solid ${dc}66"><span style="color:${dc};flex-shrink:0">›</span>${esc(r)}</div>`).join("")}
     </div>
@@ -2232,7 +2266,7 @@ async function loadOppBand(force=false){
    const [quotes,term,memory]=await Promise.all([getQuotes(markets.map(m=>m.s)),getRiskContext(),getFinancialMemory()]);
    const initial=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return {symbol:m.s,name:m.n,bias:"INDISPONIBLE",direction:"ATTENTE",prob:null,quality:{ok:false},raisons:["Aucun cours reçu"]};return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};});
    const checked=await confirmExpertCandidates(initial,75);
-   const signals=checked.filter(o=>o.expert?.ok&&quoteQuality(o.q).ok&&o.direction!=="ATTENTE"&&o.prob>=75).sort((a,b)=>b.prob-a.prob);
+   const signals=checked.filter(o=>tradingPlan(o)&&o.prob>=75).sort((a,b)=>b.prob-a.prob);
    updateSmartBar(checked,quotes.length+" / "+markets.length+" cours reçus · "+checked.filter(x=>x.quality?.ok).length+" récents · "+signals.length+" signaux admissibles");
    const benter=signals.map(o=>benterCard(o,memory.get(o.symbol),75)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
    showOpportunityFlash(benter.find(o=>flashDetails(o))||signals.find(o=>flashDetails(o)));
@@ -2244,7 +2278,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now(
 let _smartCandidates=[];
 function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
  const bar=document.getElementById("smartBar");if(!bar)return;
- _smartCandidates=(signals||[]).filter(x=>x.expert?.ok&&x.q&&quoteQuality(x.q).ok&&x.direction!=="ATTENTE"&&x.prob>=75);
+ _smartCandidates=(signals||[]).filter(x=>tradingPlan(x)&&x.prob>=75);
  const seen=new Set(),pool=_smartCandidates.slice().sort((a,b)=>b.prob-a.prob).filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;}).slice(0,6);
  bar.innerHTML="";
  if(!pool.length){const msg=document.createElement("span");msg.style.cssText="font-size:10px;color:#a8b8d8;text-align:center;width:100%";msg.textContent="Aucune opportunité suffisamment confirmée à cet instant.";bar.appendChild(msg);}
@@ -2253,11 +2287,11 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   const bias=x.bias||"NEUTRE",up=bias==="HAUSSIER",down=bias==="BAISSIER",color=up?"#00ff88":down?"#ff3b6b":"#a8b8d8";
   const label=active?(x.direction==="ACHAT"?"ACHAT":"VENTE / SHORT"):(bias==="INDISPONIBLE"?"COURS INDISPONIBLE":bias==="NEUTRE"?"NEUTRE":("BIAIS "+bias));
   const btn=document.createElement("button");btn.type="button";btn.dataset.sym=x.symbol;
-  if(active)btn.dataset.pgiExpiry=String((Number(x.q.regularMarketTime)+120)*1000);
+  const plan=tradingPlan(x);if(!plan)continue;btn.dataset.pgiExpiry=String(plan.entryUntil);
   btn.style.cssText="flex:1;min-width:calc(25% - 5px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;"+"background:"+color+"0d;border:1px solid "+color+"66;border-radius:14px;padding:10px 6px;cursor:pointer;font-family:inherit;box-shadow:0 0 10px "+color+"20;transition:.15s";
   const compactLabel=active?(x.direction==="ACHAT"?"▲ ACHETER":"▼ VENDRE"):bias==="HAUSSIER"?"BIAIS HAUSSIER":bias==="BAISSIER"?"BIAIS BAISSIER":bias==="INDISPONIBLE"?"INDISP.":"NEUTRE";
-  btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+color+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#e8eefc;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:9.5px;color:'+color+';font-family:monospace;font-weight:600">'+(x.prob==null?"—":x.prob+"/100")+' · '+cpct(x.pct)+'</span><div style="width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0"></div><span style="font-size:8.5px;color:#6b7a99;text-align:center;line-height:1.3">'+(active?'<span style="color:#00ff88">'+money(x.target)+'</span> / <span style="color:#ff3b6b">'+money(x.stop)+'</span>':!x.q?"Cours indisponible":!fresh?"Cours non récent":!x.macro?.ok?"Risque macro":"Seuil non atteint")+'</span><span style="font-size:8px;color:#6b7a99;font-style:italic">'+(active?"Signal indicatif":"Pas d’ordre confirmé")+'</span>';
-  btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>{const inp=document.getElementById("anSymbolText");if(inp)inp.value=x.symbol;showScreen("analyse");runAnalyze();};bar.appendChild(btn);
+  btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+color+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#e8eefc;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:9.5px;color:'+color+';font-family:monospace;font-weight:600">'+(x.prob==null?"—":x.prob+"/100")+' · '+cpct(x.pct)+'</span><div style="width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0"></div><span style="font-size:8.5px;color:#6b7a99;text-align:center;line-height:1.3">'+(active?'<span style="color:#00ff88">'+money(x.target)+'</span> / <span style="color:#ff3b6b">'+money(x.stop)+'</span>':!x.q?"Cours indisponible":!fresh?"Cours non récent":!x.macro?.ok?"Risque macro":"Seuil non atteint")+'</span><span style="font-size:8px;color:#6b7a99;font-style:italic">'+(active?"Entrée avant "+planTime(plan.entryUntil):"Pas d’ordre confirmé")+'</span>';
+  btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
  const diag=document.getElementById("smartBarDiagnostic");if(diag)diag.textContent=diagnostic+" · "+pool.length+"/6 opportunités après validation approfondie.";
 }
@@ -2324,7 +2358,8 @@ async function runAnalyze(){
     const dirColor=dir==="ACHAT"?"#00ff88":dir==="VENTE"?"#ff3b6b":"#fff200";
     const dirBg=dir==="ACHAT"?"rgba(0,255,136,.08)":dir==="VENTE"?"rgba(255,59,107,.08)":"rgba(255,242,0,.06)";
     if(vEl) vEl.textContent=s.name+" ("+s.symbol+") · "+sig.quality.reason+" · "+sig.quality.source+" · "+flashDate(Number(q.regularMarketTime)*1000);
-    res.innerHTML=`<div class="card" style="border-color:${dirColor}44">
+    const plan=tradingPlan(sig);
+    res.innerHTML=`<div class="card" style="border-color:${dirColor}44" ${plan?`data-pgi-expiry="${plan.entryUntil}"`:""}>
       <div style="background:${dirBg};border:1.5px solid ${dirColor}55;border-radius:12px;padding:14px;text-align:center;margin-bottom:12px">
         <div style="font-size:11px;color:#6b7a99;font-weight:700;letter-spacing:.8px;text-transform:uppercase;margin-bottom:4px">${esc(s.name)} (${esc(s.symbol)})</div>
         <div style="font-family:'JetBrains Mono',monospace;font-size:13px;color:#6b7a99;margin-bottom:6px">Cours observé : <span style="color:#e8eefc;font-size:18px;font-weight:700">${money(livePrice||d.price)}</span> <span class="${clsPct(liveChangePct??d.changePct)}" style="font-size:12px">${cpct(liveChangePct??d.changePct)}</span></div>
@@ -2339,6 +2374,7 @@ async function runAnalyze(){
         <div class="metric"><div class="metric-k">Niveau de risque</div><div class="metric-v ${a.niveau_risque==="Élevé"?"neg":a.niveau_risque==="Faible"?"pos":"neu"}" style="font-size:14px">${esc(a.niveau_risque||"—")}</div></div>
         <div class="metric"><div class="metric-k">Horizon temps</div><div class="metric-v" style="font-size:13px">${esc(a.horizon_temps||"Court terme")}</div></div>
       </div>
+      ${tradingPlanHTML(plan)}
       <div class="card" style="margin:8px 0"><h3>Diagnostic technique et risque</h3><div class="small">Historique : ${bars.length} bougies · ${esc(history?.source||"indisponible")} · ${bars.length?esc(flashDate(bars.at(-1).time*1000)):"—"}</div><div class="metric-grid"><div class="metric"><div class="metric-k">RSI 14 journalier</div><div class="metric-v">${money(rsi)}</div></div><div class="metric"><div class="metric-k">Moyenne mobile 20</div><div class="metric-v">${money(ma)}</div></div><div class="metric"><div class="metric-k">True Range moyen 14</div><div class="metric-v">${money(atr)}</div></div><div class="metric"><div class="metric-k">Exposition max. indicative</div><div class="metric-v">${capExposure==null?"—":money(capExposure)+" €"}</div></div></div><div class="small">Budget : ${money(budget)} € · Benter : ${esc(memoryEvidence(model))}. L’exposition est une simulation de perte au stop, non garantie, hors frais et gaps.</div><button class="btn btn-cyan btn-block" data-analysis-chart>Voir graphique et indicateurs</button><button class="btn btn-purple btn-block" data-analysis-chat>Interroger le conseiller financier</button></div>
       <div class="small" style="margin-bottom:8px">Exposition théorique : ${money(exposure)} € (${money(amount)} € × ${money(leverage)}). ${simulated?"Simulation brute à variation équivalente : gain "+money(simulated.gain)+" € / perte au stop "+money(simulated.loss)+" €. Hors frais, change et glissement ; perte réelle potentiellement supérieure.":"Aucun gain/perte simulé faute de signal actif."}</div>
       ${a.resume?`<div style="background:rgba(255,255,255,.03);border-radius:10px;padding:11px;margin-bottom:10px;font-size:12.5px;line-height:1.6;color:#a8b8d8">${esc(a.resume)}</div>`:""}
