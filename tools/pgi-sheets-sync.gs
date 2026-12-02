@@ -56,6 +56,7 @@ function pgiValidate_(spec,response,now){
  const ts=Date.parse(body.generatedAt);
  if(body.ok!==true||body.schema!==1||body.feed!==route||!Number.isFinite(ts)||Math.abs(now-ts)>15*60000||!Array.isArray(body.rows)||body.rows.length<1||body.rows.length>maxRows||body.rows[0][0]!==header||body.rows.some(r=>!Array.isArray(r)||r.length!==width))throw Error("Schéma ou fraîcheur invalide");
  if(route==="storage.csv"&&(body.rows.length!==9||!Number.isFinite(body.rows[1][1])))throw Error("Indicateurs incomplets");
+ if(["history.csv","recent.csv","forecasts.csv","results.csv","signals.csv","relative.csv"].includes(route)){const keys=body.rows.slice(1).map(r=>r[0]);if(keys.some(k=>typeof k!=="string"||!k)||new Set(keys).size!==keys.length)throw Error("Clés manquantes ou dupliquées");}
  return {values:body.rows.map(r=>r.map(pgiValue_)),generatedAt:body.generatedAt};
 }
 function pgiWrite_(ss,spec,parsed,props){
@@ -63,7 +64,11 @@ function pgiWrite_(ss,spec,parsed,props){
  if(!sh||sh.getMaxRows()<row+maxRows-1||sh.getMaxColumns()<col+width-1)throw Error("Zone de destination insuffisante");
  const anchor=sh.getRange(row,col),formula=anchor.getFormula();
  if(formula&&!/IMPORTDATA/i.test(formula))throw Error("Formule non gérée : aucune modification");
- const oldN=Number(props.getProperty("pgi.rows."+route)||0);
+ const stored=props.getProperty("pgi.rows."+route);
+ let oldN=Number(stored||0);
+ // À la première installation, reprendre la taille de la copie directe déjà présente.
+ // Seule la colonne-clé dans le rectangle explicitement réservé est inspectée.
+ if(stored==null&&!formula){const values=sh.getRange(row,col,maxRows,1).getValues();for(let i=values.length-1;i>=0;i--)if(values[i][0]!==""&&values[i][0]!=null){oldN=i+1;break;}}
  if(oldN<0||oldN>maxRows||!Number.isInteger(oldN))throw Error("Historique de taille invalide");
  // Les zones réservées à IMPORTDATA sont remplacées uniquement après validation complète.
  // Le rectangle écrit couvre aussi l'ancienne longueur pour éviter les lignes périmées.
@@ -72,6 +77,14 @@ function pgiWrite_(ss,spec,parsed,props){
  if(formula)anchor.clearContent();
  try{sh.getRange(row,col,n,width).setValues(values);}
  catch(e){if(formula)try{anchor.setFormula(formula);}catch(_){}throw Error("Écriture Google Sheets refusée");}
+ SpreadsheetApp.flush();
+ const normalize=v=>typeof v==="string"?v.replace(/^'/,""):v instanceof Date?v.toISOString():v;
+ const observedHeader=sh.getRange(row,col,1,width).getValues()[0];
+ const headerOk=parsed.values[0].every((v,i)=>String(normalize(v))===String(normalize(observedHeader[i])));
+ const lastKey=sh.getRange(row+parsed.values.length-1,col).getValue();
+ const lastOk=String(normalize(lastKey))===String(normalize(parsed.values[parsed.values.length-1][0]));
+ const clearedOk=n===parsed.values.length||sh.getRange(row+n-1,col).getValue()==="";
+ if(!headerOk||!lastOk||!clearedOk)throw Error("Contrôle écriture non confirmé");
  props.setProperty("pgi.rows."+route,String(parsed.values.length));
 }
 function synchroniserPGI(){
@@ -86,6 +99,7 @@ function synchroniserPGI(){
   if(!/^[A-Z0-9.^=\-]{1,32}$/.test(symbol))throw Error("Instrument historique B3 invalide.");
   h.getRange("B2:B3").setValues([["EN COURS"],[stamp]]);
   dashboard.getRange("B11").setValue("SYNCHRONISATION DIRECTE EN COURS");
+  dashboard.getRange("D11:E11").setValues([[stamp,"Apps Script natif — Cloudflare D1"]]);
   const work=[],results=new Map();
   for(const spec of PGI_FEEDS){
    const [route,,,,,,,hours]=spec,prev=props.getProperty("pgi.last."+route),age=now-Date.parse(prev||"");
@@ -106,13 +120,16 @@ function synchroniserPGI(){
      props.setProperty("pgi.last."+route,parsed.generatedAt);
      if(route==="history.csv")props.setProperty("pgi.history.symbol",symbol);
      results.set(route,[route,"ACTUALISÉ",parsed.generatedAt,parsed.values.length-1,"Lecture D1 et écriture directe"]);
-    }catch(e){const msg=String(e.message||"");const safe=/^(HTTP \d{3}|Réponse JSON invalide|Schéma ou fraîcheur invalide|Indicateurs incomplets|Zone de destination insuffisante|Formule non gérée : aucune modification|Historique de taille invalide|Écriture Google Sheets refusée|Connexion distante indisponible|Valeur numérique invalide|Type de cellule invalide)$/.test(msg)?msg:"Erreur de synchronisation";results.set(route,[route,"ERREUR",props.getProperty("pgi.last."+route)||"",Math.max(0,Number(props.getProperty("pgi.rows."+route)||0)-1),safe+" ; dernière copie conservée si disponible"]);}
+    }catch(e){const msg=String(e.message||"");const safe=/^(HTTP \d{3}|Réponse JSON invalide|Schéma ou fraîcheur invalide|Indicateurs incomplets|Zone de destination insuffisante|Formule non gérée : aucune modification|Historique de taille invalide|Écriture Google Sheets refusée|Connexion distante indisponible|Valeur numérique invalide|Type de cellule invalide|Clés manquantes ou dupliquées|Contrôle écriture non confirmé)$/.test(msg)?msg:"Erreur de synchronisation";results.set(route,[route,"ERREUR",props.getProperty("pgi.last."+route)||"",Math.max(0,Number(props.getProperty("pgi.rows."+route)||0)-1),safe+" ; vérifier les données, aucun succès déclaré"]);}
    }
   }
   const lines=PGI_FEEDS.map(s=>results.get(s[0])),errors=lines.filter(x=>x[1]==="ERREUR").length;
   h.getRange(7,1,lines.length,5).setValues(lines);h.getRange("B2").setValue(errors?"PARTIEL — "+errors+" flux en erreur":"OPÉRATIONNEL");
   if(!errors)h.getRange("B4").setValue(new Date().toISOString());
-  dashboard.getRange("B11").setValue(errors?"SYNC DIRECTE PARTIELLE — "+errors+" ERREUR(S)":"SYNC DIRECTE OK — "+new Date().toISOString());
+  const completed=new Date().toISOString();
+  dashboard.getRange("B11").setValue(errors?"SYNC DIRECTE PARTIELLE — "+errors+" ERREUR(S)":"SYNC DIRECTE OK — "+completed);
+  dashboard.getRange("D11:E11").setValues([[completed,"Apps Script natif — Cloudflare D1"]]);
+  setup.settings.getRange("B4").setValue(errors?"SYNC DIRECTE PARTIELLE":"SYNC DIRECTE OK");
   SpreadsheetApp.flush();
  }catch(e){
   if(h)h.getRange("B2").setValue("ERREUR — vérifier la configuration");
