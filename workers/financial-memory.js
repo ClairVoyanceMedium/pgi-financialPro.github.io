@@ -95,6 +95,51 @@ async function researchDaily(env,symbol,rows,t,bars,now){
  if(writes.length)await db.batch(writes);
 }
 
+
+const RELATIVE_VERSION="relative-reversion-v1";
+const RELATIVE_PAIRS=[["CL=F","BZ=F"],["GC=F","SI=F"],["ZW=F","ZC=F"],["^NDX","^GSPC"],["^GSPC","^DJI"],["EURUSD=X","GBPUSD=X"],["AUDUSD=X","NZDUSD=X"],["BTC-USD","ETH-USD"],["AAPL","MSFT"],["NVDA","AMD"]];
+function pairStats(x,y){
+ if(x.length!==y.length||x.length<2)return null;const n=x.length,avg=a=>a.reduce((s,v)=>s+v,0)/n,mx=avg(x),my=avg(y);
+ const vx=avg(x.map(v=>(v-mx)**2)),vy=avg(y.map(v=>(v-my)**2)),cov=avg(x.map((v,i)=>(v-mx)*(y[i]-my)));
+ if(vx<=1e-14||vy<=1e-14)return null;return {corr:clamp(cov/Math.sqrt(vx*vy),-1,1),beta:cov/vy,mx,my};
+}
+function pairFeatures(rows,i){
+ if(i<60)return null;const w=rows.slice(i-60,i+1),x=w.map(r=>Math.log(r.a_close)),y=w.map(r=>Math.log(r.b_close));
+ const rx=x.slice(1).map((v,j)=>v-x[j]),ry=y.slice(1).map((v,j)=>v-y[j]);
+ if(rx.some(v=>!Number.isFinite(v)||Math.abs(v)>.25)||ry.some(v=>!Number.isFinite(v)||Math.abs(v)>.25))return null;
+ const risk=pairStats(rx,ry),fit=pairStats(x.slice(0,-1),y.slice(0,-1));
+ if(!risk||!fit||fit.beta<.25||fit.beta>2.5)return {corr:risk?.corr??null,direction:0,beta:null,z:null,exposure:0};
+ const residual=x.slice(0,-1).map((v,j)=>v-fit.mx-fit.beta*(y[j]-fit.my));
+ const sd=Math.sqrt(residual.reduce((s,v)=>s+v*v,0)/residual.length);
+ const z=sd>1e-7?(x.at(-1)-fit.mx-fit.beta*(y.at(-1)-fit.my))/sd:null;
+ const weights=[1/(1+fit.beta),fit.beta/(1+fit.beta)],vol=Math.sqrt(rx.reduce((s,v,j)=>s+(weights[0]*v-weights[1]*ry[j])**2,0)/rx.length);
+ const direction=risk.corr>=.65&&z!==null&&Math.abs(z)>=2&&Math.abs(z)<=4?-Math.sign(z):0;
+ return {corr:risk.corr,beta:fit.beta,z,direction,weights,exposure:vol>0?Math.min(1,.01/vol):0};
+}
+function evaluatePair(rows){
+ const data=rows.filter(r=>["a_open","a_high","a_low","a_close","b_open","b_high","b_low","b_close"].every(k=>valid(r[k])));
+ const qa=researchDataQuality(data.map(r=>({open:r.a_open,close:r.a_close,high:r.a_high,low:r.a_low})));
+ const qb=researchDataQuality(data.map(r=>({open:r.b_open,close:r.b_close,high:r.b_high,low:r.b_low})));
+ const last=data.at(-1),feature=pairFeatures(data,data.length-1);
+ const recent=data.slice(-61),risk=recent.length>=31?pairStats(recent.slice(1).map((r,i)=>Math.log(r.a_close/recent[i].a_close)),recent.slice(1).map((r,i)=>Math.log(r.b_close/recent[i].b_close))):null;
+ const quality={ok:qa.ok&&qb.ok,assetA:qa,assetB:qb,alignedSessions:data.length};
+ const samples=[];
+ if(quality.ok)for(let i=Math.max(60,data.length-253);i<data.length-1;i++){
+  const f=pairFeatures(data,i),r=data[i+1];if(!f||r.a_high<=r.a_low||r.b_high<=r.b_low)continue;
+  const a=r.a_close/r.a_open-1,b=r.b_close/r.b_open-1;if(!Number.isFinite(a)||!Number.isFinite(b)||Math.abs(a)>.25||Math.abs(b)>.25)continue;
+  const gross=f.direction&&f.weights?f.direction*f.exposure*(f.weights[0]*a-f.weights[1]*b):0;
+  samples.push({direction:f.direction,gross,net:gross-(f.direction?f.exposure*RESEARCH_COST:0),benchmark:0});
+ }
+ const m=researchMetrics(samples);
+ return {asof:last?.session_ts??null,relative:{...m,benchmarkCompound:null,quality,corr:feature?.corr??null,beta:feature?.beta??null,z:feature?.z??null,status:quality.ok?"research-only":"data-insufficient",direction:null,scope:"fixed pairs; exact provider session timestamps; prior 60 sessions; two-leg next open-to-close simulation; cost 10bp on total gross exposure; not cointegration or live arbitrage"},risk:{correlation:quality.ok?risk?.corr??null:null,alignedReturns:Math.max(0,recent.length-1),quality,status:quality.ok&&risk?"indicative":"data-insufficient",scope:"historical daily return correlation; aligned provider timestamps; not intraday or portfolio positions"}};
+}
+async function refreshRelative(env,event){
+ const p=RELATIVE_PAIRS[Math.floor((event.scheduledTime||Date.now())/1200000)%RELATIVE_PAIRS.length],db=env.FINANCE_MEMORY;
+ const r=await db.prepare("SELECT a.session_ts,a.open a_open,a.high a_high,a.low a_low,a.close a_close,b.open b_open,b.high b_high,b.low b_low,b.close b_close FROM market_daily a JOIN market_daily b ON a.session_ts=b.session_ts WHERE a.symbol=? AND b.symbol=? ORDER BY a.session_ts DESC LIMIT 313").bind(...p).all();
+ const m=evaluatePair((r.results||[]).reverse()),id=p.join("|"),now=nowSec();
+ await db.batch([db.prepare("INSERT INTO research_relative_models(pair_id,version,asset_a,asset_b,asof_ts,evaluated_at,payload) VALUES(?,?,?,?,?,?,?) ON CONFLICT(pair_id,version) DO UPDATE SET asof_ts=excluded.asof_ts,evaluated_at=excluded.evaluated_at,payload=excluded.payload").bind(id,RELATIVE_VERSION,...p,m.asof,now,JSON.stringify(m.relative)),db.prepare("INSERT INTO research_risk_pairs(pair_id,asset_a,asset_b,asof_ts,evaluated_at,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(pair_id) DO UPDATE SET asof_ts=excluded.asof_ts,evaluated_at=excluded.evaluated_at,payload=excluded.payload").bind(id,...p,m.asof,now,JSON.stringify(m.risk))]);
+}
+
 async function ingest(env,symbol,state){
  const now=nowSec();const db=env.FINANCE_MEMORY;
  await db.prepare("INSERT INTO ingest_state(symbol,last_attempt) VALUES(?,?) ON CONFLICT(symbol) DO UPDATE SET last_attempt=excluded.last_attempt").bind(symbol,now).run();
@@ -145,13 +190,14 @@ async function refresh(env){
  for(const symbol of eligible)await ingest(env,symbol,states.get(symbol));
 }
 export default {
- async scheduled(event,env,ctx){ctx.waitUntil(refresh(env));},
+ async scheduled(event,env,ctx){ctx.waitUntil((async()=>{await refresh(env);try{await refreshRelative(env,event);}catch(e){console.error('relative research',String(e.message).slice(0,120));}})());},
  async fetch(req,env,ctx){
   const u=new URL(req.url);
   const headers={"Content-Type":"application/json; charset=utf-8","Access-Control-Allow-Origin":"https://clairvoyancemedium.github.io","Cache-Control":"public,max-age=600"};
   if(req.method!=="GET")return new Response(JSON.stringify({error:"Read only"}),{status:405,headers});
   if(u.pathname==="/health")return new Response(JSON.stringify({ok:true,version:VERSION,universe:SYMBOLS.length,memory:!!env.FINANCE_MEMORY}),{headers});
   if(u.pathname==="/research"){const symbol=(u.searchParams.get("symbol")||"").toUpperCase();if(!SYMBOLS.includes(symbol))return new Response(JSON.stringify({error:"Instrument invalide"}),{status:400,headers});const r=await env.FINANCE_MEMORY.prepare("SELECT strategy,version,asof_ts,evaluated_at,payload FROM research_daily_models WHERE symbol=? ORDER BY strategy").bind(symbol).all();return new Response(JSON.stringify({ok:true,symbol,researchOnly:true,models:(r.results||[]).map(x=>({...x,payload:JSON.parse(x.payload)}))}),{headers});}
+  if(u.pathname==="/relative"){const r=await env.FINANCE_MEMORY.prepare("SELECT p.pair_id,p.asset_a,p.asset_b,p.asof_ts,p.evaluated_at,p.payload,r.payload AS risk_payload FROM research_relative_models p LEFT JOIN research_risk_pairs r ON p.pair_id=r.pair_id ORDER BY p.pair_id LIMIT 20").all();return new Response(JSON.stringify({ok:true,researchOnly:true,pairs:(r.results||[]).map(x=>({...x,payload:JSON.parse(x.payload),risk_payload:x.risk_payload?JSON.parse(x.risk_payload):null}))}),{headers});}
   if(u.pathname!=="/models")return new Response(JSON.stringify({error:"Not found"}),{status:404,headers});
   const key=new Request(u.origin+"/models?version="+VERSION);try{const cached=await caches.default.match(key);if(cached)return cached;}catch{}
   const r=await env.FINANCE_MEMORY.prepare("SELECT m.symbol,m.model_version,m.trained_at,m.payload,f.issued_at AS issued_at,f.p_up AS issued_p_up,f.reference_close AS reference_close FROM model_state m LEFT JOIN forecast_log f ON f.symbol=m.symbol AND f.model_version=m.model_version AND f.horizon_sessions=1 AND f.asof_ts=CAST(json_extract(m.payload,'$.asof') AS INTEGER) AND f.status='pending'").all();
