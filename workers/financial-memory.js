@@ -38,6 +38,59 @@ function fit(rows,horizon=1){
  const latest=features(rows,rows.length-1);
  return {version:VERSION,train:tr.length,validation:va.length,holdoutCount:te.length,prior,weight,holdout,baseline,validated,asof:rows.at(-1).session_ts,pUp:validated&&latest?predict(latest):null,shadowP:latest?predict(latest):null,mean,sd,w,horizonSessions:horizon};
 }
+
+const RESEARCH_VERSION="daily-fixed-rules-v1";
+const RESEARCH_RULES=["trend-20-60","breakout-20","range-reversion-20","ensemble-consensus"];
+const RESEARCH_COST=.001;
+function researchFeatures(rows,i){
+ if(i<60)return null;const p=price(rows[i]),w=rows.slice(i-60,i+1).map(price);
+ if(!w.every(valid))return null;
+ const returns=w.slice(1).map((v,j)=>Math.log(v/w[j]));if(returns.some(r=>!Number.isFinite(r)||Math.abs(r)>.25))return null;
+ const avg=a=>a.reduce((s,v)=>s+v,0)/a.length;
+ const r20=Math.log(p/w[40]),r60=Math.log(p/w[0]),recent=w.slice(-20),mean=avg(recent);
+ const sd=Math.sqrt(avg(recent.map(x=>(x-mean)**2))),vol=Math.sqrt(avg(returns.slice(-20).map(x=>x*x)));
+ if(!valid(vol)||!valid(sd))return null;
+ const exposure=Math.min(1,.01/vol);
+ const trend=r20>0&&r60>0?1:r20<0&&r60<0?-1:0;
+ const prior=w.slice(-21,-1),breakout=p>Math.max(...prior)?1:p<Math.min(...prior)?-1:0;
+ const z=(p-mean)/sd,range=Math.abs(r60)<1.5*vol*Math.sqrt(60);
+ const reversal=range?(z>2?-1:z< -2?1:0):0;
+ const votes=[trend,breakout,reversal],sum=votes.reduce((a,b)=>a+b,0);
+ const ensemble=Math.abs(sum)>=2?Math.sign(sum):0;
+ return {directions:[trend,breakout,reversal,ensemble],exposure,vol,z,r20,r60};
+}
+function researchOutcome(row,next,direction,exposure){
+ if(!valid(next.open)||!valid(next.close)||!valid(row.close)||Math.abs(Math.log(next.open/row.close))>.25||Math.abs(Math.log(next.close/next.open))>.25)return null;
+ const benchmark=next.close/next.open-1;
+ return {gross:direction*exposure*benchmark,net:direction*exposure*benchmark-(direction?exposure*RESEARCH_COST:0),benchmark};
+}
+function researchMetrics(samples){
+ const n=samples.length,active=samples.filter(x=>x.direction!==0);
+ let equity=1,peak=1,dd=0,benchmark=1,profit=0,loss=0,wins=0;
+ for(const x of samples){equity*=1+x.net;benchmark*=1+x.benchmark;peak=Math.max(peak,equity);dd=Math.max(dd,1-equity/peak);if(x.net>0){wins++;profit+=x.net;}else loss-=x.net;}
+ const avg=n?samples.reduce((a,x)=>a+x.net,0)/n:0;
+ const sd=n>1?Math.sqrt(samples.reduce((a,x)=>a+(x.net-avg)**2,0)/(n-1)):0;
+ return {sessions:n,trades:active.length,netCompound:n?equity-1:null,benchmarkCompound:n?benchmark-1:null,maxDrawdown:n?dd:null,winRate:active.length?wins/active.length:null,profitFactor:loss>0?profit/loss:null,sharpeDaily:sd>0?avg/sd:null,costRoundTrip:RESEARCH_COST,scope:"retrospective fixed rules; last 252 completed sessions; no parameter selection; next open to close; not execution evidence"};
+}
+async function researchDaily(env,symbol,rows,t,bars,now){
+ const db=env.FINANCE_MEMORY;if(rows.length<65)return;
+ const samples=RESEARCH_RULES.map(()=>[]);
+ for(let i=Math.max(60,rows.length-253);i<rows.length-1;i++){
+  const f=researchFeatures(rows,i);if(!f)continue;
+  for(let k=0;k<RESEARCH_RULES.length;k++){const direction=f.directions[k],o=researchOutcome(rows[i],rows[i+1],direction,f.exposure);if(o)samples[k].push({...o,direction});}
+ }
+ const f=researchFeatures(rows,rows.length-1),asof=rows.at(-1).session_ts;
+ const pending=await db.prepare("SELECT * FROM research_daily_signals WHERE symbol=? AND status='pending' ORDER BY asof_ts LIMIT 30").bind(symbol).all();
+ const idx=new Map(rows.map((x,i)=>[x.session_ts,i]));
+ const writes=[];
+ for(const a of pending.results||[]){const i=idx.get(a.asof_ts);if(i==null||!rows[i+1])continue;const n=rows[i+1],o=researchOutcome(rows[i],n,a.direction,a.exposure),status=n.session_ts<=a.issued_at?"late":Math.abs(price(rows[i])/a.reference_close-1)>.005?"revised":o?"resolved":"invalid";writes.push(db.prepare("UPDATE research_daily_signals SET status=?,target_ts=?,gross_return=?,net_return=?,benchmark_return=?,resolved_at=? WHERE symbol=? AND strategy=? AND version=? AND asof_ts=? AND status='pending'").bind(status,n.session_ts,status==="resolved"?o.gross:null,status==="resolved"?o.net:null,status==="resolved"?o.benchmark:null,now,symbol,a.strategy,a.version,a.asof_ts));}
+ for(let k=0;k<RESEARCH_RULES.length;k++){const strategy=RESEARCH_RULES[k],m=researchMetrics(samples[k]);const direction=f?.directions[k]??null;
+  writes.push(db.prepare("INSERT INTO research_daily_models(symbol,strategy,version,asof_ts,evaluated_at,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(symbol,strategy,version) DO UPDATE SET asof_ts=excluded.asof_ts,evaluated_at=excluded.evaluated_at,payload=excluded.payload").bind(symbol,strategy,RESEARCH_VERSION,asof,now,JSON.stringify({...m,direction,exposure:f?.exposure??null,volatility:f?.vol??null,status:"research-only"})));
+  if(f&&asof===bars.at(-1)?.[0]&&asof===t.at(-1)&&now-asof>=0&&now-asof<129600)writes.push(db.prepare("INSERT OR IGNORE INTO research_daily_signals(symbol,strategy,version,asof_ts,issued_at,direction,exposure,reference_close) VALUES(?,?,?,?,?,?,?,?)").bind(symbol,strategy,RESEARCH_VERSION,asof,now,direction,f.exposure,price(rows.at(-1))));
+ }
+ if(writes.length)await db.batch(writes);
+}
+
 async function ingest(env,symbol,state){
  const now=nowSec();const db=env.FINANCE_MEMORY;
  await db.prepare("INSERT INTO ingest_state(symbol,last_attempt) VALUES(?,?) ON CONFLICT(symbol) DO UPDATE SET last_attempt=excluded.last_attempt").bind(symbol,now).run();
@@ -56,7 +109,7 @@ async function ingest(env,symbol,state){
   if(!bars.length)throw Error("No complete valid candles");
   const ins="INSERT INTO market_daily(symbol,session_ts,open,high,low,close,adj_close,volume,source,collected_at) SELECT ?,json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]'),json_extract(value,'$[6]'),'Yahoo Finance daily',? FROM json_each(?) WHERE 1 ON CONFLICT(symbol,session_ts) DO UPDATE SET open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,adj_close=excluded.adj_close,volume=excluded.volume,collected_at=excluded.collected_at WHERE market_daily.open IS NOT excluded.open OR market_daily.high IS NOT excluded.high OR market_daily.low IS NOT excluded.low OR market_daily.close IS NOT excluded.close OR market_daily.adj_close IS NOT excluded.adj_close OR market_daily.volume IS NOT excluded.volume";
   for(let i=0;i<bars.length;i+=150)await db.prepare(ins).bind(symbol,now,JSON.stringify(bars.slice(i,i+150))).run();
-  const rr=await db.prepare("SELECT session_ts,close,adj_close FROM market_daily WHERE symbol=? ORDER BY session_ts DESC LIMIT 1000").bind(symbol).all();
+  const rr=await db.prepare("SELECT session_ts,open,high,low,close,adj_close FROM market_daily WHERE symbol=? ORDER BY session_ts DESC LIMIT 1000").bind(symbol).all();
   const rows=(rr.results||[]).reverse();
   await db.prepare("UPDATE ingest_state SET last_success=?,rows_added=?,last_error=NULL WHERE symbol=?").bind(now,rows.length,symbol).run();
   const model=fit(rows);
@@ -79,6 +132,7 @@ async function ingest(env,symbol,state){
    }else forecastStatus="Séances déjà commencées ou historique incohérent";
   }else if(model)forecastStatus="Historique trop ancien, incomplet ou caractéristiques non valides";
   await db.prepare("UPDATE ingest_state SET forecast_status=?,forecast_checked_at=? WHERE symbol=?").bind(forecastStatus,now,symbol).run();
+  try{await researchDaily(env,symbol,rows,t,bars,now);}catch(e){console.error("researchDaily",symbol,String(e.message).slice(0,150));}
  }catch(e){await db.prepare("UPDATE ingest_state SET last_error=?,forecast_status=?,forecast_checked_at=? WHERE symbol=?").bind(String(e.message).slice(0,200),"Erreur de collecte ou de calcul",now,symbol).run();}
 }
 async function refresh(env){
@@ -93,6 +147,7 @@ export default {
   const headers={"Content-Type":"application/json; charset=utf-8","Access-Control-Allow-Origin":"https://clairvoyancemedium.github.io","Cache-Control":"public,max-age=600"};
   if(req.method!=="GET")return new Response(JSON.stringify({error:"Read only"}),{status:405,headers});
   if(u.pathname==="/health")return new Response(JSON.stringify({ok:true,version:VERSION,universe:SYMBOLS.length,memory:!!env.FINANCE_MEMORY}),{headers});
+  if(u.pathname==="/research"){const symbol=(u.searchParams.get("symbol")||"").toUpperCase();if(!SYMBOLS.includes(symbol))return new Response(JSON.stringify({error:"Instrument invalide"}),{status:400,headers});const r=await env.FINANCE_MEMORY.prepare("SELECT strategy,version,asof_ts,evaluated_at,payload FROM research_daily_models WHERE symbol=? ORDER BY strategy").bind(symbol).all();return new Response(JSON.stringify({ok:true,symbol,researchOnly:true,models:(r.results||[]).map(x=>({...x,payload:JSON.parse(x.payload)}))}),{headers});}
   if(u.pathname!=="/models")return new Response(JSON.stringify({error:"Not found"}),{status:404,headers});
   const key=new Request(u.origin+"/models?version="+VERSION);try{const cached=await caches.default.match(key);if(cached)return cached;}catch{}
   const r=await env.FINANCE_MEMORY.prepare("SELECT m.symbol,m.model_version,m.trained_at,m.payload,f.issued_at AS issued_at,f.p_up AS issued_p_up,f.reference_close AS reference_close FROM model_state m LEFT JOIN forecast_log f ON f.symbol=m.symbol AND f.model_version=m.model_version AND f.horizon_sessions=1 AND f.asof_ts=CAST(json_extract(m.payload,'$.asof') AS INTEGER) AND f.status='pending'").all();
