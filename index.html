@@ -1738,6 +1738,7 @@ function setScanFilter(btn){
   document.querySelectorAll(".scan-filter-btn").forEach(b=>b.classList.remove("active"));
   btn.classList.add("active");
   _scanFilter=btn.dataset.filter;
+  if(_scanMode==="auto"){_scannerAllowed=new Set((SCAN_UNIVERSES[_scanFilter]||SCAN_UNIVERSES.all).map(m=>m.s));renderAutoScanner();if(!_scannerBusy)runScanPro(true);}
 }
 
 // ── Moteur quantitatif multi-facteurs v9.1 ──────────────────
@@ -1885,6 +1886,7 @@ function selectPriorityCandidates(pool,limit=GLOBAL_DEEP_BUDGET,now=Date.now(),l
  // Re-examine existing plans before expiry, without bypassing server validation or expanding the request budget.
  const retained=lane==="home"?_liveHomePlans:_scannerPlans;
  take(pool.filter(o=>retained.has(symbol(o))),Math.min(lane==="home"?2:4,limit),merit);
+ if(lane==="home")take(pool.filter(o=>_homeSeeds.includes(symbol(o))),Math.min(3,limit-chosen.length),merit);
  // Reserve meaningful priority for FX and commodities, then highest technical merit.
  take(promising.filter(o=>cat(o)==="commodity"),1,merit);
  take(promising.filter(o=>cat(o)==="forex"),1,merit);
@@ -2054,7 +2056,7 @@ function quantScorePro(q, newsRisk, yieldSpread){
   return {direction,prob,conviction,score:50+50*evidence,entry:active?price:null,target,stop,rr:active?"2.5:1":"—",raisons,rsi:null,volRatio,pct,dayRange,convLabel:conviction>=60?"Forte":conviction>=35?"Modérée":"Faible",trendBull:trend!=null&&trend>0.1,trendBear:trend!=null&&trend< -0.1};
 }
 let _scannerBusy=false,_scannerLast=0,_scannerStarted=false,_scannerDiagnostic="Recherche indépendante",_scannerMemory=new Map();
-const _scannerPlans=new Map();
+const _scannerPlans=new Map();let _scannerAllowed=null;
 function rememberScannerPlan(x){if(tradingPlan(x))_scannerPlans.set(x.symbol,x);}
 function validScannerPlans(){for(const [s,x] of _scannerPlans)if(!tradingPlan(x))_scannerPlans.delete(s);return [..._scannerPlans.values()];}
 async function runScanPro(automatic=false){
@@ -2079,7 +2081,7 @@ async function runScanPro(automatic=false){
     } else {
       markets = SCAN_UNIVERSES[_scanFilter] || SCAN_UNIVERSES.all;
     }
-    const fullUniverse=markets;
+    const fullUniverse=markets;_scannerAllowed=new Set(fullUniverse.map(m=>m.s));
     const homeSet=new Set(validHomePlans().map(x=>x.symbol));
     const distinct=_scanMode==="auto"?fullUniverse.filter(m=>!homeSet.has(m.s)):fullUniverse;
     const retained=validScannerPlans().filter(x=>distinct.some(m=>m.s===x.symbol)).slice(0,4).map(x=>distinct.find(m=>m.s===x.symbol));
@@ -2128,7 +2130,7 @@ async function runScanPro(automatic=false){
     _scannerMemory=memory;
     const allScored = (await confirmExpertCandidates(scored,Math.max(70,threshold),x=>{rememberScannerPlan(x);renderAutoScanner();},"scanner")).sort((a,b) => b.prob-a.prob);
     for(const o of allScored){if(o.expert?.examined){if(tradingPlan(o)&&o.prob>=Math.max(70,threshold))rememberScannerPlan(o);else _scannerPlans.delete(o.symbol);}}
-    const strong = validScannerPlans().filter(o=>o.prob>=Math.max(70,threshold));
+    const strong = validScannerPlans().filter(o=>o.prob>=Math.max(70,threshold)&&(!_scannerAllowed||_scannerAllowed.has(o.symbol)));
     const benter = horizon==="moyen"?[]:strong.map(o=>benterCard(o,memory.get(o.symbol),threshold)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
     const coverage=scanCoverageLabel(fullUniverse,markets,quotes,allScored);
     if(status) status.textContent = benter.length+" Benter · "+strong.length+" classique(s) · "+quotes.length+"/"+markets.length+" cours · univers "+fullUniverse.length;
@@ -2548,13 +2550,15 @@ async function loadOppBand(force=false){
    const retained=retainSymbols.map(s=>universe.find(m=>m.s===s)).filter(Boolean);
    const scannerSet=new Set(validScannerPlans().map(x=>x.symbol));
    const markets=[...retained,...boundedMarketBatch(universe.filter(m=>!retained.some(r=>r.s===m.s)&&!scannerSet.has(m.s)),HOME_SCAN_BATCH-retained.length)];
-   const [quotes,term,memory]=await Promise.all([getScanQuotes(markets),getRiskContext(),getFinancialMemory()]);
+   const memoryJob=getFinancialMemory().catch(()=>new Map());
+   const [quotes,term]=await Promise.all([getScanQuotes(markets),getRiskContext()]);
    const initial=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return {symbol:m.s,name:m.n,bias:"INDISPONIBLE",direction:"ATTENTE",prob:null,quality:{ok:false},raisons:["Aucun cours reçu"]};return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};});
    const checked=await confirmExpertCandidates(initial,HOME_SIGNAL_THRESHOLD,x=>{rememberHomePlan(x);updateSmartBar(validHomePlans(),_homeDiagnostic+" · confirmation en cours");},"home");
    for(const o of checked){if(o.expert?.examined){if(tradingPlan(o)&&o.prob>=HOME_SIGNAL_THRESHOLD)rememberHomePlan(o);else {_liveHomePlans.delete(o.symbol);_serverHomePlans.delete(o.symbol);}}}
    const signals=validHomePlans().sort((a,b)=>b.prob-a.prob);
    _homeDiagnostic=scanCoverageLabel(universe,markets,quotes,checked)+" · "+signals.length+" plans admissibles";
    updateSmartBar(signals,_homeDiagnostic);
+   const memory=_memoryCache?.data||await memoryJob;
    const benter=signals.map(o=>benterCard(o,memory.get(o.symbol),75)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
    showOpportunityFlash(benter.find(o=>flashDetails(o))||signals.find(o=>flashDetails(o)));
  }catch(e){console.warn("Smart Bar",e.message);_homeDiagnostic="Échec du cycle : données non confirmées. Nouvelle rotation automatique.";updateSmartBar(validHomePlans(),_homeDiagnostic);}
@@ -2586,7 +2590,7 @@ function researchRank(o){const p=tradingPlan(o),risk=p&&planCostRisk(p);return r
 function renderAutoScanner(){
  const el=document.getElementById("autoScanLive");if(!el)return;
  const threshold=Math.max(70,parseInt(document.getElementById("scanThreshold")?.value||"70"));
- const plans=validScannerPlans().filter(o=>tradingPlan(o)&&o.prob>=threshold).sort((a,b)=>researchRank(b)-researchRank(a));
+ const plans=validScannerPlans().filter(o=>tradingPlan(o)&&o.prob>=threshold&&(!_scannerAllowed||_scannerAllowed.has(o.symbol))).sort((a,b)=>researchRank(b)-researchRank(a));
  const mem=_scannerMemory;
  const benter=document.getElementById("scanHorizon")?.value==="moyen"?[]:plans.map(o=>benterCard(o,mem.get(o.symbol),Math.max(75,threshold))).filter(Boolean);
  const benterSymbols=new Set(benter.map(o=>o.symbol)),classic=plans.filter(o=>!benterSymbols.has(o.symbol));
@@ -3839,7 +3843,7 @@ async function initNotes(){
 }
 
 // Boot des signaux indépendant des widgets, des news et des horloges.
-function startHomeSignals(){updateSmartBar([],"Démarrage du flux autonome");Promise.resolve(syncServerHomePlans()).catch(()=>{}).finally(()=>loadOppBand(true));}
+function startHomeSignals(){updateSmartBar([],"Démarrage du flux autonome");const sync=Promise.resolve(syncServerHomePlans()).catch(()=>{});Promise.race([sync,new Promise(resolve=>setTimeout(resolve,1500))]).finally(()=>loadOppBand(true));}
 startHomeSignals();
 init();
 
