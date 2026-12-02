@@ -2391,6 +2391,26 @@ function relativeResearchHTML(pairs,symbol){
  if(!pairs?.length)return '<div class="card small">Analyse relative : aucune paire documentée pour cet instrument.</div>';
  return '<details class="card" style="margin:8px 0"><summary style="cursor:pointer;font-weight:700;color:#a8b8d8">Valeur relative et risques communs</summary><div class="small" style="margin:8px 0">Corrélation des rendements journaliers sur séances alignées. Une corrélation ne prouve ni arbitrage ni causalité et ne mesure pas les positions réellement détenues.</div>'+pairs.map(x=>{const p=x.payload||{},r=x.risk_payload||{},other=x.asset_a===symbol?x.asset_b:x.asset_a,c=r.correlation,valid=r.status==="indicative"&&Number.isFinite(c)&&Date.now()/1000-Number(x.asof_ts)<=7*86400;const high=valid&&Math.abs(c)>=.75;return '<div style="border-top:1px solid #26344c;padding:8px 0;font-size:12px"><b>'+esc(other)+'</b><div class="small">'+(valid?'Corrélation : '+esc(c.toFixed(2))+' · '+esc(r.alignedReturns)+' rendements alignés'+(high?' · exposition commune potentiellement élevée':''):'Corrélation indisponible ou historique ancien / insuffisant')+'</div><div class="small">'+(p.status==="research-only"?'Simulation relative : '+esc(fmt(p.netCompound))+' · '+esc(p.trades)+' opérations hypothétiques · drawdown '+esc(fmt(p.maxDrawdown)):'Simulation exclue : qualité insuffisante')+'</div><div class="small">Séance : '+esc(x.asof_ts?flashDate(Number(x.asof_ts)*1000):"indisponible")+' · Recherche uniquement, aucun ordre.</div></div>';}).join("")+'</details>';
 }
+let _institutionalCache=null,_institutionalFlight=null;
+async function getInstitutionalContext(){
+ if(_institutionalCache&&Date.now()-_institutionalCache.at<600000)return _institutionalCache.data;
+ if(_institutionalFlight)return _institutionalFlight;
+ _institutionalFlight=api("/terminal/institutional",{signal:AbortSignal.timeout(15000)}).then(data=>{_institutionalCache={at:Date.now(),data};return data;}).catch(()=>null).finally(()=>{_institutionalFlight=null;});
+ return _institutionalFlight;
+}
+function institutionalHTML(d,symbol){
+ const codes=symbol.endsWith("=X")?symbol.slice(0,-2).match(/.{3}/g)||[]:[symbol],isOil=["CL=F","BZ=F"].includes(symbol),isAgri=["ZW=F","ZC=F","CC=F","CT=F"].includes(symbol);
+ const link=(url,label)=>{try{const u=new URL(url);if(u.protocol==="https:")return '<a href="'+esc(u.href)+'" target="_blank" rel="noopener noreferrer" style="color:#7dcaff">'+esc(label)+'</a>';}catch{}return esc(label);};
+ if(!d)return '<div class="card small">Contexte institutionnel : données momentanément indisponibles.</div>';
+ const format=v=>typeof v==="number"&&Number.isFinite(v)?v.toLocaleString("fr-FR",{maximumFractionDigits:2}):"—";
+ const cot=(d.cot||[]).filter(p=>codes.includes(p.symbol)),energy=(d.energy||[]).filter(p=>p.symbol===symbol);
+ const parts=[];
+ for(const p of cot)parts.push('<div style="border-top:1px solid #26344c;padding:8px 0"><b>'+esc(p.market)+'</b><div class="small">Position nette non commerciale : '+esc(format(p.net))+' contrats · variation hebdomadaire : '+esc(format(p.netChange))+' · '+esc(p.date)+' · '+link(p.link,"CFTC")+'</div></div>');
+ for(const p of energy)parts.push('<div style="border-top:1px solid #26344c;padding:8px 0"><b>'+esc(p.name)+'</b><div class="small">'+esc(format(p.value))+' '+esc(p.unit)+' · '+esc(p.date)+' · '+link(p.link,"EIA / FRED")+' · prix comptant distinct du contrat à terme.</div></div>');
+ for(const p of [...(isOil?(d.opec||[]).slice(0,3):[]),...(isAgri?(d.agriculture||[]).slice(0,3):[])])parts.push('<div style="border-top:1px solid #26344c;padding:8px 0">'+link(p.link,p.title)+'<div class="small">'+esc(p.source)+' · '+esc(p.date)+'</div></div>');
+ const statuses=(d.status||[]).map(x=>esc(x.name)+" : "+(x.ok?esc(x.count)+" données":"indisponible")).join(" · ");
+ return '<details class="card" style="margin:8px 0"><summary style="cursor:pointer;font-weight:700;color:#a8b8d8">Contexte institutionnel mondial</summary><div class="small" style="margin:8px 0">'+statuses+'<br>Contrôle : '+esc(d.checkedAt||"indisponible")+' · Archivage : '+(d.archiveOk?"confirmé":"non confirmé")+'<br>Les données hebdomadaires et quotidiennes ne constituent pas une cotation en direct ni un ordre.</div>'+ (parts.length?parts.join(""):'<div class="small">Pas de donnée institutionnelle spécifique à cet instrument dans les flux reçus.</div>')+'</details>';
+}
 async function runAnalyze(){
   const res=document.getElementById("anResult");
   const vEl=document.getElementById("anValidation");
@@ -2402,7 +2422,7 @@ async function runAnalyze(){
     if(vEl) vEl.innerHTML="⏳ Récupération du prix live de "+esc(s.name)+"…";
     const amount=Number(document.getElementById("anAmount").value),leverage=Number(document.getElementById("anLeverage").value);
     if(!Number.isFinite(amount)||amount<=0||!Number.isFinite(leverage)||leverage<1)throw Error("Montant positif et levier supérieur ou égal à 1 requis.");
-    const [qs,term,mem,history,research,relative]=await Promise.all([getQuotes([s.symbol]),getRiskContext(),getFinancialMemory(),api("/chart?symbol="+encodeURIComponent(s.symbol)+"&interval=1day&limit=80").catch(()=>null),getResearchModels(s.symbol),getRelativeResearch(s.symbol)]);
+    const [qs,term,mem,history,research,relative,institutional]=await Promise.all([getQuotes([s.symbol]),getRiskContext(),getFinancialMemory(),api("/chart?symbol="+encodeURIComponent(s.symbol)+"&interval=1day&limit=80").catch(()=>null),getResearchModels(s.symbol),getRelativeResearch(s.symbol),getInstitutionalContext()]);
     const q=qs.find(x=>x.symbol.toUpperCase()===s.symbol.toUpperCase());if(!q)throw Error("Cotation indisponible pour cet instrument.");
     const candidate={...checkedSignal(q,{s:s.symbol,n:s.name,c:s.category},term),symbol:s.symbol};
     const [sig]=await confirmExpertCandidates([candidate],70);const livePrice=Number(q.regularMarketPrice),liveChangePct=q.regularMarketChangePercent;
@@ -2436,6 +2456,7 @@ async function runAnalyze(){
       ${tradingPlanHTML(plan)}
       ${researchModelHTML(research)}
       ${relativeResearchHTML(relative,s.symbol)}
+      ${institutionalHTML(institutional,s.symbol)}
       <div class="card" style="margin:8px 0"><h3>Diagnostic technique et risque</h3><div class="small">Historique : ${bars.length} bougies · ${esc(history?.source||"indisponible")} · ${bars.length?esc(flashDate(bars.at(-1).time*1000)):"—"}</div><div class="metric-grid"><div class="metric"><div class="metric-k">RSI 14 journalier</div><div class="metric-v">${money(rsi)}</div></div><div class="metric"><div class="metric-k">Moyenne mobile 20</div><div class="metric-v">${money(ma)}</div></div><div class="metric"><div class="metric-k">True Range moyen 14</div><div class="metric-v">${money(atr)}</div></div><div class="metric"><div class="metric-k">Exposition max. indicative</div><div class="metric-v">${capExposure==null?"—":money(capExposure)+" €"}</div></div></div><div class="small">Budget : ${money(budget)} € · Benter : ${esc(memoryEvidence(model))}. L’exposition est une simulation de perte au stop, non garantie, hors frais et gaps.</div><button class="btn btn-cyan btn-block" data-analysis-chart>Voir graphique et indicateurs</button><button class="btn btn-purple btn-block" data-analysis-chat>Interroger le conseiller financier</button></div>
       <div class="small" style="margin-bottom:8px">Exposition théorique : ${money(exposure)} € (${money(amount)} € × ${money(leverage)}). ${simulated?"Simulation brute à variation équivalente : gain "+money(simulated.gain)+" € / perte au stop "+money(simulated.loss)+" €. Hors frais, change et glissement ; perte réelle potentiellement supérieure.":"Aucun gain/perte simulé faute de signal actif."}</div>
       ${a.resume?`<div style="background:rgba(255,255,255,.03);border-radius:10px;padding:11px;margin-bottom:10px;font-size:12.5px;line-height:1.6;color:#a8b8d8">${esc(a.resume)}</div>`:""}
