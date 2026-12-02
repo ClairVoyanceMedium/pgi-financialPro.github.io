@@ -1543,6 +1543,8 @@ const SCAN_UNIVERSES = {
   ]
 };
 
+// Preserve the union of all categories rather than an incomplete hand-picked "all".
+SCAN_UNIVERSES.all=[...new Map([...SCAN_UNIVERSES.forex,...SCAN_UNIVERSES.commodities,...SCAN_UNIVERSES.indices,...SCAN_UNIVERSES.crypto,...SCAN_UNIVERSES.stocks,...SCAN_UNIVERSES.all].map(m=>[m.s,m])).values()];
 function setScanMode(mode){
   _scanMode=mode;
   document.querySelectorAll(".scan-mode-btn").forEach(b=>b.classList.remove("active"));
@@ -1668,11 +1670,28 @@ function tradingPlanHTML(p){
 const HOME_SIGNAL_THRESHOLD=70;
 function candidateEligible(o){return !!o?.quality?.ok&&!!o?.macro?.ok&&Number(o.q?.regularMarketPrice)>0;}
 function rejectCandidate(o,reason,examined=false){return {...o,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",expert:{ok:false,reason,examined},raisons:[reason,...(o.raisons||[])]};}
+const _priorityExamined=new Map(),_expertFlights=new Map();
+function selectPriorityCandidates(pool,limit=6,now=Date.now()){
+ const chosen=[],used=new Set();
+ const symbol=o=>String(o.symbol||o.q?.symbol||"");
+ const cat=o=>symbol(o).endsWith("=F")?"commodity":symbol(o).endsWith("=X")?"forex":"other";
+ const take=(list,n)=>{const ordered=list.filter(o=>!used.has(symbol(o))).sort((a,b)=>(_priorityExamined.get(symbol(a))||0)-(_priorityExamined.get(symbol(b))||0)||(b.prob||0)-(a.prob||0));for(const o of ordered.slice(0,n)){if(chosen.length>=limit)break;chosen.push(o);used.add(symbol(o));}};
+ // Dedicated capacity: two commodity and two FX, one other, then oldest remaining.
+ take(pool.filter(o=>cat(o)==="commodity"),2);take(pool.filter(o=>cat(o)==="forex"),2);take(pool.filter(o=>cat(o)==="other"),1);take(pool,limit-chosen.length);
+ for(const o of chosen)_priorityExamined.set(symbol(o),now);
+ return chosen;
+}
+function sharedExpertEvidence(symbol){
+ if(_expertFlights.has(symbol))return _expertFlights.get(symbol);
+ const job=api("/signal/evidence?symbol="+encodeURIComponent(symbol),{signal:AbortSignal.timeout(35000)}).finally(()=>{if(_expertFlights.get(symbol)===job)_expertFlights.delete(symbol);});
+ _expertFlights.set(symbol,job);return job;
+}
 async function confirmExpertCandidates(items,threshold=70){
  const pool=items.filter(candidateEligible).sort((a,b)=>(b.prob||0)-(a.prob||0));
- const candidates=pool.slice(0,2);if(pool.length>2)candidates.push(pool[2+Math.floor(Date.now()/120000)%(pool.length-2)]);
+ const candidates=selectPriorityCandidates(pool,6,Date.now());
+
  const checked=await Promise.all(candidates.map(async o=>{try{
- const evidence=await api("/signal/evidence?symbol="+encodeURIComponent(o.symbol||o.q?.symbol),{signal:AbortSignal.timeout(35000)});
+ const evidence=await sharedExpertEvidence(o.symbol||o.q?.symbol);
  const server=evidence.confirmedSignal;
  if(!server||!evidence.journaled)return rejectCandidate(o,"Confirmation ou journalisation serveur indisponible.",true);
  const x={...o,...server,price:server.q?.regularMarketPrice??o.price,expert:{...server.expert,examined:true}};
@@ -1687,7 +1706,8 @@ function signalDiagnostics(items){
  const eligible=items.filter(candidateEligible).length,checked=items.filter(x=>x.expert?.examined).length,counts=new Map();
  for(const x of items){if(x.expert?.ok)continue;const r=x.expert?.reason||"Non confirmé";counts.set(r,(counts.get(r)||0)+1);}
  const reasons=[...counts].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([r,n])=>n+" × "+r).join(" · ");
- return eligible+" admissibles au contrôle · "+checked+" examinés · "+reasons;
+ const examined=items.filter(x=>x.expert?.examined),fx=examined.filter(x=>String(x.symbol).endsWith("=X")).length,cm=examined.filter(x=>String(x.symbol).endsWith("=F")).length;
+ return eligible+" admissibles · "+checked+"/6 examinés en profondeur (Forex "+fx+" · Matières premières "+cm+") · "+reasons;
 }
 function benterCard(o,m,threshold){
  if(!o.expert?.ok||!o.quality.ok||!o.macro.ok||!m?.validated||!Number.isFinite(m.pUp)||!m.issuedAt||Date.now()/1000-m.issuedAt>129600||Date.now()/1000-Number(m.trainedAt)>172800||m.holdoutCount<100)return null;
@@ -2211,15 +2231,7 @@ async function loadCoursBand(force=false){
 // SMART BAR — Opportunités de trading (cartes home)
 // ═══════════════════════════════════════════════════════════
 // Default Smart Bar instruments (universe scanné pour les opportunités)
-const BAND_DEFAULT_SYMBOLS = [
-  {s:"NG=F",n:"Gaz Naturel"},{s:"BZ=F",n:"Brent"},{s:"CL=F",n:"Pétrole WTI"},
-  {s:"GC=F",n:"Or"},{s:"SI=F",n:"Argent"},{s:"PA=F",n:"Palladium"},
-  {s:"EURUSD=X",n:"EUR/USD"},{s:"USDJPY=X",n:"USD/JPY"},{s:"GBPUSD=X",n:"GBP/USD"},
-  {s:"BTC-USD",n:"Bitcoin"},{s:"ETH-USD",n:"Ethereum"},{s:"XLM-USD",n:"Stellar"},
-  {s:"^FCHI",n:"CAC 40"},{s:"^NDX",n:"Nasdaq"},{s:"NVDA",n:"Nvidia"},
-  {s:"ZW=F",n:"Blé"},{s:"ZC=F",n:"Maïs"},{s:"CC=F",n:"Cacao"},
-  {s:"HG=F",n:"Cuivre"},{s:"^GSPC",n:"S&P 500"}
-];
+const BAND_DEFAULT_SYMBOLS = SCAN_UNIVERSES.all.slice();
 
 function getBandMarkets(){
   try{
@@ -2279,7 +2291,8 @@ async function loadOppBand(force=false){
  if(document.hidden){_oppTimer=setTimeout(()=>loadOppBand(true),120000);return;}
  _oppBusy=true;oppBandLastLoad=Date.now();
  try{
-   const markets=getBandMarkets().slice(0,30);
+   const preferred=getBandMarkets();
+   const markets=[...new Map([...SCAN_UNIVERSES.forex,...SCAN_UNIVERSES.commodities,...preferred].map(m=>[m.s,m])).values()].slice(0,60);
    const [quotes,term,memory]=await Promise.all([getQuotes(markets.map(m=>m.s)),getRiskContext(),getFinancialMemory()]);
    const initial=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return {symbol:m.s,name:m.n,bias:"INDISPONIBLE",direction:"ATTENTE",prob:null,quality:{ok:false},raisons:["Aucun cours reçu"]};return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};});
    const checked=await confirmExpertCandidates(initial,HOME_SIGNAL_THRESHOLD);
