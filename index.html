@@ -368,6 +368,7 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
       <button class="scan-filter-btn" data-filter="indices" onclick="setScanFilter(this)">📊 Indices</button>
       <button class="scan-filter-btn" data-filter="crypto" onclick="setScanFilter(this)">₿ Crypto</button>
       <button class="scan-filter-btn" data-filter="stocks" onclick="setScanFilter(this)">🏢 Actions</button>
+      <button class="scan-filter-btn" data-filter="etfs" onclick="setScanFilter(this)">ETF</button>
     </div>
     <div id="scanCustomInput" style="display:none;margin-bottom:10px">
       <textarea id="scanText" placeholder="Ex: gaz naturel, palladium, bitcoin, EUR/USD, LVMH…" style="min-height:60px"></textarea>
@@ -1669,7 +1670,35 @@ const SCAN_UNIVERSES = {
 };
 
 // Preserve the union of all categories rather than an incomplete hand-picked "all".
-SCAN_UNIVERSES.all=[...new Map([...SCAN_UNIVERSES.forex,...SCAN_UNIVERSES.commodities,...SCAN_UNIVERSES.indices,...SCAN_UNIVERSES.crypto,...SCAN_UNIVERSES.stocks,...SCAN_UNIVERSES.all].map(m=>[m.s,m])).values()];
+
+ // Catalogue mondial : candidats à vérifier, jamais assimilés à des cotations disponibles.
+ const GLOBAL_SCAN_CATALOG={"forex":["AUDJPY=X","AUDCAD=X","AUDCHF=X","AUDNZD=X","CADJPY=X","CADCHF=X","CHFJPY=X","EURAUD=X","EURCAD=X","EURCHF=X","EURNZD=X","GBPAUD=X","GBPCAD=X","GBPCHF=X","GBPNZD=X","NZDJPY=X","NZDCAD=X","NZDCHF=X"],"commodities":["KC=F","SB=F","ZS=F","ZL=F","ZM=F","ZO=F","ZR=F","KE=F","RB=F","HO=F","LE=F","HE=F","GF=F"],"indices":["^RUT","^STOXX50E","^IBEX","^SSMI","^AEX","^BFX","^OMX","^N225","^HSI","^AXJO","^STI","^KS11","^BSESN","^NSEI","^BVSP","^MXX","^GSPTSE"],"crypto":["DOGE-USD","AVAX-USD","LINK-USD","LTC-USD","BCH-USD","XMR-USD","UNI-USD","AAVE-USD","ATOM-USD","NEAR-USD","HBAR-USD","ETC-USD"],"stocks":["GOOGL","NFLX","JPM","BAC","WFC","C","GS","MS","V","MA","AXP","BRK-B","WMT","COST","TGT","HD","LOW","KO","PEP","PG","CL","MCD","SBUX","NKE","DIS","CMCSA","TMUS","VZ","T","ORCL","CRM","ADBE","NOW","INTU","IBM","CSCO","QCOM","AVGO","TXN","MU","AMAT","LRCX","KLAC","ASML","ARM","INTC","MRVL","PANW","CRWD","FTNT","PLTR","SNPS","CDNS","ANET","DELL","HPQ","SHOP","UBER","ABNB","BKNG","MAR","HLT","F","GM","RIVN","GE","RTX","LMT","NOC","BA","CAT","DE","HON","UNP","UPS","FDX","XOM","CVX","COP","SLB","OXY","EOG","VLO","MPC","PSX","NEE","DUK","SO","EXC","AEP","CEG","ETN","LIN","APD","FCX","NEM","NUE","CLF","AA","JNJ","PFE","MRK","ABBV","LLY","BMY","AMGN","GILD","VRTX","REGN","UNH","CVS","TMO","DHR","ABT","MDT","ISRG","BDX","SYK","ZTS","MRNA","BIIB","AMT","PLD","EQIX","SPG","O","VICI","BLK","SCHW","BX","KKR","ICE","CME","CBOE","SPGI","MCO","AON","MMC","PGR","TRV","ALL","CB","MET","PRU","AIG","USB","PNC","TFC","COF","ARES","TROW","MSFT","NVDA","AAPL","AMD","AMZN","META","TSLA","OR.PA","AI.PA","SU.PA","RMS.PA","KER.PA","BNP.PA","ACA.PA","GLE.PA","CS.PA","DG.PA","EN.PA","CAP.PA","RI.PA","VIE.PA","DSY.PA","STMPA.PA","SAF.PA","HO.PA","LR.PA","ML.PA","RNO.PA","PUB.PA","BVI.PA","AC.PA","EDEN.PA","VIV.PA","FGR.PA","DIM.PA","SOI.PA","ALO.PA","EL.PA","ADYEN.AS","ASML.AS","INGA.AS","PHIA.AS","HEIA.AS","AD.AS","ASM.AS","BESI.AS","UNA.AS","SAP.DE","SIE.DE","ALV.DE","DTE.DE","DBK.DE","BMW.DE","MBG.DE","VOW3.DE","BAS.DE","RWE.DE","EON.DE","IFX.DE","MUV2.DE","DHL.DE","HEN3.DE","ADS.DE","BEI.DE","BAYN.DE","DB1.DE","HNR1.DE","MTX.DE","RHM.DE","P911.DE","ENR.DE","SHL.DE","ZAL.DE","HFG.DE","CON.DE","VNA.DE","NOVO-B.CO","DSV.CO","MAERSK-B.CO","CARL-B.CO","VWS.CO","ORSTED.CO","NESN.SW","NOVN.SW","ROG.SW","UBSG.SW","ABBN.SW","ZURN.SW","SIKA.SW","GIVN.SW","HOLN.SW","LONN.SW","AZN.L","SHEL.L","HSBA.L","BP.L","ULVR.L","GSK.L","BATS.L","RIO.L","GLEN.L","DGE.L","VOD.L","LSEG.L","REL.L","NG.L","RR.L","BARC.L","LLOY.L","STAN.L","NWG.L","PRU.L","III.L","AAL.L","TSCO.L","SBRY.L","IAG.L","BA.L","WPP.L","AUTO.L","CPR.L","BNZL.L","AV.L","ABF.L","SMIN.L","HLMA.L","SGE.L","ENT.L","CPG.L","7203.T","6758.T","9984.T","8306.T","6861.T","8035.T","6501.T","7974.T","9432.T","8058.T","8001.T","8316.T","6902.T","4063.T","6098.T","8766.T","6367.T","4502.T","4503.T","6981.T","6954.T","7267.T","7269.T","9020.T","4661.T","2802.T","2914.T","7011.T","7733.T","7741.T","7751.T","8031.T","8002.T","8053.T","8411.T","8591.T","8604.T","9433.T","9434.T","9983.T","0700.HK","9988.HK","3690.HK","1810.HK","9618.HK","0005.HK","2318.HK","1299.HK","0939.HK","1398.HK","0883.HK","0857.HK","0388.HK","0016.HK","0001.HK","0002.HK","0011.HK","0012.HK","0017.HK","0027.HK","0066.HK","0101.HK","0267.HK","0291.HK","0322.HK","0688.HK","0762.HK","0823.HK","0992.HK","1093.HK","1109.HK","1211.HK","1928.HK","2020.HK","2313.HK","2382.HK","2628.HK","3328.HK","3968.HK","9999.HK","005930.KS","000660.KS","005380.KS","035420.KS","051910.KS","000270.KS","006400.KS","035720.KS","105560.KS","055550.KS","RELIANCE.NS","TCS.NS","INFY.NS","HDFCBANK.NS","ICICIBANK.NS","SBIN.NS","BHARTIARTL.NS","LT.NS","ITC.NS","HINDUNILVR.NS","AXISBANK.NS","KOTAKBANK.NS","SUNPHARMA.NS","MARUTI.NS","TITAN.NS","ULTRACEMCO.NS","NTPC.NS","POWERGRID.NS","ONGC.NS","BHP.AX","CBA.AX","CSL.AX","NAB.AX","WBC.AX","ANZ.AX","WES.AX","MQG.AX","RIO.AX","WOW.AX","FMG.AX","WDS.AX","TCL.AX","ALL.AX","STO.AX","QBE.AX","GMG.AX","SUN.AX","CPU.AX","REA.AX","TD.TO","RY.TO","BNS.TO","BMO.TO","CM.TO","ENB.TO","CNQ.TO","SU.TO","CP.TO","CNR.TO","SHOP.TO","BAM.TO","BN.TO","MFC.TO","SLF.TO","ABX.TO","AEM.TO","WCN.TO","ATD.TO","NTR.TO"],"etfs":["SPY","QQQ","IWM","DIA","VOO","VTI","VT","IVV","RSP","EFA","EEM","VEA","VWO","ACWI","EWJ","EWZ","EWY","EWT","EWH","FXI","MCHI","INDA","EWG","EWU","EWC","EWA","EWP","EWL","EWI","EWS","XLK","XLF","XLE","XLV","XLI","XLY","XLP","XLU","XLB","XLRE","XLC","SMH","SOXX","XBI","IBB","XOP","GDX","GDXJ","GLD","SLV","USO","UNG","DBA","DBC","TLT","IEF","SHY","HYG","LQD","TIP","BND","AGG","EMB","VNQ"]};
+ const GLOBAL_SCAN_CATEGORIES={forex:"Forex",commodities:"Commodité",indices:"Indice",crypto:"Crypto",stocks:"Action",etfs:"ETF"};
+ for(const [category,symbols] of Object.entries(GLOBAL_SCAN_CATALOG)){
+   const existing=SCAN_UNIVERSES[category]||[];
+   const extra=symbols.map(s=>({s,n:category==="forex"?s.slice(0,3)+"/"+s.slice(3,6):s,c:GLOBAL_SCAN_CATEGORIES[category]}));
+   SCAN_UNIVERSES[category]=[...new Map([...extra,...existing].map(m=>[m.s,m])).values()];
+ }
+ SCAN_UNIVERSES.all=[...new Map([...Object.keys(GLOBAL_SCAN_CATEGORIES).flatMap(k=>SCAN_UNIVERSES[k]),...SCAN_UNIVERSES.all].map(m=>[m.s,m])).values()];
+ const GLOBAL_SCAN_BATCH=30, GLOBAL_DEEP_BUDGET=6;
+ const _marketScanLast=new Map(), _marketScanCoverage=new Map();
+ function scanGroup(m){const s=String(m.s||"");return s.endsWith("=F")?"commodities":s.endsWith("=X")?"forex":s.endsWith("-USD")?"crypto":s.startsWith("^")||m.c==="Indice"?"indices":m.c==="ETF"?"etfs":"stocks";}
+ function boundedMarketBatch(universe,limit=GLOBAL_SCAN_BATCH){
+   const unique=[...new Map(universe.map(m=>[m.s,m])).values()],selected=[],used=new Set();
+   const order=(a,b)=>(_marketScanLast.get(a.s)||0)-(_marketScanLast.get(b.s)||0);
+   const take=(list,n)=>{for(const m of list.filter(m=>!used.has(m.s)).sort(order).slice(0,Math.min(n,limit-selected.length))){selected.push(m);used.add(m.s);}};
+   // Every asset class receives capacity; oldest observations first. No fixed subset.
+   for(const [cat,n] of Object.entries({forex:6,commodities:6,indices:4,crypto:4,stocks:7,etfs:3}))take(unique.filter(m=>scanGroup(m)===cat),n);
+   take(unique,limit-selected.length);
+   const now=Date.now();for(const m of selected)_marketScanLast.set(m.s,now);
+   return selected;
+ }
+ function scanCoverageLabel(universe,markets,quotes,checked){
+   const now=Date.now();for(const m of markets){const q=quotes.find(x=>String(x.symbol).toUpperCase()===m.s.toUpperCase());_marketScanCoverage.set(m.s,{at:now,received:!!q});}
+   const recent=universe.filter(m=>{const x=_marketScanCoverage.get(m.s);return x&&now-x.at<=60*60000;});
+   const received=recent.filter(m=>_marketScanCoverage.get(m.s).received).length;
+   return quotes.length+"/"+markets.length+" cours reçus · "+recent.length+"/"+universe.length+" instruments interrogés sur 60 min ("+received+" avec cours) · "+checked.filter(x=>x.quality?.ok).length+" récents · "+signalDiagnostics(checked);
+ }
 function setScanMode(mode){
   _scanMode=mode;
   document.querySelectorAll(".scan-mode-btn").forEach(b=>b.classList.remove("active"));
@@ -1805,13 +1834,23 @@ const HOME_SIGNAL_THRESHOLD=70;
 function candidateEligible(o){return !!o?.quality?.ok&&!!o?.macro?.ok&&Number(o.q?.regularMarketPrice)>0;}
 function rejectCandidate(o,reason,examined=false){return {...o,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",expert:{ok:false,reason,examined},raisons:[reason,...(o.raisons||[])]};}
 const _priorityExamined=new Map(),_expertFlights=new Map();
-function selectPriorityCandidates(pool,limit=6,now=Date.now()){
- const chosen=[],used=new Set();
- const symbol=o=>String(o.symbol||o.q?.symbol||"");
+function selectPriorityCandidates(pool,limit=GLOBAL_DEEP_BUDGET,now=Date.now()){
+ const chosen=[],used=new Set(),symbol=o=>String(o.symbol||o.q?.symbol||"");
  const cat=o=>symbol(o).endsWith("=F")?"commodity":symbol(o).endsWith("=X")?"forex":"other";
- const take=(list,n)=>{const ordered=list.filter(o=>!used.has(symbol(o))).sort((a,b)=>(_priorityExamined.get(symbol(a))||0)-(_priorityExamined.get(symbol(b))||0)||(b.prob||0)-(a.prob||0));for(const o of ordered.slice(0,n)){if(chosen.length>=limit)break;chosen.push(o);used.add(symbol(o));}};
- // Dedicated capacity: two commodity and two FX, one other, then oldest remaining.
- take(pool.filter(o=>cat(o)==="commodity"),2);take(pool.filter(o=>cat(o)==="forex"),2);take(pool.filter(o=>cat(o)==="other"),1);take(pool,limit-chosen.length);
+ const ready=o=>["ACHAT","VENTE"].includes(o.direction);
+ const oldest=(a,b)=>(_priorityExamined.get(symbol(a))||0)-(_priorityExamined.get(symbol(b))||0);
+ const merit=(a,b)=>(Number(b.prob)||0)-(Number(a.prob)||0)||oldest(a,b);
+ const take=(list,n,cmp)=>{for(const o of list.filter(o=>!used.has(symbol(o))).sort(cmp).slice(0,n)){if(chosen.length>=limit)break;chosen.push(o);used.add(symbol(o));}};
+ const promising=pool.filter(ready);
+ // Reserve meaningful priority for FX and commodities, then highest technical merit.
+ take(promising.filter(o=>cat(o)==="commodity"),1,merit);
+ take(promising.filter(o=>cat(o)==="forex"),1,merit);
+ take(promising,Math.max(0,limit-2-chosen.length),merit);
+ // Exploration avoids starving eligible but previously unexamined instruments.
+ take(pool.filter(o=>cat(o)==="other"),1,oldest);
+ take(pool,1,oldest);
+ take(promising,limit-chosen.length,merit);
+ take(pool,limit-chosen.length,oldest);
  for(const o of chosen)_priorityExamined.set(symbol(o),now);
  return chosen;
 }
@@ -1822,7 +1861,7 @@ function sharedExpertEvidence(symbol){
 }
 async function confirmExpertCandidates(items,threshold=70){
  const pool=items.filter(candidateEligible).sort((a,b)=>(b.prob||0)-(a.prob||0));
- const candidates=selectPriorityCandidates(pool,6,Date.now());
+ const candidates=selectPriorityCandidates(pool,GLOBAL_DEEP_BUDGET,Date.now());
 
  const checked=await Promise.all(candidates.map(async o=>{try{
  const evidence=await sharedExpertEvidence(o.symbol||o.q?.symbol);
@@ -1841,7 +1880,7 @@ function signalDiagnostics(items){
  for(const x of items){if(x.expert?.ok)continue;const r=x.expert?.reason||"Non confirmé";counts.set(r,(counts.get(r)||0)+1);}
  const reasons=[...counts].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([r,n])=>n+" × "+r).join(" · ");
  const examined=items.filter(x=>x.expert?.examined),fx=examined.filter(x=>String(x.symbol).endsWith("=X")).length,cm=examined.filter(x=>String(x.symbol).endsWith("=F")).length;
- return eligible+" admissibles · "+checked+"/6 examinés en profondeur (Forex "+fx+" · Matières premières "+cm+") · "+reasons;
+ return eligible+" admissibles · "+checked+"/"+GLOBAL_DEEP_BUDGET+" examinés en profondeur (Forex "+fx+" · Matières premières "+cm+") · "+reasons;
 }
 function benterCard(o,m,threshold){
  if(!o.expert?.ok||!o.quality.ok||!o.macro.ok||!m?.validated||!Number.isFinite(m.pUp)||!m.issuedAt||Date.now()/1000-m.issuedAt>129600||Date.now()/1000-Number(m.trainedAt)>172800||m.holdoutCount<100)return null;
@@ -1985,8 +2024,9 @@ async function runScanPro(){
     } else {
       markets = SCAN_UNIVERSES[_scanFilter] || SCAN_UNIVERSES.all;
     }
+    const fullUniverse=markets;markets=boundedMarketBatch(fullUniverse);
     const progEl = document.getElementById("scanProgress");
-    if(progEl) progEl.textContent = `Fetching ${markets.length} instruments depuis Yahoo Finance…`;
+    if(progEl) progEl.textContent = `Interrogation de ${markets.length}/${fullUniverse.length} instruments en rotation…`;
 
     const [quotesResult, termCtx, historyCtx] = await Promise.allSettled([
       getQuotes(markets.map(m=>m.s)),
@@ -2029,14 +2069,15 @@ async function runScanPro(){
     const allScored = (await confirmExpertCandidates(scored,Math.max(70,threshold))).sort((a,b) => b.prob-a.prob);
     const strong = allScored.filter(o => tradingPlan(o) && o.prob >= threshold);
     const benter = horizon==="moyen"?[]:strong.map(o=>benterCard(o,memory.get(o.symbol),threshold)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
-    if(status) status.textContent = benter.length+" Benter · "+strong.length+" classique(s) · "+quotes.length+"/"+markets.length+" cours";
+    const coverage=scanCoverageLabel(fullUniverse,markets,quotes,allScored);
+    if(status) status.textContent = benter.length+" Benter · "+strong.length+" classique(s) · "+quotes.length+"/"+markets.length+" cours · univers "+fullUniverse.length;
     const header=(name,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+name+'</div>';
     const empty=t=>'<div class="card small">'+esc(t)+'</div>';
     const watch=allScored.filter(o=>o.direction==="ATTENTE"&&o.q&&quoteQuality(o.q).ok&&o.bias!=="NEUTRE"&&o.prob>=threshold).slice(0,0).map(o=>o.direction==="ATTENTE"?o:{...o,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",raisons:["Score inférieur au seuil demandé : observation uniquement.",...o.raisons]});
     res.innerHTML=header("SCAN LIVE BENTER","#ff806d")+(benter.length?benter.map(renderOppPro).join(""):empty("Aucune carte Benter validée disponible. Apprentissage et contrôle prospectif en cours."))+
       header("SCAN LIVE CLASSIQUE","#00ff88")+(strong.length?strong.map(renderOppPro).join(""):empty("Aucune opportunité répondant aux critères de fraîcheur, de convergence et de risque. Aucun signal forcé."))+
       (watch.length?`<details class="card"><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Surveillance : ${watch.length} biais non confirmés (aucun ordre)</summary>${watch.map(renderOppPro).join("")}</details>`:"")+
-      '<div class="small" style="color:#6b7a99;margin-top:10px">Cours reçus : '+quotes.length+'/'+markets.length+' · Seuil '+threshold+'/100 · Les scores classiques ne sont pas des probabilités. Le modèle Benter concerne la prochaine séance.</div>'+'<details class="card small"><summary>Diagnostic du scan</summary>'+esc(signalDiagnostics(allScored))+'</details>';
+      '<div class="small" style="color:#6b7a99;margin-top:10px">Cours reçus : '+quotes.length+'/'+markets.length+' · Seuil '+threshold+'/100 · Les scores classiques ne sont pas des probabilités. Le modèle Benter concerne la prochaine séance.</div>'+'<details class="card small"><summary>Diagnostic du scan</summary>'+esc(coverage)+'</details>';
     showOpportunityFlash(benter.find(o=>flashDetails(o))||strong.find(o=>flashDetails(o)));
   }catch(e){
     res.innerHTML=`<div class='card'><div class='error'>Erreur : ${esc(e.message)}</div></div>`;
@@ -2426,18 +2467,16 @@ async function loadOppBand(force=false){
  _oppBusy=true;oppBandLastLoad=Date.now();
  try{
    const preferred=getBandMarkets();
-   const universe=[...new Map([...SCAN_UNIVERSES.forex,...SCAN_UNIVERSES.commodities,...preferred].map(m=>[m.s,m])).values()].slice(0,60);
-   const priority=universe.filter(m=>m.s.endsWith("=F")||m.s.endsWith("=X")),others=universe.filter(m=>!priority.includes(m));
-   const offset=others.length?(Math.floor(Date.now()/120000)*Math.max(1,30-priority.length))%others.length:0;
-   const markets=[...priority,...others.slice(offset),...others.slice(0,offset)].slice(0,30);
+   const universe=[...new Map([...preferred,...SCAN_UNIVERSES.all].map(m=>[m.s,m])).values()];
+   const markets=boundedMarketBatch(universe);
    const [quotes,term,memory]=await Promise.all([getQuotes(markets.map(m=>m.s)),getRiskContext(),getFinancialMemory()]);
    const initial=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return {symbol:m.s,name:m.n,bias:"INDISPONIBLE",direction:"ATTENTE",prob:null,quality:{ok:false},raisons:["Aucun cours reçu"]};return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};});
    const checked=await confirmExpertCandidates(initial,HOME_SIGNAL_THRESHOLD);
    const signals=checked.filter(o=>tradingPlan(o)&&o.prob>=HOME_SIGNAL_THRESHOLD).sort((a,b)=>b.prob-a.prob);
-   updateSmartBar(checked,quotes.length+" / "+markets.length+" cours reçus · univers "+universe.length+" · "+checked.filter(x=>x.quality?.ok).length+" récents · "+signals.length+" plans admissibles · "+signalDiagnostics(checked));
+   updateSmartBar(checked,scanCoverageLabel(universe,markets,quotes,checked)+" · "+signals.length+" plans admissibles");
    const benter=signals.map(o=>benterCard(o,memory.get(o.symbol),75)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
    showOpportunityFlash(benter.find(o=>flashDetails(o))||signals.find(o=>flashDetails(o)));
- }catch(e){console.warn("Smart Bar",e.message);updateSmartBar([]);}
+ }catch(e){console.warn("Smart Bar",e.message);updateSmartBar([],"Échec du cycle : données non confirmées. Nouvelle rotation automatique.");}
  finally{_oppBusy=false;_oppTimer=setTimeout(()=>loadOppBand(true),120000);}
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-oppBandLastLoad>=120000)loadOppBand(true);});
@@ -2446,7 +2485,7 @@ let _smartCandidates=[];
 function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
  const bar=document.getElementById("smartBar");if(!bar)return;
  _smartCandidates=(signals||[]).filter(x=>tradingPlan(x)&&x.prob>=HOME_SIGNAL_THRESHOLD);
- const seen=new Set(),pool=_smartCandidates.slice().sort((a,b)=>b.prob-a.prob).filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;}).slice(0,6);
+ const seen=new Set(),pool=_smartCandidates.slice().sort((a,b)=>b.prob-a.prob).filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;});
  bar.innerHTML="";
  if(!pool.length){const msg=document.createElement("span");msg.style.cssText="font-size:10px;color:#a8b8d8;text-align:center;width:100%";msg.textContent="Aucune opportunité suffisamment confirmée à cet instant.";bar.appendChild(msg);}
  for(const x of pool){
@@ -2460,7 +2499,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+color+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#e8eefc;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:9.5px;color:'+color+';font-family:monospace;font-weight:600">'+(x.prob==null?"—":x.prob+"/100")+' · '+cpct(x.pct)+'</span><div style="width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0"></div><span style="font-size:8.5px;color:#6b7a99;text-align:center;line-height:1.3">'+(active?'<span style="color:#00ff88">'+money(x.target)+'</span> / <span style="color:#ff3b6b">'+money(x.stop)+'</span>':!x.q?"Cours indisponible":!fresh?"Cours non récent":!x.macro?.ok?"Risque macro":"Seuil non atteint")+'</span><span style="font-size:8px;color:#6b7a99;font-style:italic">'+(active?"Entrée avant "+planTime(plan.entryUntil):"Pas d’ordre confirmé")+'</span>';
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
- const diag=document.getElementById("smartBarDiagnostic");if(diag)diag.textContent=diagnostic+" · "+pool.length+"/6 opportunités après validation approfondie.";
+ const diag=document.getElementById("smartBarDiagnostic");if(diag)diag.textContent=diagnostic+" · "+pool.length+" opportunités après validation approfondie.";
 }
 
 // ═══════════════════════════════════════════════════════════
