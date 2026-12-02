@@ -93,7 +93,9 @@ a{color:#00d4ff;text-decoration:none}
 .news-auto-label{font-size:8.5px;color:#00d4ff;letter-spacing:.8px;font-weight:700}
 .news-pause{background:rgba(255,255,255,.05);border:1px solid #1c2d48;border-radius:5px;color:#6b7a99;font-size:9px;cursor:pointer;padding:2px 5px;transition:.15s}
 .news-pause:hover{border-color:#00d4ff;color:#00d4ff}
-.news-list{flex:1;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(0,212,255,.2) transparent}
+.news-list{flex:1;min-height:0;overflow-anchor:none;scroll-behavior:auto;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(0,212,255,.2) transparent}
+.news-motion-track{transform:translate3d(0,0,0);will-change:transform}
+.news-motion-copy[hidden]{display:none}
 .news-list::-webkit-scrollbar{width:3px}
 .news-list::-webkit-scrollbar-thumb{background:rgba(0,212,255,.2);border-radius:2px}
 .news-item{display:flex;align-items:flex-start;gap:7px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.04);cursor:pointer;transition:.12s}
@@ -1119,9 +1121,9 @@ function buildClocks(){
         <span class="news-title">À la une</span>
         <button class="news-refresh" onclick="loadNewsPanel()" title="Actualiser">↻</button>
         <span class="news-auto-label">DÉFILEMENT AUTO</span>
-        <button class="news-pause" id="newsPauseBtn" onclick="toggleNewsScroll()">⏸</button>
+        <button class="news-pause" id="newsPauseBtn" onclick="toggleNewsScroll()" aria-label="Mettre en pause le défilement des actualités" aria-pressed="false">⏸</button>
       </div>
-      <div class="news-list" id="newsList"><div class="loading">Chargement…</div></div>
+      <div class="news-list" id="newsList" tabindex="0" aria-label="Actualités financières"><div class="loading">Chargement…</div></div>
       <div class="news-footer"><span>☞</span><span>Glisse pour explorer</span></div>
     </div>`;
 }
@@ -1187,9 +1189,117 @@ const NEWS_ICONS_MAP = {
 };
 function newsIcon(title){ const t=(title||"").toLowerCase(); for(const [k,v] of Object.entries(NEWS_ICONS_MAP)) if(t.includes(k)) return v; return "📌"; }
 
-let newsScrollPaused=false, newsScrollInterval=null;
-function toggleNewsScroll(){ newsScrollPaused=!newsScrollPaused; const btn=document.getElementById("newsPauseBtn"); if(btn) btn.textContent=newsScrollPaused?"▶":"⏸"; }
-function startNewsAutoScroll(){ clearInterval(newsScrollInterval); newsScrollInterval=setInterval(()=>{ if(newsScrollPaused||document.hidden) return; const el=document.getElementById("newsList"); if(!el||el._interacting||!el.clientHeight) return; el.scrollTop+=1; if(el.scrollTop+el.clientHeight>=el.scrollHeight-4) el.scrollTop=0; },100); }
+// Actualités : mouvement subpixel à vitesse constante, une seule animation.
+const NEWS_SCROLL_SPEED=10;
+let newsScrollPaused=window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches||false;
+let newsScrollFrame=0;
+function syncNewsPauseButton(){
+ const btn=document.getElementById("newsPauseBtn");if(!btn)return;
+ btn.textContent=newsScrollPaused?"▶":"⏸";
+ btn.setAttribute("aria-pressed",String(newsScrollPaused));
+ btn.setAttribute("aria-label",newsScrollPaused?"Reprendre le défilement des actualités":"Mettre en pause le défilement des actualités");
+}
+function stopNewsAutoScroll(list=document.getElementById("newsList")){
+ if(newsScrollFrame)cancelAnimationFrame(newsScrollFrame);
+ newsScrollFrame=0;
+ if(list){list._newsLast=0;const track=list._newsTrack;if(track)track.style.transform="translate3d(0,0,0)";}
+}
+function toggleNewsScroll(){
+ newsScrollPaused=!newsScrollPaused;syncNewsPauseButton();
+ if(newsScrollPaused)stopNewsAutoScroll();else startNewsAutoScroll();
+}
+function measureNewsCycle(list){
+ const group=list._newsGroup,copy=list._newsCopy;
+ if(!group||!copy)return;
+ const height=group.getBoundingClientRect().height;
+ const canLoop=list.clientHeight>0&&height>list.clientHeight+1;
+ copy.hidden=!canLoop;
+ list._newsCycle=canLoop?height:0;
+ if(canLoop&&!list._interacting&&list.scrollTop>=height){
+   const next=list.scrollTop%height;list.scrollTop=next;list._newsPosition=list.scrollTop;list._newsNative=list.scrollTop;
+ }
+ if(canLoop)startNewsAutoScroll();else stopNewsAutoScroll(list);
+}
+function startNewsAutoScroll(){
+ const list=document.getElementById("newsList");
+ if(newsScrollFrame||!list||!list._newsTrack||!list._newsCycle||list._interacting||newsScrollPaused||document.hidden||list._newsVisible===false||!list.clientHeight)return;
+ list._newsPosition=list.scrollTop;list._newsNative=list.scrollTop;list._newsLast=0;
+ const step=now=>{
+   newsScrollFrame=0;
+   if(!list.isConnected||list._interacting||newsScrollPaused||document.hidden||list._newsVisible===false||!list._newsCycle||!list.clientHeight){stopNewsAutoScroll(list);return;}
+   const dt=list._newsLast?Math.min(50,Math.max(0,now-list._newsLast)):0;
+   list._newsLast=now;
+   const cycle=list._newsCycle;
+   list._newsPosition=(list._newsPosition+NEWS_SCROLL_SPEED*dt/1000)%cycle;
+   const native=Math.floor(list._newsPosition);
+   if(native!==list._newsTarget){
+     list.scrollTop=native;list._newsNative=list.scrollTop;list._newsTarget=native;
+   }
+   // Fraction non représentable par scrollTop : composition GPU sans reflow.
+   const fraction=list._newsPosition-list._newsNative;
+   list._newsTrack.style.transform="translate3d(0,"+(-fraction).toFixed(4)+"px,0)";
+   newsScrollFrame=requestAnimationFrame(step);
+ };
+ list._newsTarget=null;newsScrollFrame=requestAnimationFrame(step);
+}
+function bindNewsMotion(list){
+ if(list._pgiTouch)return;
+ list._pgiTouch=true;list._newsVisible=true;
+ let timer=null;
+ const pause=()=>{clearTimeout(timer);list._interacting=true;stopNewsAutoScroll(list);};
+ const resume=()=>{clearTimeout(timer);timer=setTimeout(()=>{list._interacting=false;measureNewsCycle(list);startNewsAutoScroll();},3000);};
+ for(const e of ["touchstart","pointerdown"])list.addEventListener(e,pause,{passive:true});
+ for(const e of ["touchend","touchcancel","pointerup","pointercancel","pointerleave"])list.addEventListener(e,resume,{passive:true});
+ list.addEventListener("wheel",()=>{pause();resume();},{passive:true});
+ list.addEventListener("keydown",e=>{if(["ArrowUp","ArrowDown","PageUp","PageDown","Home","End"," "].includes(e.key)){pause();resume();}});
+ if(typeof IntersectionObserver==="function"){
+   list._newsIntersection=new IntersectionObserver(entries=>{
+     list._newsVisible=entries[0]?.isIntersecting===true;
+     if(list._newsVisible){measureNewsCycle(list);startNewsAutoScroll();}else stopNewsAutoScroll(list);
+   });
+   list._newsIntersection.observe(list);
+ }
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)stopNewsAutoScroll(list);else{measureNewsCycle(list);startNewsAutoScroll();}});
+ syncNewsPauseButton();
+}
+function newsAnchor(list){
+ const group=list._newsGroup;if(!group)return null;
+ const cycle=group.getBoundingClientRect().height;
+ if(!cycle)return null;
+ const offset=list.scrollTop%cycle,top=group.getBoundingClientRect().top;
+ const rows=Array.from(group.children);
+ const row=rows.find(el=>el.getBoundingClientRect().bottom-top>offset);
+ return {key:row?.dataset.newsKey,delta:row?offset-(row.getBoundingClientRect().top-top):0,offset};
+}
+function installNewsRows(list,articles,html,signature){
+ const anchor=newsAnchor(list);
+ stopNewsAutoScroll(list);
+ list._newsResize?.disconnect();
+ list.innerHTML='<div class="news-motion-track"><div class="news-motion-group">'+html+'</div><div class="news-motion-copy" aria-hidden="true" hidden>'+html+'</div></div>';
+ list._newsTrack=list.firstElementChild;
+ list._newsGroup=list._newsTrack.firstElementChild;
+ list._newsCopy=list._newsTrack.lastElementChild;
+ list._newsSignature=signature;
+ for(const el of list.querySelectorAll("[data-news-index]")){
+   const a=articles[Number(el.dataset.newsIndex)];
+   el.dataset.newsKey=a.title.toLowerCase().trim();
+   try{const u=new URL(a.link);if(["http:","https:"].includes(u.protocol))el.onclick=()=>window.open(u.href,"_blank","noopener,noreferrer");}catch{}
+ }
+ bindNewsMotion(list);
+ if(anchor){
+   const group=list._newsGroup;
+   const row=Array.from(group.children).find(el=>el.dataset.newsKey===anchor.key);
+   const target=row?row.getBoundingClientRect().top-group.getBoundingClientRect().top+anchor.delta:anchor.offset;
+   list._newsCopy.hidden=group.getBoundingClientRect().height<=list.clientHeight+1;
+   list.scrollTop=Math.max(0,target);
+ }else list.scrollTop=0;
+ if(typeof ResizeObserver==="function"){
+   list._newsResize=new ResizeObserver(()=>measureNewsCycle(list));
+   list._newsResize.observe(list);list._newsResize.observe(list._newsGroup);
+ }
+ measureNewsCycle(list);
+ startNewsAutoScroll();
+}
 
 const TRANS_CACHE = new Map();
 async function translateToFR(text){
@@ -1221,18 +1331,33 @@ async function loadNewsPanel(){
  clearTimeout(_homeNewsTimer);if(_homeNewsBusy)return;
  const list=document.getElementById("newsList");if(!list)return;
  if(document.hidden){_homeNewsTimer=setTimeout(loadNewsPanel,300000);return;}
- _homeNewsBusy=true;
+ _homeNewsBusy=true;let nextDelay=300000;
  try{
   const d=await api("/terminal/global-news",{signal:AbortSignal.timeout(20000)});
   const seen=new Set(),articles=(Array.isArray(d.articles)?d.articles:[]).filter(a=>a.title&&Number.isFinite(Date.parse(a.pub))&&Date.now()-Date.parse(a.pub)>=-120000&&Date.now()-Date.parse(a.pub)<=48*3600000).sort((a,b)=>Date.parse(b.pub)-Date.parse(a.pub)).filter(a=>{const k=a.title.toLowerCase().trim();if(seen.has(k))return false;seen.add(k);return true;}).slice(0,50);
-  if(!articles.length){list.innerHTML="<div class='loading'>Aucune actualité récente reçue</div>";return;}
-  list.innerHTML=articles.map((a,i)=>{const risk=Number(a.riskScore),dc=risk>=65?"#ff3b6b":risk>=35?"#fff200":"#a8b8d8";return `<div class="news-item" data-news-index="${i}"><div class="news-item-icon">${newsIcon(a.title)}</div><div class="news-item-body"><div class="news-item-title" id="nt-${i}">${esc(a.title_fr||a.title)}</div><div style="display:flex;align-items:center;gap:5px;margin-top:2px"><span style="font-size:9.5px;color:#6b7a99">${esc(a.source||"")} · ${esc(timeAgo(a.pub))}</span><span style="font-size:9px;font-weight:800;color:${dc}">${Number.isFinite(risk)?"Risque "+risk+"/100":"Risque —"}</span></div></div><div class="news-item-arrow">›</div></div>`;}).join("");
-  for(const el of list.querySelectorAll("[data-news-index]")){const a=articles[Number(el.dataset.newsIndex)];try{const u=new URL(a.link);if(!["http:","https:"].includes(u.protocol))continue;el.onclick=()=>window.open(u.href,"_blank","noopener,noreferrer");}catch{}}
-  startNewsAutoScroll();
-  if(!list._pgiTouch){list._pgiTouch=true;let timer;const pause=()=>{list._interacting=true;clearTimeout(timer);};const resume=()=>{clearTimeout(timer);timer=setTimeout(()=>list._interacting=false,3000);};for(const e of ["touchstart","pointerdown"])list.addEventListener(e,pause,{passive:true});for(const e of ["touchend","touchcancel","pointerup","pointercancel","pointerleave"])list.addEventListener(e,resume,{passive:true});}
-  for(let i=0;i<Math.min(12,articles.length);i++){const el=document.getElementById("nt-"+i),a=articles[i];if(!a.title_fr)translateToFR(a.title).then(tr=>{if(el?.isConnected&&tr)el.textContent=tr;});}
- }catch(e){list.innerHTML="<div class='loading'>Actualités indisponibles — nouvelle tentative automatique</div>";}
- finally{_homeNewsBusy=false;_homeNewsTimer=setTimeout(loadNewsPanel,300000);}
+  if(!articles.length){
+   stopNewsAutoScroll(list);list._newsResize?.disconnect();list._newsTrack=null;list._newsGroup=null;list._newsCopy=null;list._newsCycle=0;list._newsSignature=null;
+   list.innerHTML="<div class='loading'>Aucune actualité récente reçue</div>";return;
+  }
+  // Traductions avant affichage : aucune variation de hauteur asynchrone.
+  await Promise.all(articles.map(async(a,i)=>{a.displayTitle=a.title_fr||(i<12?await translateToFR(a.title):a.title);}));
+  if(!list.isConnected)return;
+  // Ne pas reconstruire le flux sous le doigt pendant une lecture manuelle.
+  if(list._interacting){nextDelay=10000;return;}
+  const signature=JSON.stringify(articles.map(a=>[a.title,a.displayTitle,a.pub,a.source,a.riskScore,a.link]));
+  if(list._newsSignature===signature&&list._newsTrack){
+    for(const el of list.querySelectorAll("[data-news-age]"))el.textContent=timeAgo(articles[Number(el.dataset.newsAge)].pub);
+    startNewsAutoScroll();
+  }else{
+  const html=articles.map((a,i)=>{const risk=Number(a.riskScore),dc=risk>=65?"#ff3b6b":risk>=35?"#fff200":"#a8b8d8";return `<div class="news-item" data-news-index="${i}"><div class="news-item-icon">${newsIcon(a.title)}</div><div class="news-item-body"><div class="news-item-title">${esc(a.displayTitle)}</div><div style="display:flex;align-items:center;gap:5px;margin-top:2px"><span style="font-size:9.5px;color:#6b7a99">${esc(a.source||"")} · <span data-news-age="${i}">${esc(timeAgo(a.pub))}</span></span><span style="font-size:9px;font-weight:800;color:${dc}">${Number.isFinite(risk)?"Risque "+risk+"/100":"Risque —"}</span></div></div><div class="news-item-arrow">›</div></div>`;}).join("");
+    installNewsRows(list,articles,html,signature);
+  }
+  list.removeAttribute("title");
+ }catch(e){
+  if(list._newsTrack){list.title="Dernières actualités reçues : actualisation indisponible, nouvelle tentative automatique";}
+  else list.innerHTML="<div class='loading'>Actualités indisponibles — nouvelle tentative automatique</div>";
+ }
+ finally{_homeNewsBusy=false;_homeNewsTimer=setTimeout(loadNewsPanel,nextDelay);}
 }
 
 // ══════════════════════════════════════════════════
