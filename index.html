@@ -1668,7 +1668,7 @@ function tradingPlanHTML(p){
 async function confirmExpertCandidates(items,threshold=70){
  const candidates=items.filter(o=>o.direction!=="ATTENTE"&&o.prob>=threshold).sort((a,b)=>b.prob-a.prob).slice(0,3);
  const selected=new Set(candidates);
- const checked=await Promise.all(candidates.map(async o=>{try{const x=expertGate(o,await api("/signal/evidence?symbol="+encodeURIComponent(o.symbol||o.q?.symbol),{signal:AbortSignal.timeout(24000)}));if(x.expert?.ok&&!tradingPlan(x))return {...x,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",expert:{ok:false},raisons:["Plan de trading non exploitable ou expiré.",...x.raisons]};return x;}catch{return expertGate(o,null);}}));
+ const checked=await Promise.all(candidates.map(async o=>{try{const evidence=await api("/signal/evidence?symbol="+encodeURIComponent(o.symbol||o.q?.symbol),{signal:AbortSignal.timeout(30000)});const server=evidence.confirmedSignal;if(!server||!evidence.journaled)return {...expertGate(o,null),raisons:["Confirmation ou journalisation serveur indisponible.",...o.raisons]};const x={...o,...server,price:server.q?.regularMarketPrice??o.price};if(x.expert?.ok&&!tradingPlan(x))return {...x,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",expert:{ok:false},raisons:["Plan de trading non exploitable ou expiré.",...x.raisons]};return x;}catch{return expertGate(o,null);}}));
  const confirmed=new Map(candidates.map((o,i)=>[o,checked[i]]));
  return items.map(o=>confirmed.get(o)||(o.direction==="ATTENTE"?o:({...o,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",expert:{ok:false},raisons:["Confirmation approfondie non effectuée : candidat hors sélection prioritaire.",...(o.raisons||[])]})));
 }
