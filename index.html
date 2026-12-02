@@ -229,7 +229,6 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
 #analyseScreen .metric-grid{grid-template-columns:repeat(auto-fit,minmax(126px,1fr))}
 .terminal-kpi{min-width:0;overflow-wrap:anywhere}
 .terminal-kpi-v{line-height:1.2;overflow-wrap:anywhere}
-@media(min-width:640px){#smartBar{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
 </style>
 </head>
 <body>
@@ -243,7 +242,7 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
     <p class="app-subtitle">Places de Marchés · Macroéconomie · Actualités Mondiales</p>
     <div style="padding:26px 10px 22px">
       <div style="font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase;text-align:center;margin-bottom:14px;color:#d8b4fe;text-shadow:0 0 8px rgba(216,180,254,.9),0 0 20px rgba(216,180,254,.5),0 0 40px rgba(216,180,254,.2);animation:neonPulseViolet 2s ease-in-out infinite">Opportunités de Trading Immédiates</div>
-      <div id="smartBar" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-items:stretch;width:100%">
+      <div id="smartBar" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:stretch;width:100%">
         <span style="font-size:9px;color:#6b7a99;grid-column:1/-1">Calcul en cours…</span>
       </div>
       <div id="smartBarDiagnostic" class="small" style="text-align:center;margin-top:8px"></div>
@@ -2213,8 +2212,9 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   const label=active?(x.direction==="ACHAT"?"ACHAT":"VENTE / SHORT"):(bias==="INDISPONIBLE"?"COURS INDISPONIBLE":bias==="NEUTRE"?"NEUTRE":("BIAIS "+bias));
   const btn=document.createElement("button");btn.type="button";btn.dataset.sym=x.symbol;
   if(active)btn.dataset.pgiExpiry=String((Number(x.q.regularMarketTime)+120)*1000);
-  btn.style.cssText="min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px;border:1px solid "+color+"55;background:"+color+"0d;border-radius:12px;padding:10px 6px;font-family:inherit;cursor:pointer;overflow-wrap:anywhere";
-  btn.innerHTML='<b style="color:'+color+';font-size:11px">'+esc(label)+'</b><b style="font-size:12px;color:#e8eefc">'+esc(x.name)+'</b><span style="font-size:11px;color:#e8eefc">'+money(x.price)+' · '+cpct(x.pct)+'</span><span style="font-size:10px;color:#a8b8d8">'+(x.prob==null?"Score —":x.prob+"/100")+'</span><span style="font-size:10px;color:'+(active?color:"#fff200")+'">'+(active?"Signal indicatif":!x.q?"Données manquantes":!fresh?"Cours non récent":!x.macro?.ok?"Risque / données macro":"Seuil non atteint")+'</span>'+(active?'<span style="font-size:10px;color:#a8b8d8">Cible '+money(x.target)+' · Stop '+money(x.stop)+'</span>':'<span style="font-size:10px;color:#6b7a99">Pas d’ordre confirmé</span>');
+  btn.style.cssText="flex:1;min-width:calc(25% - 5px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;"+"background:"+color+"0d;border:1px solid "+color+"66;border-radius:14px;padding:10px 6px;cursor:pointer;font-family:inherit;box-shadow:0 0 10px "+color+"20;transition:.15s";
+  const compactLabel=active?(x.direction==="ACHAT"?"▲ ACHETER":"▼ VENDRE"):bias==="HAUSSIER"?"BIAIS HAUSSIER":bias==="BAISSIER"?"BIAIS BAISSIER":bias==="INDISPONIBLE"?"INDISP.":"NEUTRE";
+  btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+color+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#e8eefc;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:9.5px;color:'+color+';font-family:monospace;font-weight:600">'+(x.prob==null?"—":x.prob+"/100")+' · '+cpct(x.pct)+'</span><div style="width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0"></div><span style="font-size:8.5px;color:#6b7a99;text-align:center;line-height:1.3">'+(active?'<span style="color:#00ff88">'+money(x.target)+'</span> / <span style="color:#ff3b6b">'+money(x.stop)+'</span>':!x.q?"Cours indisponible":!fresh?"Cours non récent":!x.macro?.ok?"Risque macro":"Seuil non atteint")+'</span><span style="font-size:8px;color:#6b7a99;font-style:italic">'+(active?"Signal indicatif":"Pas d’ordre confirmé")+'</span>';
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>{const inp=document.getElementById("anSymbolText");if(inp)inp.value=x.symbol;showScreen("analyse");runAnalyze();};bar.appendChild(btn);
  }
  const diag=document.getElementById("smartBarDiagnostic");if(diag)diag.textContent=diagnostic+" · Six instruments classés, biais ≠ ordre.";
