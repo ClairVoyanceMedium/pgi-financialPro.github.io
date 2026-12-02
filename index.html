@@ -344,16 +344,20 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
     <span class="section-screen-title">🎯 Scanner Pro</span>
     <div id="scanLiveStatus" style="margin-left:auto;font-size:10px;color:#6b7a99"></div>
   </div>
+  <div id="autoScanLive" style="margin-bottom:12px">
+    <div style="font-size:12px;font-weight:800;color:#00ff88;margin:8px 0">SIGNALS LIVE · AUTOMATIQUE</div>
+    <div class="card small">Connexion au journal central des signaux…</div>
+  </div>
   <div class="card" style="margin-bottom:8px">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-      <b style="font-family:'Montserrat',sans-serif;font-size:13px">Mode de scan</b>
+      <b style="font-family:'Montserrat',sans-serif;font-size:13px">Recherche complémentaire (facultative)</b>
       <span style="font-size:10px;color:#6b7a99">Algo multi-facteurs + contexte macro</span>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px">
       <button class="scan-mode-btn active" id="sm-auto" onclick="setScanMode('auto')">
         <div style="font-size:14px;margin-bottom:3px">⚡</div>
         <div style="font-size:11px;font-weight:700">Automatique</div>
-        <div style="font-size:9.5px;color:#6b7a99">40+ instruments</div>
+        <div style="font-size:9.5px;color:#6b7a99">Univers mondial en rotation</div>
       </button>
       <button class="scan-mode-btn" id="sm-custom" onclick="setScanMode('custom')">
         <div style="font-size:14px;margin-bottom:3px">🎯</div>
@@ -394,7 +398,7 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
     </div>
     <div style="display:flex;gap:6px;flex-direction:column">
       <button class="btn btn-scan" onclick="runScanPro()" style="flex:1;margin-top:0;padding:13px">
-        ⚡ SCANNER LES OPPORTUNITÉS
+        ⚡ RECHERCHE COMPLÉMENTAIRE
       </button>
       <button onclick="testPricesFetch()" style="background:rgba(255,255,255,.04);border:1px solid #1c2d48;border-radius:9px;color:#6b7a99;padding:7px;font-size:10.5px;cursor:pointer;font-family:Montserrat,sans-serif">
         🔧 Tester la connexion aux prix
@@ -1020,6 +1024,7 @@ function showScreen(name){
   if(name==="terminal") loadTerminal();
   if(name==="charts"){const input=document.getElementById("chartSymbolInput");if(input&&!input.value.trim())input.value=chartCurrentSymbol||"^FCHI";if(input?.value.trim())loadChart();}
   if(name==="marches")loadMarkets();
+  if(name==="scanner"){renderAutoScanner();syncServerHomePlans();if(!_oppBusy&&Date.now()-oppBandLastLoad>=120000)loadOppBand(true);}
   if(name==="news")loadNewsPage();
   // v9.2: tant que l'utilisateur reste sur l'ecran Graphiques, le prix live
   // se resynchronise toutes les 25s avec la meme source que les cartes.
@@ -1920,7 +1925,7 @@ function signalDiagnostics(items){
  return eligible+" admissibles · "+checked+" examinés en profondeur (budget suivant "+_deepBudget+"/"+GLOBAL_DEEP_BUDGET+") (Forex "+fx+" · Matières premières "+cm+") · "+reasons;
 }
 function benterCard(o,m,threshold){
- if(!o.expert?.ok||!o.quality.ok||!o.macro.ok||!m?.validated||!Number.isFinite(m.pUp)||!m.issuedAt||Date.now()/1000-m.issuedAt>129600||Date.now()/1000-Number(m.trainedAt)>172800||m.holdoutCount<100)return null;
+ if(!tradingPlan(o)||!m?.validated||!Number.isFinite(m.pUp)||!m.issuedAt||Date.now()/1000-m.issuedAt>129600||Date.now()/1000-Number(m.trainedAt)>172800||m.holdoutCount<100)return null;
  const prospective=m.prospective;
  if(!prospective?.qualified)return null;
  const p=Math.max(m.pUp,1-m.pUp),direction=m.pUp>=.5?"ACHAT":"VENTE";
@@ -2103,7 +2108,7 @@ async function runScanPro(){
       return { symbol:m.s, name:m.n, category:m.c, price:q.regularMarketPrice, ...sig, q };
     }).filter(Boolean);
 
-    const allScored = (await confirmExpertCandidates(scored,Math.max(70,threshold))).sort((a,b) => b.prob-a.prob);
+    const allScored = (await confirmExpertCandidates(scored,Math.max(70,threshold),x=>{rememberHomePlan(x);updateSmartBar(validHomePlans(),_homeDiagnostic);})).sort((a,b) => b.prob-a.prob);
     const strong = allScored.filter(o => tradingPlan(o) && o.prob >= threshold);
     const benter = horizon==="moyen"?[]:strong.map(o=>benterCard(o,memory.get(o.symbol),threshold)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
     const coverage=scanCoverageLabel(fullUniverse,markets,quotes,allScored);
@@ -2141,7 +2146,7 @@ function expirePGISignals(){
   }
  });
 }
-setInterval(()=>{expirePGISignals();if(!document.hidden&&_scannerStarted&&!_scannerBusy&&document.getElementById("scannerScreen")?.classList.contains("active")&&Date.now()-_scannerLast>=120000)runScanPro();},10000);
+setInterval(()=>{expirePGISignals();renderAutoScanner();if(!document.hidden&&_scanMode==="custom"&&_scannerStarted&&!_scannerBusy&&document.getElementById("scannerScreen")?.classList.contains("active")&&Date.now()-_scannerLast>=120000)runScanPro();},10000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)expirePGISignals();});
 
 function renderOppPro(o){
@@ -2151,9 +2156,9 @@ function renderOppPro(o){
   const down = dir==="VENTE"||(dir==="ATTENTE"&&o.bias==="BAISSIER");
   const dc = up?"#00ff88":down?"#ff3b6b":"#fff200";
   const cls = up?"buy":down?"sell":"wait";
-  const convW = Math.round(o.conviction);
+  const convW = Number.isFinite(o.conviction)?Math.round(o.conviction):null;
   const convC = convW >= 70 ? "#00ff88" : convW >= 50 ? "#fff200" : "#ff3b6b";
-  return `<div class="opp-pro-card ${cls}" ${dir!=="ATTENTE"&&o.q?.regularMarketTime?`data-pgi-expiry="${p.entryUntil}"`:""}>
+  return `<div class="opp-pro-card ${cls}" ${dir!=="ATTENTE"&&p?`data-pgi-expiry="${p.entryUntil}"`:""}>
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
       <div>
         <div style="font-size:13.5px;font-weight:800;color:#e8eefc">${esc(o.name)}</div>
@@ -2164,14 +2169,7 @@ function renderOppPro(o){
         <div style="font-size:13px;font-weight:700;color:#a8b8d8">${o.prob}/100 <span style="font-size:9px">score indicatif</span>${o.benter?`<div style="font-size:11px;color:#ff806d">Est. direction J+1 : ${Math.round(o.benterP*100)}%</div>`:""}</div>
       </div>
     </div>
-    <div style="margin-bottom:10px">
-      <div style="display:flex;justify-content:space-between;font-size:9.5px;color:#6b7a99;margin-bottom:3px">
-        <span>Conviction du signal</span><span style="color:${convC};font-weight:700">${convW}/100</span>
-      </div>
-      <div class="conviction-bar">
-        <div class="conviction-fill" style="width:${convW}%;background:linear-gradient(90deg,${convC}88,${convC})"></div>
-      </div>
-    </div>
+    ${convW!=null?`<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:9.5px;color:#6b7a99;margin-bottom:3px"><span>Conviction du signal</span><span style="color:${convC};font-weight:700">${convW}/100</span></div><div class="conviction-bar"><div class="conviction-fill" style="width:${convW}%;background:linear-gradient(90deg,${convC}88,${convC})"></div></div></div>`:""}
     <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:10px">
       <div style="text-align:center;padding:7px 4px;background:rgba(255,255,255,.03);border-radius:8px">
         <div style="font-size:8.5px;color:#6b7a99;margin-bottom:2px">PRIX</div>
@@ -2512,7 +2510,7 @@ async function syncServerHomePlans(){
  _serverSignalFlight=(async()=>{try{
   const d=await api("/signals/live",{cache:"no-store",signal:AbortSignal.timeout(8000)});
   if(!Array.isArray(d.plans)||!Number.isFinite(d.asOf))throw Error("Réponse du journal invalide");
-  const next=new Map();for(const p of d.plans){const x={symbol:p.symbol,name:p.name||p.symbol,direction:p.direction,prob:p.score,entry:p.entry,target:p.target,stop:p.stop,bias:p.direction==="ACHAT"?"HAUSSIER":"BAISSIER",raisons:Array.isArray(p.reasons)?p.reasons:[],sharedPlan:p};if(tradingPlan(x))next.set(x.symbol,x);}
+  const next=new Map();for(const p of d.plans){const meta=SCAN_UNIVERSES.all.find(m=>m.s===p.symbol);const x={symbol:p.symbol,name:meta?.n||p.name||p.symbol,category:meta?.c||"",direction:p.direction,prob:p.score,price:p.entry,entry:p.entry,target:p.target,stop:p.stop,rr:p.rr.toFixed(2)+":1",bias:p.direction==="ACHAT"?"HAUSSIER":"BAISSIER",raisons:Array.isArray(p.reasons)?p.reasons:[],sharedPlan:p};if(tradingPlan(x))next.set(x.symbol,x);}
   _serverHomePlans.clear();for(const [s,x] of next)_serverHomePlans.set(s,x);
   for(const [s,x] of _liveHomePlans){const p=tradingPlan(x);if(!p||(!next.has(s)&&p.confirmedAt<Math.min(d.asOf,started)-5000))_liveHomePlans.delete(s);}
   const dialog=document.getElementById("pgiPlanDetail");if(dialog?.dataset.pgiShared==="1"){const latest=next.get(dialog.dataset.pgiSymbol);if(!latest||String(latest.sharedPlan.quoteAt)!==dialog.dataset.pgiQuote){dialog.removeAttribute("data-pgi-expiry");dialog.innerHTML='<div style="color:#fff200">Signal retiré ou remplacé. Nouvelle validation nécessaire.</div><button class="btn" data-close>Fermer</button>';dialog.querySelector("[data-close]").onclick=()=>dialog.remove();}}
@@ -2546,7 +2544,21 @@ async function loadOppBand(force=false){
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-oppBandLastLoad>=120000)loadOppBand(true);});
 
-let _smartCandidates=[];
+let _smartCandidates=[],_autoScannerSignature="";
+function renderAutoScanner(){
+ const el=document.getElementById("autoScanLive");if(!el)return;
+ const plans=validHomePlans().filter(o=>tradingPlan(o)).sort((a,b)=>b.prob-a.prob);
+ const mem=_memoryCache?.data||new Map();
+ const benter=plans.map(o=>benterCard(o,mem.get(o.symbol),75)).filter(Boolean);
+ const signature=JSON.stringify([_serverSignalStatus,plans.map(o=>[o.symbol,tradingPlan(o)?.quoteAt,tradingPlan(o)?.entryUntil,o.prob]),benter.map(o=>[o.symbol,o.benterP])]);
+ if(signature===_autoScannerSignature)return;_autoScannerSignature=signature;
+ const heading=(t,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+t+'</div>';
+ const empty=t=>'<div class="card small">'+esc(t)+'</div>';
+ el.innerHTML=heading("SIGNALS LIVE · AUTOMATIQUE","#00ff88")+'<div class="small" style="color:#a8b8d8;margin-bottom:8px">'+esc(_serverSignalStatus)+' · '+plans.length+' signal(aux) exploitable(s) · aucun scan manuel nécessaire</div>'+
+ heading("SCAN LIVE BENTER","#ff806d")+(benter.length?benter.map(renderOppPro).join(""):empty("Aucun signal Benter qualifié actuellement."))+
+ heading("SCAN LIVE CLASSIQUE","#00ff88")+(plans.length?plans.map(renderOppPro).join(""):empty("Aucun signal frais validé actuellement. Surveillance serveur et actualisation automatiques."))+
+ '<div class="small" style="color:#6b7a99;margin:8px 0">Flux mondial sans filtre. Les recherches ci-dessous sont facultatives. Scores techniques, non probabilités de gain.</div>';
+}
 function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
  const bar=document.getElementById("smartBar");if(!bar)return;
  _smartCandidates=(signals||[]).filter(x=>tradingPlan(x)&&x.prob>=HOME_SIGNAL_THRESHOLD);
@@ -2565,6 +2577,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
  const diag=document.getElementById("smartBarDiagnostic");if(diag)diag.textContent=diagnostic+" · "+pool.length+" opportunités après validation approfondie · "+_serverSignalStatus;
+ renderAutoScanner();
 }
 
 // ═══════════════════════════════════════════════════════════
