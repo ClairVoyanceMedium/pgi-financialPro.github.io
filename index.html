@@ -1611,8 +1611,45 @@ function checkedSignal(q,m,term){
  const bias=observed>50.5?"HAUSSIER":observed<49.5?"BAISSIER":"NEUTRE";
  return {...sig,q,quality,macro,bias,raisons:reasons};
 }
+function expertGate(x,e,now=Date.now()/1000){
+ const reject=reason=>({...x,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",expert:{ok:false,reason},raisons:[reason,...(x.raisons||[])]});
+ if(x.direction==="ATTENTE")return reject("Préfiltre technique ou macro insuffisant.");
+ if(!quoteQuality(x.q,now).ok)return reject("Cotation expirée pendant la validation.");
+ if(!e?.ok||!e.chart?.ok||e.chart.interval!=="5min")return reject("Historique intrajournalier 5 min indisponible.");
+ const bars=[...new Map((e.chart.candles||[]).filter(b=>Number.isFinite(b.time)&&[b.open,b.high,b.low,b.close].every(v=>Number.isFinite(v)&&v>0)&&b.high>=Math.max(b.open,b.close)&&b.low<=Math.min(b.open,b.close)&&b.time+300<=now).map(b=>[b.time,b])).values()].sort((a,b)=>a.time-b.time).slice(-36);
+ if(bars.length<36||bars.some((b,i)=>i&&b.time-bars[i-1].time!==300)||now-(bars.at(-1).time+300)>420)return reject("36 bougies closes consécutives et récentes requises.");
+ const last=bars.at(-1),price=Number(x.q.regularMarketPrice),buy=x.direction==="ACHAT",sign=buy?1:-1;
+ const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
+ const ma=mean(bars.slice(-20).map(b=>b.close)),maPrev=mean(bars.slice(-26,-6).map(b=>b.close));
+ const tr=bars.slice(-15).slice(1).map((b,i)=>Math.max(b.high-b.low,Math.abs(b.high-bars[bars.length-15+i].close),Math.abs(b.low-bars[bars.length-15+i].close)));
+ const atr=mean(tr),ret30=last.close/bars.at(-7).close-1,ret120=last.close/bars.at(-25).close-1;
+ if(!Number.isFinite(atr)||atr<=0||Math.abs(price-last.close)>2*atr)return reject("Écart cours/bougie trop important ou volatilité inconnue.");
+ if(sign*(price-ma)<=0||sign*(ma-maPrev)<=0||sign*ret30<=0||sign*ret120<=0)return reject("Tendance non convergente : moyenne 20, dynamique 30 min et 2 h.");
+ if(last.high-last.low>3*atr)return reject("Dernière bougie anormalement volatile.");
+ const recent=bars.slice(-6),past=bars.slice(0,-6);
+ const stop=buy?Math.min(...recent.map(b=>b.low))-.15*atr:Math.max(...recent.map(b=>b.high))+.15*atr;
+ const target=buy?Math.max(...past.map(b=>b.high)):Math.min(...past.map(b=>b.low));
+ const loss=sign*(price-stop),gain=sign*(target-price),rr=gain/loss;
+ if(![stop,target,loss,gain,rr].every(Number.isFinite)||stop<=0||target<=0||loss<.5*atr||gain<=0||rr<2)return reject("Pas de niveau historique offrant un ratio gain/risque brut de 2:1.");
+ const news=(e.news||[]).filter(a=>a.title&&a.source&&Number.isFinite(Date.parse(a.pub))&&now*1000-Date.parse(a.pub)>=-120000&&now*1000-Date.parse(a.pub)<=21600000);
+ const high=news.find(a=>Number(a.riskScore)>=65&&now*1000-Date.parse(a.pub)<=7200000);
+ if(high)return reject("Actualité ciblée à risque élevé : "+String(high.title).slice(0,130));
+ if(e.earningsRisk)return reject("Résultats d’entreprise proches ou calendrier spécifique non confirmé.");
+ const coverage=e.researchSources||[];
+ if(coverage.length<2)return reject("Recoupement de la presse financière insuffisant.");
+ const ctx=["Confirmation 5 min : tendance 30 min et 2 h concordante avec moyenne mobile 20.", "True range moyen : "+atr.toPrecision(4)+" ; niveaux issus des 36 bougies observées ; ratio brut "+rr.toFixed(2)+":1.", "Presse ciblée : "+news.length+" titres récents ; "+coverage.length+" sources distinctes examinées ; absence d'alerte ne vaut pas confirmation de gain.", "Forums : "+(e.forumCount||0)+" titres liés, opinions non vérifiées, sans poids directionnel.",...(e.macroNotes||[])];
+ if(news[0])ctx.push("Titre ciblé : "+String(news[0].title).slice(0,140)+" ("+news[0].source+")");
+ return {...x,entry:price,target,stop,rr:rr.toFixed(2)+":1",expert:{ok:true,atr,rr,ret30,ret120,confirmedAt:now,source:e.chart.source,newsCount:news.length},raisons:[...ctx,...(x.raisons||[])]};
+}
+async function confirmExpertCandidates(items,threshold=70){
+ const candidates=items.filter(o=>o.direction!=="ATTENTE"&&o.prob>=threshold).sort((a,b)=>b.prob-a.prob).slice(0,3);
+ const selected=new Set(candidates);
+ const checked=await Promise.all(candidates.map(async o=>{try{return expertGate(o,await api("/signal/evidence?symbol="+encodeURIComponent(o.symbol||o.q?.symbol),{signal:AbortSignal.timeout(24000)}));}catch{return expertGate(o,null);}}));
+ const confirmed=new Map(candidates.map((o,i)=>[o,checked[i]]));
+ return items.map(o=>confirmed.get(o)||(o.direction==="ATTENTE"?o:({...o,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",expert:{ok:false},raisons:["Confirmation approfondie non effectuée : candidat hors sélection prioritaire.",...(o.raisons||[])]})));
+}
 function benterCard(o,m,threshold){
- if(!o.quality.ok||!o.macro.ok||!m?.validated||!Number.isFinite(m.pUp)||!m.issuedAt||Date.now()/1000-m.issuedAt>129600||Date.now()/1000-Number(m.trainedAt)>172800||m.holdoutCount<100)return null;
+ if(!o.expert?.ok||!o.quality.ok||!o.macro.ok||!m?.validated||!Number.isFinite(m.pUp)||!m.issuedAt||Date.now()/1000-m.issuedAt>129600||Date.now()/1000-Number(m.trainedAt)>172800||m.holdoutCount<100)return null;
  const prospective=m.prospective;
  if(!prospective?.qualified)return null;
  const p=Math.max(m.pUp,1-m.pUp),direction=m.pUp>=.5?"ACHAT":"VENTE";
@@ -1626,7 +1663,7 @@ function flashDate(ms){
 }
 function flashNumber(v){return v!=null&&v!==""&&Number.isFinite(+v)?+v:null;}
 function flashDetails(o,now=Date.now()){
- if(!o||!o.macro?.ok||!o.quality?.ok||!["ACHAT","VENTE"].includes(o.direction)||!Number.isFinite(o.prob)||o.prob<85)return null;
+ if(!o||!o.expert?.ok||!o.macro?.ok||!o.quality?.ok||!["ACHAT","VENTE"].includes(o.direction)||!Number.isFinite(o.prob)||o.prob<85)return null;
  const q=o.q||{},quality=quoteQuality(q,now/1000);if(!quality.ok)return null;
  const p=flashNumber(q.regularMarketPrice),e=flashNumber(o.entry),t=flashNumber(o.target),s=flashNumber(o.stop),prev=flashNumber(q.regularMarketPreviousClose),open=flashNumber(q.regularMarketOpen),lo=flashNumber(q.regularMarketDayLow),hi=flashNumber(q.regularMarketDayHigh);
  if([p,e,t,s,prev,open,lo,hi].some(x=>x==null||x<=0)||hi<=lo||p<lo||p>hi||Math.abs(e-p)>Math.max(p*1e-8,1e-10))return null;
@@ -1794,16 +1831,16 @@ async function runScanPro(){
       return { symbol:m.s, name:m.n, category:m.c, price:q.regularMarketPrice, ...sig, q };
     }).filter(Boolean);
 
-    const allScored = scored.sort((a,b) => b.prob-a.prob);
-    const strong = allScored.filter(o => o.direction !== "ATTENTE" && o.prob >= threshold);
+    const allScored = (await confirmExpertCandidates(scored,Math.max(70,threshold))).sort((a,b) => b.prob-a.prob);
+    const strong = allScored.filter(o => o.expert?.ok && quoteQuality(o.q).ok && o.direction !== "ATTENTE" && o.prob >= threshold);
     const benter = horizon==="moyen"?[]:strong.map(o=>benterCard(o,memory.get(o.symbol),threshold)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
     if(status) status.textContent = benter.length+" Benter · "+strong.length+" classique(s) · "+quotes.length+"/"+markets.length+" cours";
     const header=(name,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+name+'</div>';
     const empty=t=>'<div class="card small">'+esc(t)+'</div>';
-    const watch=allScored.filter(o=>o.direction==="ATTENTE"||o.prob<threshold).slice(0,6).map(o=>o.direction==="ATTENTE"?o:{...o,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",raisons:["Score inférieur au seuil demandé : observation uniquement.",...o.raisons]});
+    const watch=allScored.filter(o=>o.direction==="ATTENTE"&&o.q&&quoteQuality(o.q).ok&&o.bias!=="NEUTRE"&&o.prob>=threshold).slice(0,6).map(o=>o.direction==="ATTENTE"?o:{...o,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",raisons:["Score inférieur au seuil demandé : observation uniquement.",...o.raisons]});
     res.innerHTML=header("SCAN LIVE BENTER","#ff806d")+(benter.length?benter.map(renderOppPro).join(""):empty("Aucune carte Benter validée disponible. Apprentissage et contrôle prospectif en cours."))+
       header("SCAN LIVE CLASSIQUE","#00ff88")+(strong.length?strong.map(renderOppPro).join(""):empty("Aucune opportunité répondant aux critères de fraîcheur, de convergence et de risque. Aucun signal forcé."))+
-      (watch.length?header("BIAIS DE MARCHÉ — décision non-intervention","#6b7a99")+watch.map(renderOppPro).join(""):"")+
+      (watch.length?`<details class="card"><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Surveillance : ${watch.length} biais non confirmés (aucun ordre)</summary>${watch.map(renderOppPro).join("")}</details>`:"")+
       '<div class="small" style="color:#6b7a99;margin-top:10px">Cours reçus : '+quotes.length+'/'+markets.length+' · Seuil '+threshold+'/100 · Les scores classiques ne sont pas des probabilités. Le modèle Benter concerne la prochaine séance.</div>';
     showOpportunityFlash(benter.find(o=>flashDetails(o))||strong.find(o=>flashDetails(o)));
   }catch(e){
@@ -1817,7 +1854,7 @@ function expirePGISignals(){
  document.querySelectorAll("[data-pgi-expiry]").forEach(el=>{
   const expiry=Number(el.dataset.pgiExpiry);if(!Number.isFinite(expiry)||now>=expiry){
    if(el.id==="pgiOpportunityFlash"){expireOpportunityFlash(el);return;}
-   if(el.tagName==="BUTTON"){const parent=el.parentElement;if(parent?.id==="smartBar"){updateSmartBar([],"Cotations expirées, actualisation automatique");return;}el.remove();return;}
+   if(el.tagName==="BUTTON"){const parent=el.parentElement;if(parent?.id==="smartBar"){updateSmartBar(_smartCandidates,"Cotations expirées, actualisation automatique");return;}el.remove();return;}
    el.removeAttribute("data-pgi-expiry");el.innerHTML='<div style="font-size:11px;color:#fff200">Cotation expirée — signal retiré. Actualisation automatique en cours.</div>';
   }
  });
@@ -2193,8 +2230,9 @@ async function loadOppBand(force=false){
  try{
    const markets=getBandMarkets().slice(0,30);
    const [quotes,term,memory]=await Promise.all([getQuotes(markets.map(m=>m.s)),getRiskContext(),getFinancialMemory()]);
-   const checked=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return {symbol:m.s,name:m.n,bias:"INDISPONIBLE",direction:"ATTENTE",prob:null,quality:{ok:false},raisons:["Aucun cours reçu"]};return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};});
-   const signals=checked.filter(o=>o.direction!=="ATTENTE"&&o.prob>=75).sort((a,b)=>b.prob-a.prob);
+   const initial=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return {symbol:m.s,name:m.n,bias:"INDISPONIBLE",direction:"ATTENTE",prob:null,quality:{ok:false},raisons:["Aucun cours reçu"]};return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};});
+   const checked=await confirmExpertCandidates(initial,75);
+   const signals=checked.filter(o=>o.expert?.ok&&quoteQuality(o.q).ok&&o.direction!=="ATTENTE"&&o.prob>=75).sort((a,b)=>b.prob-a.prob);
    updateSmartBar(checked,quotes.length+" / "+markets.length+" cours reçus · "+checked.filter(x=>x.quality?.ok).length+" récents · "+signals.length+" signaux admissibles");
    const benter=signals.map(o=>benterCard(o,memory.get(o.symbol),75)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
    showOpportunityFlash(benter.find(o=>flashDetails(o))||signals.find(o=>flashDetails(o)));
@@ -2206,10 +2244,10 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now(
 let _smartCandidates=[];
 function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
  const bar=document.getElementById("smartBar");if(!bar)return;
- if(signals?.length)_smartCandidates=signals.slice();
- const seen=new Set(),rank=x=>((x.direction!=="ATTENTE"&&x.quality?.ok&&x.macro?.ok&&x.prob>=75)?1000:0)+(x.q?100:0)+(x.quality?.ok?50:0)+(Number.isFinite(x.prob)?x.prob:0);
- const configured=getBandMarkets(),pool=[..._smartCandidates.filter(x=>configured.some(m=>m.s===x.symbol)).sort((a,b)=>rank(b)-rank(a)),...configured.map(m=>({symbol:m.s,name:m.n,direction:"ATTENTE",bias:"INDISPONIBLE",prob:null,raisons:["Cotation à recevoir"]})),...BAND_DEFAULT_SYMBOLS.map(m=>({symbol:m.s,name:m.n,direction:"ATTENTE",bias:"INDISPONIBLE",prob:null,raisons:["Cotation à recevoir"]}))].filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;}).slice(0,6);
+ _smartCandidates=(signals||[]).filter(x=>x.expert?.ok&&x.q&&quoteQuality(x.q).ok&&x.direction!=="ATTENTE"&&x.prob>=75);
+ const seen=new Set(),pool=_smartCandidates.slice().sort((a,b)=>b.prob-a.prob).filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;}).slice(0,6);
  bar.innerHTML="";
+ if(!pool.length){const msg=document.createElement("span");msg.style.cssText="font-size:10px;color:#a8b8d8;text-align:center;width:100%";msg.textContent="Aucune opportunité suffisamment confirmée à cet instant.";bar.appendChild(msg);}
  for(const x of pool){
   const fresh=x.q&&quoteQuality(x.q).ok,active=fresh&&x.macro?.ok&&x.direction!=="ATTENTE"&&x.prob>=75;
   const bias=x.bias||"NEUTRE",up=bias==="HAUSSIER",down=bias==="BAISSIER",color=up?"#00ff88":down?"#ff3b6b":"#a8b8d8";
@@ -2221,7 +2259,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+color+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#e8eefc;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:9.5px;color:'+color+';font-family:monospace;font-weight:600">'+(x.prob==null?"—":x.prob+"/100")+' · '+cpct(x.pct)+'</span><div style="width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0"></div><span style="font-size:8.5px;color:#6b7a99;text-align:center;line-height:1.3">'+(active?'<span style="color:#00ff88">'+money(x.target)+'</span> / <span style="color:#ff3b6b">'+money(x.stop)+'</span>':!x.q?"Cours indisponible":!fresh?"Cours non récent":!x.macro?.ok?"Risque macro":"Seuil non atteint")+'</span><span style="font-size:8px;color:#6b7a99;font-style:italic">'+(active?"Signal indicatif":"Pas d’ordre confirmé")+'</span>';
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>{const inp=document.getElementById("anSymbolText");if(inp)inp.value=x.symbol;showScreen("analyse");runAnalyze();};bar.appendChild(btn);
  }
- const diag=document.getElementById("smartBarDiagnostic");if(diag)diag.textContent=diagnostic+" · Six instruments classés, biais ≠ ordre.";
+ const diag=document.getElementById("smartBarDiagnostic");if(diag)diag.textContent=diagnostic+" · "+pool.length+"/6 opportunités après validation approfondie.";
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -2273,9 +2311,10 @@ async function runAnalyze(){
     if(!Number.isFinite(amount)||amount<=0||!Number.isFinite(leverage)||leverage<1)throw Error("Montant positif et levier supérieur ou égal à 1 requis.");
     const [qs,term,mem,history]=await Promise.all([getQuotes([s.symbol]),getRiskContext(),getFinancialMemory(),api("/chart?symbol="+encodeURIComponent(s.symbol)+"&interval=1day&limit=80").catch(()=>null)]);
     const q=qs.find(x=>x.symbol.toUpperCase()===s.symbol.toUpperCase());if(!q)throw Error("Cotation indisponible pour cet instrument.");
-    const sig=checkedSignal(q,{s:s.symbol,n:s.name,c:s.category},term),livePrice=Number(q.regularMarketPrice),liveChangePct=q.regularMarketChangePercent;
+    const candidate={...checkedSignal(q,{s:s.symbol,n:s.name,c:s.category},term),symbol:s.symbol};
+    const [sig]=await confirmExpertCandidates([candidate],70);const livePrice=Number(q.regularMarketPrice),liveChangePct=q.regularMarketChangePercent;
     const d={price:livePrice,changePct:liveChangePct};
-    const a={direction:sig.direction,probabilite:sig.prob,prix_entree:money(sig.entry),prix_cible:money(sig.target),stop_loss:money(sig.stop),ratio_rr:sig.rr,niveau_risque:sig.direction==="ATTENTE"?"Non confirmé":"À contrôler",horizon_temps:"Signal technique journalier",resume:sig.direction==="ATTENTE"?"Conditions insuffisantes pour une opportunité active.":"Convergence technique observée ; niveaux théoriques à confirmer.",raisons:[...sig.raisons,memoryEvidence(mem.get(s.symbol))]};
+    const a={direction:sig.direction,probabilite:sig.prob,prix_entree:money(sig.entry),prix_cible:money(sig.target),stop_loss:money(sig.stop),ratio_rr:sig.rr,niveau_risque:sig.direction==="ATTENTE"?"Non confirmé":"À contrôler",horizon_temps:"Confirmation intrajournalière 5 min",resume:sig.direction==="ATTENTE"?"Conditions insuffisantes pour une opportunité active.":"Convergence technique observée ; niveaux théoriques à confirmer.",raisons:[...sig.raisons,memoryEvidence(mem.get(s.symbol))]};
     const exposure=amount*leverage;if(!Number.isFinite(exposure))throw Error("Exposition calculée invalide.");
     const simulated=sig.entry>0&&sig.target>0&&sig.stop>0?{gain:exposure*Math.abs(sig.target-sig.entry)/sig.entry,loss:exposure*Math.abs(sig.stop-sig.entry)/sig.entry}:null;
     const dir=a.direction||"ATTENTE";
