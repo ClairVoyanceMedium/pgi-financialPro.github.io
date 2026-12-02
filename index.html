@@ -250,6 +250,7 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
         <span style="font-size:9px;color:#6b7a99;grid-column:1/-1">Calcul en cours…</span>
       </div>
       <div id="smartBarDiagnostic" class="small" style="text-align:center;margin-top:8px"></div>
+      <div id="homeWatchPanel" style="margin-top:12px"></div>
     </div>
   </header>
 
@@ -1431,170 +1432,67 @@ let _voiceSpeaking = false;
 let _cachedVoice = null;
 
 function getBestVoice(){
-  if(!window.speechSynthesis) return null;
-  const voices = window.speechSynthesis.getVoices();
-  if(!voices.length) return null;
-  const fr_male = voices.find(v=>v.lang.toLowerCase().startsWith("fr")&&/male|homme|thomas|paul|antoine/i.test(v.name));
-  const fr = voices.find(v=>v.lang.toLowerCase().startsWith("fr"));
-  const en_male = voices.filter(v=>v.lang.toLowerCase().startsWith("en")).find(v=>
-    /male|man|guy|david|james|richard|mark|daniel|george|thomas/i.test(v.name)
-  );
-  const en = voices.find(v=>v.lang.toLowerCase().startsWith("en"));
-  _cachedVoice = fr_male || fr || en_male || en || voices[0] || null;
-  return _cachedVoice;
+ if(!window.speechSynthesis)return null;
+ const voices=window.speechSynthesis.getVoices().filter(v=>/^fr(?:-|_)/i.test(v.lang)||v.lang.toLowerCase()==="fr");
+ const rank=v=>(/^fr[-_]FR$/i.test(v.lang)?20:0)+(v.localService?5:0)+(/premium|enhanced|naturel|neural/i.test(v.name)?10:0);
+ _cachedVoice=voices.slice().sort((a,b)=>rank(b)-rank(a))[0]||null;
+ return _cachedVoice;
 }
-
-// Acronymes financiers a epeler lettre par lettre — sinon le moteur vocal
-// tente de les prononcer comme un mot unique illisible ("MACD" -> charabia).
-// ACHAT/VENTE/ATTENTE ne sont volontairement PAS dans cette liste : ce sont
-// de vrais mots francais a lire normalement, pas des acronymes.
-const SPEECH_ACRONYMS = ["RSI","MACD","VWAP","ATR","EMA","SMA","ADX","CCI","OBV","EPS","PMI","ISM","PIB","KPI","ETF","ATH","FMP"];
-
-function spellOutAcronyms(text){
-  let out = text;
-  for(const ac of SPEECH_ACRONYMS){
-    out = out.replace(new RegExp("\\b"+ac+"(\\d*)\\b","g"), (m,digits)=> ac.split("").join(" ") + (digits?" "+digits:""));
-  }
-  return out;
+const SPOKEN_FINANCE={RSI:"indice de force relative",MACD:"indicateur M A C D",VWAP:"prix moyen pondéré par le volume",ATR:"amplitude moyenne vraie",EMA:"moyenne mobile exponentielle",SMA:"moyenne mobile simple",ADX:"indice directionnel moyen",CCI:"indicateur C C I",OBV:"volume cumulé",EPS:"bénéfice par action",PMI:"indice P M I",ISM:"indice I S M",PIB:"produit intérieur brut",KPI:"indicateur clé",ETF:"fonds indiciel coté",ATH:"plus haut historique",FMP:"F M P",BCE:"Banque centrale européenne",FED:"Réserve fédérale américaine",USD:"dollar américain",EUR:"euro",JPY:"yen japonais",GBP:"livre sterling",CHF:"franc suisse",CAD:"dollar canadien",AUD:"dollar australien",NZD:"dollar néo-zélandais",BTC:"Bitcoin",ETH:"Ethereum",XAU:"or",XAG:"argent",RR:"ratio gain risque"};
+const SPOKEN_TICKERS={"GC=F":"or","SI=F":"argent","CL=F":"pétrole W T I","BZ=F":"pétrole Brent","NG=F":"gaz naturel","^GSPC":"S et P 500","^FCHI":"CAC 40","^NDX":"Nasdaq 100","^DJI":"Dow Jones"};
+function cleanTextForSpeech(text){
+ let t=String(text||"").normalize("NFC").replace(/\r\n?/g,"\n").replace(/[\u00a0\u202f]/g," ");
+ // Suppression du code et des sources brutes, pas des intitulés des liens.
+ t=t.replace(/```[\s\S]*?```/g," ").replace(/!\[[^\]]*\]\([^)]*\)/g," ").replace(/\[([^\]\n]+)\]\([^)\n]*\)/g,"$1").replace(/\[([^\]\n]+)\]\[[^\]]*\]/g,"$1").replace(/^\s*\[[^\]]+\]:\s+https?:\/\/.*$/gm,"").replace(/https?:\/\/[^\s<>]+|www\.[^\s<>]+/gi," ").replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi," et ").replace(/&(?:lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi," ");
+ // Tables : une ligne par phrase, intitulés de colonnes conservés.
+ let tableHeader=null;
+ t=t.split("\n").map(line=>{const trimmed=line.trim();if(/^\|.*\|$/.test(trimmed)){const cells=trimmed.slice(1,-1).split("|").map(s=>s.trim());if(cells.every(v=>/^:?-{2,}:?$/.test(v)))return "";if(!tableHeader){tableHeader=cells;return "";}return cells.map((v,i)=>v?(tableHeader[i]?tableHeader[i]+" : ":"")+v:"").filter(Boolean).join(". ")+".";
+ }tableHeader=null;return line.replace(/^\s{0,3}(?:#{1,6}\s*|[-*+]\s+|>\s*|\d+[.)]\s+)/,"");}).join("\n");
+ t=t.replace(/[\u{1F1E6}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u200D\u20E3]/gu," ").replace(/[\*_`~#|]/g," ").replace(/\[(?:\d+(?:\s*,\s*\d+)*|source\s*\d+)\]/gi," ").replace(/[•·►▲▼✓✗]/g,". ");
+ // Symboles financiers avant la suppression des signes.
+ for(const [sym,name] of Object.entries(SPOKEN_TICKERS))t=t.split(sym).join(name);
+ t=t.replace(/\b([A-Z]{3})(?:\/|)([A-Z]{3})=X\b/g,(_,x,y)=>(SPOKEN_FINANCE[x]||x)+" contre "+(SPOKEN_FINANCE[y]||y));
+ t=t.replace(/\b([A-Z]{3})\s*\/\s*([A-Z]{3})\b/g,(_,x,y)=>(SPOKEN_FINANCE[x]||x)+" contre "+(SPOKEN_FINANCE[y]||y));
+ t=t.replace(/\b([A-Z]{2,6})-USD\b/g,(_,x)=>(SPOKEN_FINANCE[x]||x.split("").join(" "))+" contre dollar américain");
+ t=t.replace(/\bR\s*\/\s*R\b/gi,"ratio gain risque").replace(/\bS\s*\/\s*R\b/gi,"supports et résistances").replace(/\bS\s*&\s*P\b/gi,"S et P").replace(/\bN\s*\/\s*A\b/gi,"non disponible");
+ t=t.replace(/\b(stop[- ]loss|take[- ]profit|short|long|breakout|mean reversion|drawdown|profit factor)\b/gi,m=>({"stop-loss":"stop de protection","stop loss":"stop de protection","take-profit":"objectif de gain","take profit":"objectif de gain","short":"vente à découvert","long":"achat","breakout":"cassure","mean reversion":"retour à la moyenne","drawdown":"repli maximal","profit factor":"facteur de profit"})[m.toLowerCase()]||m);
+ t=t.replace(/\b(?:MA|SMA|EMA|RSI|ATR|ADX|CCI|VWAP|MACD|OBV|EPS|PMI|ISM|PIB|KPI|ETF|ATH|FMP|BCE|FED|USD|EUR|JPY|GBP|CHF|CAD|AUD|NZD|BTC|ETH|XAU|XAG|RR)(\d*)\b/g,(m,d)=>{const k=d?m.slice(0,-d.length):m;return (SPOKEN_FINANCE[k]||(k==="MA"?"moyenne mobile":k))+(d?" "+d:"");});
+ // Dates, heures et intervalles avant les décimales.
+ t=t.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g,(_,y,m,d)=>Number(d)+" "+(["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"][Number(m)-1]||m)+" "+y);
+ t=t.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>Number(d)+" "+(["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"][Number(m)-1]||m)+" "+y);
+ t=t.replace(/\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b(?!\s*:\s*1)/g,(_,h,m,s)=>Number(h)+" heures "+(Number(m)?Number(m)+" minutes ":"")+(s&&Number(s)?Number(s)+" secondes":""));
+ t=t.replace(/(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)/g,"$1 à $2").replace(/(\d+(?:[.,]\d+)?)\s*:\s*(\d+(?:[.,]\d+)?)/g,"$1 pour $2").replace(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)/g,"$1 sur $2");
+ // Conserver toutes les décimales, y compris les zéros significatifs.
+ const digits=["zéro","un","deux","trois","quatre","cinq","six","sept","huit","neuf"];
+ t=t.replace(/\b\d{1,3}(?: \d{3})+(?=[.,]\d|\b)/g,m=>m.replace(/ /g,"")).replace(/\b\d{1,3}(?:,\d{3})+\.\d+\b/g,m=>m.replace(/,/g,"")).replace(/\b\d{1,3}(?:\.\d{3})+,\d+\b/g,m=>m.replace(/\./g,""));
+ t=t.replace(/(^|[\s(=])([+\-−])\s*(?=\d)/g,(_,pre,s)=>pre+(s==="+"?"plus ":"moins "));
+ t=t.replace(/\b(\d+)[.,](\d+)\b/g,(_,i,f)=>i+" virgule "+[...f].map(d=>digits[Number(d)]).join(" "));
+ t=t.replace(/%/g," pour cent").replace(/€/g," euros ").replace(/\$/g," dollars ").replace(/£/g," livres sterling ").replace(/¥/g," yens ").replace(/(\d)\s*[x×](?=\s|$|[.,;])/gi,"$1 fois").replace(/&/g," et ").replace(/≥/g," supérieur ou égal à ").replace(/≤/g," inférieur ou égal à ").replace(/>/g," supérieur à ").replace(/</g," inférieur à ").replace(/=/g," égal à ").replace(/\//g," ou ").replace(/[\\{}\[\]]/g," ").replace(/[—–]+/g,". ");
+ // Apostrophes et ponctuation naturelle restent en place.
+ return t.replace(/[ \t]+/g," ").replace(/ *\n+ */g,"\n").replace(/ +([,.;!?])/g,"$1").replace(/(?:[.!?]\s*){2,}/g,". ").trim();
 }
-
-// Normalise le texte pour que la synthese vocale lise correctement chaque
-// mot et chaque chiffre : nombres, pourcentages, ratios, paires de devises,
-// acronymes techniques. Adapte les mots de liaison ("virgule"/"point",
-// "pour cent"/"percent") a la langue REELLEMENT utilisee par la voix
-// selectionnee, pour eviter qu'une voix anglaise essaie de prononcer des
-// mots francais (ou l'inverse) — c'est ce qui rendait la lecture incomprehensible.
-function cleanTextForSpeech(text, isFrench){
-  let t = String(text||"");
-
-  // Markdown / HTML / liens / asterisques (jamais lus a voix haute)
-  t = t.replace(/\*\*(.+?)\*\*/g,"$1").replace(/\*(.+?)\*/g,"$1");
-  t = t.replace(/\*/g," ");
-  t = t.replace(/<[^>]+>/g," ");
-  t = t.replace(/https?:\/\/\S+/g," ");
-  // Emojis et pictogrammes (large plage Unicode) + puces de mise en forme
-  t = t.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}]/gu," ");
-  t = t.replace(/[►▲▼☞✓✗✦•·#]/g," ");
-
-  // Acronymes techniques -> epeles lettre par lettre
-  t = spellOutAcronyms(t);
-  t = t.replace(/\b(?:ratio\s+)?R\s*\/\s*R\b/gi, isFrench ? "ratio risque rendement" : "risk reward ratio");
-  t = t.replace(/\bS\s*&\s*P\b/gi, "S et P");
-  t = t.replace(/&/g, isFrench ? " et " : " and ");
-
-  // Plages numeriques "1-3 jours" -> "1 a 3 jours" (avant traitement des signes,
-  // pour ne pas confondre un tiret de plage avec un signe moins)
-  t = t.replace(/\b(\d+)\s*-\s*(\d+)\b/g, "$1 "+(isFrench?"à":"to")+" $2");
-
-  // Ratios "2.5:1" -> "2.5 pour 1"
-  t = t.replace(/(\d)\s*:\s*(\d)/g, "$1 "+(isFrench?"pour":"to")+" $2");
-
-  // Paires de devises "EUR/USD" -> "EUR contre USD"
-  t = t.replace(/\b([A-Z]{3})\s*\/\s*([A-Z]{3})\b/g, isFrench ? "$1 contre $2" : "$1 versus $2");
-  // Slash residuel -> espace
-  t = t.replace(/\//g," ");
-
-  // Signe pourcentage
-  t = t.replace(/%/g, isFrench ? " pour cent" : " percent");
-
-  // Signe +/- explicite devant un nombre (variation) -> mot
-  t = t.replace(/(^|[\s(])([+\-])\s*(\d)/g, (m,pre,sign,digit)=>
-    pre + (sign==="+" ? "plus " : (isFrench?"moins ":"minus ")) + digit
-  );
-
-  // Separateur decimal "." entre chiffres -> mot (le point seul perturbe
-  // beaucoup de moteurs vocaux mobiles, surtout en francais)
-  t = t.replace(/(\d)\.(\d)/g, "$1 "+(isFrench?"virgule":"point")+" $2");
-
-  // Devises
-  t = t.replace(/€/g," euros");
-  t = t.replace(/\$/g," dollars");
-
-  // Nettoyage final (la ponctuation restante est retiree juste apres le
-  // decoupage en phrases, dans splitIntoSpeechChunks)
-  t = t.replace(/\s+/g," ").trim();
-  return t;
+function splitIntoSpeechChunks(text,maxLen=180){
+ const chunks=[];for(const part of String(text||"").split(/\n+|(?<=[.!?;])\s+/)){let buf="";for(const word of part.trim().split(/\s+/).filter(Boolean)){if(buf&&buf.length+word.length+1>maxLen){chunks.push(buf);buf="";}buf+=(buf?" ":"")+word;}if(buf)chunks.push(buf);}
+ return chunks.filter(s=>/[\p{L}\p{N}]/u.test(s));
 }
-
-// v9.4: decoupe le texte deja nettoye en phrases courtes. Ceci sert DEUX
-// objectifs : 1) contourner le bug connu des navigateurs (notamment sur
-// mobile/Android) qui interrompent une lecture trop longue avant la fin —
-// chaque phrase devient une utterance courte mise en file d'attente plutot
-// qu'une seule lecture geante qui se coupe ; 2) permettre de retirer la
-// ponctuation residuelle (. , ; : ! ? — etc.) sans perdre les pauses
-// naturelles entre phrases, puisque chaque phrase est desormais sa propre
-// utterance — la ponctuation elle-meme n'a donc plus besoin d'etre lue.
-function splitIntoSpeechChunks(text, maxLen=200){
-  const withMarker = text.replace(/([.!?])\s+/g, "$1\u0001");
-  const rough = withMarker.split("\u0001").map(s=>s.trim()).filter(Boolean);
-  const chunks = [];
-  let current = "";
-  for(const s of rough){
-    if((current+" "+s).trim().length > maxLen && current){
-      chunks.push(current.trim());
-      current = s;
-    } else {
-      current = (current ? current+" " : "") + s;
-    }
-  }
-  if(current.trim()) chunks.push(current.trim());
-
-  // Securite : si une "phrase" depasse encore largement la limite (texte
-  // sans ponctuation), on la decoupe aussi par mots.
-  const safeChunks = [];
-  for(const c of chunks){
-    if(c.length <= maxLen*1.6){ safeChunks.push(c); continue; }
-    const words = c.split(" ");
-    let buf = "";
-    for(const w of words){
-      if((buf+" "+w).trim().length > maxLen && buf){ safeChunks.push(buf.trim()); buf = w; }
-      else buf = (buf?buf+" ":"") + w;
-    }
-    if(buf.trim()) safeChunks.push(buf.trim());
-  }
-
-  // Ponctuation residuelle retiree maintenant que les phrases sont decoupees
-  // — elle ne sera donc jamais prononcee a voix haute.
-  return safeChunks
-    .map(c=>c.replace(/[.,;:!?—–""''«»()\[\]{}]/g," ")
-              .replace(/(^|\s)-+(\s|$)/g,"$1$2")
-              .replace(/\s+/g," ").trim())
-    .filter(Boolean);
+let _speechQueue=[],_speechCurrent=null,_speechSession=0;
+function playNextSpeech(){
+ if(_speechCurrent||!_speechQueue.length||!window.speechSynthesis)return;
+ const chunk=_speechQueue.shift(),voice=getBestVoice(),session=_speechSession;
+ const utt=new SpeechSynthesisUtterance(chunk);if(voice)utt.voice=voice;utt.lang=voice?.lang||"fr-FR";utt.rate=.88;utt.pitch=1;utt.volume=1;_speechCurrent=utt;_voiceSpeaking=true;
+ const finish=()=>{if(session!==_speechSession||_speechCurrent!==utt)return;_speechCurrent=null;_voiceSpeaking=false;setTimeout(playNextSpeech,90);};
+ utt.onend=finish;utt.onerror=finish;try{window.speechSynthesis.speak(utt);}catch{finish();}
 }
-
-function speak(text, force=false){
-  if(!_voiceEnabled && !force) return;
-  if(!window.speechSynthesis) return;
-  const voice = _cachedVoice || getBestVoice();
-  const isFrench = !voice || voice.lang.toLowerCase().startsWith("fr");
-  const clean = cleanTextForSpeech(text, isFrench);
-  if(!clean) return;
-  const chunks = splitIntoSpeechChunks(clean);
-  if(!chunks.length) return;
-  // v9.4 FIX: on n'annule JAMAIS la parole en cours ici — chaque nouvelle
-  // reponse est simplement ajoutee a la file d'attente du navigateur.
-  // Ainsi rien de deja lu n'est jamais repete : la lecture continue
-  // naturellement vers la nouvelle reponse au lieu de redemarrer depuis
-  // le debut (la file d'attente native de speechSynthesis joue les
-  // utterances dans l'ordre ou elles sont ajoutees via .speak()).
-  for(const chunk of chunks){
-    const utt = new SpeechSynthesisUtterance(chunk);
-    if(voice){ utt.voice = voice; utt.lang = voice.lang; }
-    else { utt.lang = "fr-FR"; }
-    utt.rate  = 0.95;
-    utt.pitch = 1.0;
-    utt.volume= 1.0;
-    utt.onstart= ()=>{ _voiceSpeaking=true; };
-    utt.onend  = ()=>{ _voiceSpeaking=false; };
-    utt.onerror= ()=>{ _voiceSpeaking=false; };
-    window.speechSynthesis.speak(utt);
-  }
+function speak(text,force=false){
+ if((!_voiceEnabled&&!force)||!window.speechSynthesis)return;
+ const chunks=splitIntoSpeechChunks(cleanTextForSpeech(text));if(!chunks.length)return;
+ _speechQueue.push(...chunks);playNextSpeech();
 }
 
 function toggleVoice(){
   _voiceEnabled = !_voiceEnabled;
   localStorage.setItem("pgi_voice", _voiceEnabled?"1":"0");
-  if(!_voiceEnabled) window.speechSynthesis?.cancel();
+  if(!_voiceEnabled){_speechSession++;_speechQueue=[];_speechCurrent=null;_voiceSpeaking=false;window.speechSynthesis?.cancel();}
   document.querySelectorAll(".voice-toggle-btn").forEach(btn=>{
     btn.textContent = _voiceEnabled ? "🔊 Voix ON" : "🔇 Voix OFF";
     btn.style.borderColor = _voiceEnabled ? "#00ff88" : "#1c2d48";
@@ -1890,7 +1788,7 @@ function selectPriorityCandidates(pool,limit=GLOBAL_DEEP_BUDGET,now=Date.now(),l
  // Re-examine existing plans before expiry, without bypassing server validation or expanding the request budget.
  const retained=lane==="home"?_liveHomePlans:_scannerPlans;
  take(pool.filter(o=>retained.has(symbol(o))),Math.min(lane==="home"?2:4,limit),merit);
- if(lane==="home")take(pool.filter(o=>_homeSeeds.includes(symbol(o))),Math.min(3,limit-chosen.length),merit);
+ if(lane==="home")take(pool.filter(o=>_homeSeeds.includes(symbol(o))),Math.min(5,limit-chosen.length),merit);
  // Reserve meaningful priority for FX and commodities, then highest technical merit.
  take(promising.filter(o=>cat(o)==="commodity"),1,merit);
  take(promising.filter(o=>cat(o)==="forex"),1,merit);
@@ -2551,7 +2449,7 @@ function resetSignauxConfig(){
 }
 
 let oppBandLastLoad=0,_oppTimer=null,_oppBusy=false,_homeDiagnostic="Recherche des cotations";
-const _liveHomePlans=new Map(),_serverHomePlans=new Map();
+const _liveHomePlans=new Map(),_serverHomePlans=new Map(),_homeObservations=new Map();let _homeRecent=[],_homeHistoryAvailable=false,_homeWatchSignature="";
 let _serverSignalFlight=null,_serverSignalTimer=null,_serverSignalErrors=0,_serverSignalStatus="Accueil : synchronisation",_homeSeeds=[];
 function rememberHomePlan(x){if(tradingPlan(x)&&x.prob>=HOME_SIGNAL_THRESHOLD)_liveHomePlans.set(x.symbol,x);}
 function validHomePlans(){
@@ -2567,6 +2465,7 @@ async function syncServerHomePlans(){
   const d=await api("/signals/live?scope=home",{cache:"no-store",signal:AbortSignal.timeout(8000)});
   if(!Array.isArray(d.plans)||!Number.isFinite(d.asOf)||d.scope!=="home")throw Error("Réponse du journal invalide");
   _homeSeeds=Array.isArray(d.seeds)?d.seeds.filter(s=>typeof s==="string").slice(0,8):[];
+  _homeHistoryAvailable=d.historyAvailable===true;_homeRecent=Array.isArray(d.recent)?d.recent.filter(x=>typeof x.symbol==="string"&&Number.isFinite(x.observedAt)&&Number.isFinite(x.entryUntil)).slice(0,8):[];
   const next=new Map();for(const p of d.plans){const meta=SCAN_UNIVERSES.all.find(m=>m.s===p.symbol);const x={symbol:p.symbol,name:meta?.n||p.name||p.symbol,category:meta?.c||"",direction:p.direction,prob:p.score,price:p.entry,entry:p.entry,target:p.target,stop:p.stop,rr:p.rr.toFixed(2)+":1",bias:p.direction==="ACHAT"?"HAUSSIER":"BAISSIER",raisons:Array.isArray(p.reasons)?p.reasons:[],sharedPlan:p};if(tradingPlan(x))next.set(x.symbol,x);}
   _serverHomePlans.clear();for(const [s,x] of next)_serverHomePlans.set(s,x);
   for(const [s,x] of _liveHomePlans){if(!tradingPlan(x))_liveHomePlans.delete(s);}
@@ -2587,12 +2486,14 @@ async function loadOppBand(force=false){
    const universe=[...new Map([...preferred,...SCAN_UNIVERSES.all].map(m=>[m.s,m])).values()];
    const retainSymbols=[...new Set([...validHomePlans().slice(0,3).map(x=>x.symbol),..._homeSeeds.slice(0,5)])];
    const retained=retainSymbols.map(s=>universe.find(m=>m.s===s)).filter(Boolean);
-   const scannerSet=new Set(validScannerPlans().map(x=>x.symbol));
-   const markets=[...retained,...boundedMarketBatch(universe.filter(m=>!retained.some(r=>r.s===m.s)&&!scannerSet.has(m.s)),HOME_SCAN_BATCH-retained.length)];
+   const markets=[...retained,...boundedMarketBatch(universe.filter(m=>!retained.some(r=>r.s===m.s)),HOME_SCAN_BATCH-retained.length)];
    const memoryJob=getFinancialMemory().catch(()=>new Map());
    const [quotes,term]=await Promise.all([getScanQuotes(markets),getRiskContext()]);
    const initial=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return {symbol:m.s,name:m.n,bias:"INDISPONIBLE",direction:"ATTENTE",prob:null,quality:{ok:false},raisons:["Aucun cours reçu"]};return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};});
+   for(const o of initial)rememberHomeObservation(o);
+   _homeDiagnostic=quotes.length+"/"+markets.length+" cours reçus · "+initial.filter(candidateEligible).length+" admissibles · confirmations en cours";updateSmartBar(validHomePlans(),_homeDiagnostic);
    const checked=await confirmExpertCandidates(initial,HOME_SIGNAL_THRESHOLD,x=>{rememberHomePlan(x);updateSmartBar(validHomePlans(),_homeDiagnostic+" · confirmation en cours");},"home");
+   for(const o of checked)rememberHomeObservation(o);
    for(const o of checked){if(o.expert?.examined){if(tradingPlan(o)&&o.prob>=HOME_SIGNAL_THRESHOLD)rememberHomePlan(o);else {_liveHomePlans.delete(o.symbol);_serverHomePlans.delete(o.symbol);}}}
    const signals=validHomePlans().sort((a,b)=>b.prob-a.prob);
    _homeDiagnostic=scanCoverageLabel(universe,markets,quotes,checked)+" · "+signals.length+" plans admissibles";
@@ -2643,6 +2544,20 @@ function renderAutoScanner(){
  heading("SCAN LIVE CLASSIQUE","#00ff88")+(classic.length?classic.map(renderOppPro).join(""):empty("Aucun scénario classique frais confirmé actuellement. Analyse automatique en cours."))+
  watch+'<div class="small" style="color:#6b7a99;margin:8px 0">Flux indépendant de l’accueil. Aucun signal forcé. Scores techniques, non probabilités de gain.</div>'+performanceHTML();
 }
+function rememberHomeObservation(o){
+ if(!o?.symbol||!o.q||!Number.isFinite(Number(o.q.regularMarketPrice))||Number(o.q.regularMarketPrice)<=0)return;
+ const t=Number(o.q.regularMarketTime)*1000,now=Date.now();if(!Number.isFinite(t)||t<=0||t>now+30000||now-t>86400000)return;
+ _homeObservations.set(o.symbol,{...o,seenAt:now});
+}
+function renderHomeWatch(plans){
+ const el=document.getElementById("homeWatchPanel");if(!el)return;
+ const now=Date.now(),active=new Set(plans.map(o=>o.symbol)),recent=_homeRecent.filter(o=>!active.has(o.symbol)),recentSymbols=new Set(recent.map(o=>o.symbol));
+ const watch=[..._homeObservations.values()].filter(o=>!active.has(o.symbol)&&!recentSymbols.has(o.symbol)&&now-o.seenAt<300000).sort((a,b)=>Number(quoteQuality(b.q).ok)-Number(quoteQuality(a.q).ok)||(Number(b.prob)||0)-(Number(a.prob)||0)).slice(0,6);
+ const html='<div style="font-size:10px;font-weight:800;color:#a8b8d8;margin:5px 0">DERNIÈRES DÉTECTIONS · HISTORIQUE NON EXÉCUTABLE</div>'+
+ (recent.length?'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">'+recent.map(o=>'<div style="background:#142137;border:1px solid #29394e;border-radius:10px;padding:8px;text-align:left"><b style="font-size:11px;color:#d4deed">'+esc(SCAN_UNIVERSES.all.find(m=>m.s===o.symbol)?.n||o.name||o.symbol)+'</b><div style="font-size:9px;color:#a8b8d8">'+esc(planTime(o.observedAt))+' · '+(o.entryUntil<=now?"EXPIRÉ":"NON CONFIRMÉ ACTUELLEMENT")+'</div><div style="font-size:9px;color:#a8b8d8">Revalidation automatique · aucun ordre</div></div>').join("")+'</div>':'<div class="small" style="color:#a8b8d8">'+(_homeHistoryAvailable?"Aucune détection historique récente dans le flux accueil.":"Historique serveur en cours de récupération.")+'</div>')+
+ (watch.length?'<div style="font-size:10px;font-weight:800;color:#a8b8d8;margin:9px 0 5px">MARCHÉS SURVEILLÉS · ATTENTE</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">'+watch.map(o=>{const q=quoteQuality(o.q),reason=!q.ok?q.reason:!o.macro?.ok?"Contexte macro non admissible":o.expert?.reason||"Validation en cours";return '<div style="background:#142137;border:1px solid #29394e;border-radius:10px;padding:8px;text-align:left"><b style="font-size:11px;color:#d4deed">'+esc(o.name||o.symbol)+'</b><div style="font-size:10px">'+esc(money(o.q.regularMarketPrice))+' · '+esc(planTime(Number(o.q.regularMarketTime)*1000))+'</div><div style="font-size:9px;color:#a8b8d8">'+esc(reason)+'</div></div>';}).join("")+'</div>':"");
+ if(html!==_homeWatchSignature){_homeWatchSignature=html;el.innerHTML=html;}
+}
 function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
  const bar=document.getElementById("smartBar");if(!bar)return;
  _smartCandidates=(signals||[]).filter(x=>tradingPlan(x)&&x.prob>=HOME_SIGNAL_THRESHOLD);
@@ -2661,7 +2576,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
  const diag=document.getElementById("smartBarDiagnostic");if(diag)diag.textContent=diagnostic+" · "+pool.length+" opportunités après validation approfondie · "+_serverSignalStatus;
- renderAutoScanner();
+ renderHomeWatch(pool);renderAutoScanner();
 }
 
 // ═══════════════════════════════════════════════════════════
