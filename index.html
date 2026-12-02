@@ -901,6 +901,16 @@ async function _getQuotesBatch(symbols) {
 }
 
 const _quoteInFlight = new Map();
+let _priorityQuoteAt=0;
+async function getScanQuotes(markets){
+ const symbols=markets.map(m=>m.s), now=Date.now();
+ // A small explicit FX/crypto lot unlocks the existing Twelve Data route without multiplying every batch.
+ const fast=now-_priorityQuoteAt>=300000?markets.filter(m=>m.s.endsWith("=X")||m.s.endsWith("-USD")).slice(0,4).map(m=>m.s):[];
+ if(fast.length)_priorityQuoteAt=now;
+ const direct=fast.length?getQuotes(fast):Promise.resolve([]);
+ const rest=getQuotes(symbols.filter(s=>!fast.includes(s)));
+ const [a,b]=await Promise.all([direct,rest]);return [...a,...b];
+}
 async function getQuotes(symbols){
   const wanted=[...new Set((symbols||[]).map(x=>String(x).trim().toUpperCase()).filter(Boolean))];
   const pending=wanted.filter(x=>!_quoteInFlight.has(x));
@@ -1854,6 +1864,8 @@ function selectPriorityCandidates(pool,limit=GLOBAL_DEEP_BUDGET,now=Date.now()){
  const merit=(a,b)=>(Number(b.prob)||0)-(Number(a.prob)||0)||oldest(a,b);
  const take=(list,n,cmp)=>{for(const o of list.filter(o=>!used.has(symbol(o))).sort(cmp).slice(0,n)){if(chosen.length>=limit)break;chosen.push(o);used.add(symbol(o));}};
  const promising=pool.filter(ready);
+ // Re-examine existing plans before expiry, without bypassing server validation or expanding the request budget.
+ take(pool.filter(o=>_liveHomePlans.has(symbol(o))),Math.min(2,limit),merit);
  // Reserve meaningful priority for FX and commodities, then highest technical merit.
  take(promising.filter(o=>cat(o)==="commodity"),1,merit);
  take(promising.filter(o=>cat(o)==="forex"),1,merit);
@@ -1872,7 +1884,7 @@ function sharedExpertEvidence(symbol){
  _expertFlights.set(symbol,job);return job;
 }
 let _deepBudget=GLOBAL_DEEP_BUDGET,_deepHealthyCycles=0;
-async function confirmExpertCandidates(items,threshold=70){
+async function confirmExpertCandidates(items,threshold=70,onConfirmed=null){
  const pool=items.filter(candidateEligible).sort((a,b)=>(b.prob||0)-(a.prob||0));
  const candidates=selectPriorityCandidates(pool,_deepBudget,Date.now());
 
@@ -1884,6 +1896,7 @@ async function confirmExpertCandidates(items,threshold=70){
  if(!x.expert.ok)return x;
  if(!tradingPlan(x))return rejectCandidate(x,"Plan non exploitable ou expiré.",true);
  if(x.prob<threshold)return rejectCandidate(x,"Score intraday inférieur au seuil demandé ("+threshold+"/100).",true);
+ if(typeof onConfirmed==="function")onConfirmed(x);
  return x;}catch{return rejectCandidate(o,"Données approfondies indisponibles ou délai de réponse dépassé.",true);}}));
  const infrastructureFailures=checked.filter(o=>/Données approfondies indisponibles|Confirmation ou journalisation serveur indisponible/.test(o.expert?.reason||"")).length;
  if(checked.length>=3&&infrastructureFailures>=Math.ceil(checked.length/2)){_deepBudget=Math.max(3,_deepBudget-1);_deepHealthyCycles=0;}
@@ -2046,7 +2059,7 @@ async function runScanPro(){
     if(progEl) progEl.textContent = `Interrogation de ${markets.length}/${fullUniverse.length} instruments en rotation…`;
 
     const [quotesResult, termCtx, historyCtx] = await Promise.allSettled([
-      getQuotes(markets.map(m=>m.s)),
+      getScanQuotes(markets),
       getRiskContext(),
       getFinancialMemory()
     ]);
@@ -2116,7 +2129,7 @@ function expirePGISignals(){
   const expiry=Number(el.dataset.pgiExpiry);if(!Number.isFinite(expiry)||now>=expiry){
    if(el.id==="pgiOpportunityFlash"){expireOpportunityFlash(el);return;}
    if(el.id==="pgiPlanDetail"){el.removeAttribute("data-pgi-expiry");el.innerHTML='<div style="color:#fff200">Plan expiré : aucune entrée sans nouvelle validation.</div><button class="btn" data-close>Fermer</button>';el.querySelector("[data-close]").onclick=()=>el.remove();return;}
-   if(el.tagName==="BUTTON"){const parent=el.parentElement;if(parent?.id==="smartBar"){updateSmartBar(_smartCandidates,"Cotations expirées, actualisation automatique");return;}el.remove();return;}
+   if(el.tagName==="BUTTON"){const parent=el.parentElement;if(parent?.id==="smartBar"){updateSmartBar(validHomePlans(),_homeDiagnostic+" · cotation expirée");return;}el.remove();return;}
    el.removeAttribute("data-pgi-expiry");el.innerHTML='<div style="font-size:11px;color:#fff200">Cotation expirée — signal retiré. Actualisation automatique en cours.</div>';
   }
  });
@@ -2476,7 +2489,10 @@ function resetSignauxConfig(){
   if(inp) inp.value = BAND_DEFAULT_SYMBOLS.map(m=>m.n+"="+m.s).join("\n");
 }
 
-let oppBandLastLoad=0,_oppTimer=null,_oppBusy=false;
+let oppBandLastLoad=0,_oppTimer=null,_oppBusy=false,_homeDiagnostic="Recherche des cotations";
+const _liveHomePlans=new Map();
+function rememberHomePlan(x){if(tradingPlan(x)&&x.prob>=HOME_SIGNAL_THRESHOLD)_liveHomePlans.set(x.symbol,x);}
+function validHomePlans(){for(const [s,x] of _liveHomePlans)if(!tradingPlan(x))_liveHomePlans.delete(s);return [..._liveHomePlans.values()];}
 async function loadOppBand(force=false){
  clearTimeout(_oppTimer);
  if(_oppBusy)return;
@@ -2485,16 +2501,19 @@ async function loadOppBand(force=false){
  try{
    const preferred=getBandMarkets();
    const universe=[...new Map([...preferred,...SCAN_UNIVERSES.all].map(m=>[m.s,m])).values()];
-   const markets=boundedMarketBatch(universe);
-   const [quotes,term,memory]=await Promise.all([getQuotes(markets.map(m=>m.s)),getRiskContext(),getFinancialMemory()]);
+   const retained=validHomePlans().slice(0,2).map(x=>universe.find(m=>m.s===x.symbol)).filter(Boolean);
+   const markets=[...retained,...boundedMarketBatch(universe.filter(m=>!retained.some(r=>r.s===m.s)),GLOBAL_SCAN_BATCH-retained.length)];
+   const [quotes,term,memory]=await Promise.all([getScanQuotes(markets),getRiskContext(),getFinancialMemory()]);
    const initial=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return {symbol:m.s,name:m.n,bias:"INDISPONIBLE",direction:"ATTENTE",prob:null,quality:{ok:false},raisons:["Aucun cours reçu"]};return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};});
-   const checked=await confirmExpertCandidates(initial,HOME_SIGNAL_THRESHOLD);
-   const signals=checked.filter(o=>tradingPlan(o)&&o.prob>=HOME_SIGNAL_THRESHOLD).sort((a,b)=>b.prob-a.prob);
-   updateSmartBar(checked,scanCoverageLabel(universe,markets,quotes,checked)+" · "+signals.length+" plans admissibles");
+   const checked=await confirmExpertCandidates(initial,HOME_SIGNAL_THRESHOLD,x=>{rememberHomePlan(x);updateSmartBar(validHomePlans(),_homeDiagnostic+" · confirmation en cours");});
+   for(const o of checked){if(o.expert?.examined){if(tradingPlan(o)&&o.prob>=HOME_SIGNAL_THRESHOLD)rememberHomePlan(o);else _liveHomePlans.delete(o.symbol);}}
+   const signals=validHomePlans().sort((a,b)=>b.prob-a.prob);
+   _homeDiagnostic=scanCoverageLabel(universe,markets,quotes,checked)+" · "+signals.length+" plans admissibles";
+   updateSmartBar(signals,_homeDiagnostic);
    const benter=signals.map(o=>benterCard(o,memory.get(o.symbol),75)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
    showOpportunityFlash(benter.find(o=>flashDetails(o))||signals.find(o=>flashDetails(o)));
- }catch(e){console.warn("Smart Bar",e.message);updateSmartBar([],"Échec du cycle : données non confirmées. Nouvelle rotation automatique.");}
- finally{_oppBusy=false;_oppTimer=setTimeout(()=>loadOppBand(true),120000);}
+ }catch(e){console.warn("Smart Bar",e.message);_homeDiagnostic="Échec du cycle : données non confirmées. Nouvelle rotation automatique.";updateSmartBar(validHomePlans(),_homeDiagnostic);}
+ finally{_oppBusy=false;_oppTimer=setTimeout(()=>loadOppBand(true),Math.max(15000,120000-(Date.now()-oppBandLastLoad)));}
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-oppBandLastLoad>=120000)loadOppBand(true);});
 
@@ -2504,7 +2523,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
  _smartCandidates=(signals||[]).filter(x=>tradingPlan(x)&&x.prob>=HOME_SIGNAL_THRESHOLD);
  const seen=new Set(),pool=_smartCandidates.slice().sort((a,b)=>b.prob-a.prob).filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;});
  bar.innerHTML="";
- if(!pool.length){const msg=document.createElement("span");msg.style.cssText="font-size:10px;color:#a8b8d8;text-align:center;width:100%";msg.textContent="Aucune opportunité suffisamment confirmée à cet instant.";bar.appendChild(msg);}
+ if(!pool.length){const msg=document.createElement("span");msg.style.cssText="font-size:10px;color:#a8b8d8;text-align:center;width:100%";msg.textContent="Aucun signal exploitable confirmé pour le moment. Les marchés sont réexaminés automatiquement ; aucun signal artificiel.";bar.appendChild(msg);}
  for(const x of pool){
   const fresh=x.q&&quoteQuality(x.q).ok,active=fresh&&x.macro?.ok&&x.direction!=="ATTENTE"&&x.prob>=HOME_SIGNAL_THRESHOLD;
   const bias=x.bias||"NEUTRE",up=x.direction==="ACHAT",down=x.direction==="VENTE",color=up?"#00ff88":down?"#ff3b6b":"#a8b8d8";
