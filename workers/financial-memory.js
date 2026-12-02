@@ -15,12 +15,12 @@ function features(rows,i){
  return [Math.log(p/p5),Math.log(p/p20),Math.sqrt(ss/10)];
 }
 function loss(list,fn){let ll=0,bs=0;const bins=Array.from({length:5},()=>[0,0,0]);for(const r of list){const p=clamp(fn(r.x),.001,.999);ll-=r.y*Math.log(p)+(1-r.y)*Math.log(1-p);bs+=(p-r.y)**2;const b=bins[Math.min(4,Math.floor(p*5))];b[0]++;b[1]+=p;b[2]+=r.y;}return {logloss:ll/list.length,brier:bs/list.length,ece:bins.reduce((s,b)=>s+Math.abs(b[1]-b[2]),0)/list.length};}
-function fit(rows){
+function fit(rows,horizon=1){
  const data=[];
- for(let i=20;i<rows.length-1;i++){const x=features(rows,i),p=price(rows[i]),n=price(rows[i+1]);if(!x||!valid(n)||!valid(p)||Math.abs(Math.log(n/p))>.35)continue;data.push({x,y:n>p?1:0});}
+ for(let i=20;i<rows.length-horizon;i++){const x=features(rows,i),p=price(rows[i]),n=price(rows[i+horizon]);if(!x||!valid(n)||!valid(p)||Math.abs(Math.log(n/p))>.35)continue;data.push({x,y:n>p?1:0});}
  if(data.length<500)return null;
  const a=Math.floor(data.length*.6),b=Math.floor(data.length*.8);
- const tr=data.slice(0,a),va=data.slice(a,b),te=data.slice(b);
+ const purge=horizon-1;const tr=data.slice(0,a-purge),va=data.slice(a,b-purge),te=data.slice(b);
  if(te.length<100)return null;
  const mean=[0,0,0],sd=[0,0,0];for(const r of tr)for(let j=0;j<3;j++)mean[j]+=r.x[j]/tr.length;
  for(const r of tr)for(let j=0;j<3;j++)sd[j]+=(r.x[j]-mean[j])**2/tr.length;
@@ -36,7 +36,7 @@ function fit(rows){
  const baseline=loss(te,()=>prior),holdout=loss(te,predict);
  const validated=weight>0&&holdout.logloss<baseline.logloss-.002&&holdout.brier<=baseline.brier&&holdout.ece<=.10;
  const latest=features(rows,rows.length-1);
- return {version:VERSION,train:tr.length,validation:va.length,holdoutCount:te.length,prior,weight,holdout,baseline,validated,asof:rows.at(-1).session_ts,pUp:validated&&latest?predict(latest):null,shadowP:latest?predict(latest):null,mean,sd,w,horizonSessions:1};
+ return {version:VERSION,train:tr.length,validation:va.length,holdoutCount:te.length,prior,weight,holdout,baseline,validated,asof:rows.at(-1).session_ts,pUp:validated&&latest?predict(latest):null,shadowP:latest?predict(latest):null,mean,sd,w,horizonSessions:horizon};
 }
 async function ingest(env,symbol,state){
  const now=nowSec();const db=env.FINANCE_MEMORY;
@@ -64,8 +64,22 @@ async function ingest(env,symbol,state){
   const pending=await db.prepare("SELECT asof_ts,issued_at,model_version,horizon_sessions,reference_close FROM forecast_log WHERE symbol=? AND status='pending' ORDER BY asof_ts LIMIT 30").bind(symbol).all();
   const idx=new Map(rows.map((x,i)=>[x.session_ts,i]));
   for(const p of pending.results||[]){const i=idx.get(p.asof_ts);if(i==null||!rows[i+p.horizon_sessions])continue;const n=rows[i+p.horizon_sessions],base=p.reference_close,revision=valid(base)&&Math.abs(price(rows[i])/base-1)>.005;const outcome=valid(base)&&!revision?price(n)/base-1:null;const status=outcome==null?"revised":n.session_ts>p.issued_at?"resolved":"late";await db.prepare("UPDATE forecast_log SET status=?,realized_return=?,realized_ts=? WHERE symbol=? AND asof_ts=? AND horizon_sessions=? AND model_version=?").bind(status,outcome,n.session_ts,symbol,p.asof_ts,p.horizon_sessions,p.model_version).run();}
-  if(model&&Number.isFinite(model.shadowP)&&model.asof===bars.at(-1)?.[0]&&model.asof===t.at(-1)&&now-model.asof<129600)await db.prepare("INSERT OR IGNORE INTO forecast_log(symbol,asof_ts,horizon_sessions,model_version,p_up,reference_close,issued_at,baseline_p) VALUES(?,?,?,?,?,?,?,?)").bind(symbol,model.asof,1,VERSION,model.shadowP,price(rows.at(-1)),now,model.prior).run();
- }catch(e){await db.prepare("UPDATE ingest_state SET last_error=? WHERE symbol=?").bind(String(e.message).slice(0,200),symbol).run();}
+  let forecastStatus="Aucun modèle ou historique récent exploitable";
+  const issue=async (m,h,v)=>db.prepare("INSERT OR IGNORE INTO forecast_log(symbol,asof_ts,horizon_sessions,model_version,p_up,reference_close,issued_at,baseline_p) VALUES(?,?,?,?,?,?,?,?)").bind(symbol,m.asof,h,v,m.shadowP,price(rows.at(-1)),now,m.prior).run();
+  if(model&&Number.isFinite(model.shadowP)&&model.asof===bars.at(-1)?.[0]&&now-model.asof>=0&&now-model.asof<129600){
+   const later=t.filter(ts=>Number.isInteger(ts)&&ts>model.asof&&ts<=now);
+   if(model.asof===t.at(-1)){
+    await issue(model,1,VERSION);forecastStatus="J+1 enregistré ; qualification prospective à confirmer";
+   }else if(later.length===1&&later[0]===t.at(-1)){
+    // The following bar has already started. Do not backdate a J+1 forecast.
+    // The separate two-session research model uses only completed candles.
+    const h2=fit(rows,2);
+    if(h2&&Number.isFinite(h2.shadowP)){await issue(h2,2,VERSION+"-h2-shadow");forecastStatus="J+2 expérimental enregistré ; J+1 trop tard";}
+    else forecastStatus="J+1 trop tard ; J+2 non calculable";
+   }else forecastStatus="Séances déjà commencées ou historique incohérent";
+  }else if(model)forecastStatus="Historique trop ancien, incomplet ou caractéristiques non valides";
+  await db.prepare("UPDATE ingest_state SET forecast_status=?,forecast_checked_at=? WHERE symbol=?").bind(forecastStatus,now,symbol).run();
+ }catch(e){await db.prepare("UPDATE ingest_state SET last_error=?,forecast_status=?,forecast_checked_at=? WHERE symbol=?").bind(String(e.message).slice(0,200),"Erreur de collecte ou de calcul",now,symbol).run();}
 }
 async function refresh(env){
  const result=await env.FINANCE_MEMORY.prepare("SELECT symbol,last_attempt,last_success FROM ingest_state").all(),states=new Map((result.results||[]).map(x=>[x.symbol,x]));
