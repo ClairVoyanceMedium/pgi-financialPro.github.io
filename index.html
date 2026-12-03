@@ -1234,9 +1234,17 @@ function syncNewsPauseButton(){
  btn.setAttribute("aria-label",newsScrollPaused?"Reprendre le défilement des actualités":"Mettre en pause le défilement des actualités");
 }
 function stopNewsAutoScroll(list=document.getElementById("newsList")){
+ const running=!!newsScrollFrame||!!list?._newsAnimating;
  if(newsScrollFrame)cancelAnimationFrame(newsScrollFrame);
  newsScrollFrame=0;
- if(list){list._newsLast=0;const track=list._newsTrack;if(track)track.style.transform="translate3d(0,0,0)";}
+ if(list){
+   list._newsLast=0;list._newsAnimating=false;
+   const track=list._newsTrack;
+   if(track){
+     if(running&&Number.isFinite(list._newsPosition))list.scrollTop=list._newsCycle?list._newsPosition%list._newsCycle:list._newsPosition;
+     track.style.transform="translate3d(0,0,0)";
+   }
+ }
 }
 function toggleNewsScroll(){
  newsScrollPaused=!newsScrollPaused;syncNewsPauseButton();
@@ -1247,34 +1255,29 @@ function measureNewsCycle(list){
  if(!group||!copy)return;
  const height=group.getBoundingClientRect().height;
  const canLoop=list.clientHeight>0&&height>list.clientHeight+1;
- copy.hidden=!canLoop;
+ if(copy.hidden===canLoop)copy.hidden=!canLoop;
  list._newsCycle=canLoop?height:0;
- if(canLoop&&!list._interacting&&list.scrollTop>=height){
-   const next=list.scrollTop%height;list.scrollTop=next;list._newsPosition=list.scrollTop;list._newsNative=list.scrollTop;
- }
+ if(canLoop&&!list._newsAnimating&&!list._interacting&&list.scrollTop>=height)list.scrollTop%=height;
  if(canLoop)startNewsAutoScroll();else stopNewsAutoScroll(list);
 }
 function startNewsAutoScroll(){
  const list=document.getElementById("newsList");
  if(newsScrollFrame||!list||!list._newsTrack||!list._newsCycle||list._interacting||newsScrollPaused||document.hidden||list._newsVisible===false||!list.clientHeight)return;
- list._newsPosition=list.scrollTop;list._newsNative=list.scrollTop;list._newsLast=0;
+ list._newsPosition=list.scrollTop%list._newsCycle;list._newsLast=0;
+ list._newsAnimating=true;
+ list._newsTrack.style.transform="translate3d(0,"+(-list._newsPosition).toFixed(3)+"px,0)";
+ list.scrollTop=0;
  const step=now=>{
    newsScrollFrame=0;
-   if(!list.isConnected||list._interacting||newsScrollPaused||document.hidden||list._newsVisible===false||!list._newsCycle||!list.clientHeight){stopNewsAutoScroll(list);return;}
+   if(!list.isConnected||list._interacting||newsScrollPaused||document.hidden||list._newsVisible===false||!list._newsCycle){stopNewsAutoScroll(list);return;}
    const dt=list._newsLast?Math.min(50,Math.max(0,now-list._newsLast)):0;
    list._newsLast=now;
-   const cycle=list._newsCycle;
-   list._newsPosition=(list._newsPosition+NEWS_SCROLL_SPEED*dt/1000)%cycle;
-   const native=Math.floor(list._newsPosition);
-   if(native!==list._newsTarget){
-     list.scrollTop=native;list._newsNative=list.scrollTop;list._newsTarget=native;
-   }
-   // Fraction non représentable par scrollTop : composition GPU sans reflow.
-   const fraction=list._newsPosition-list._newsNative;
-   list._newsTrack.style.transform="translate3d(0,"+(-fraction).toFixed(4)+"px,0)";
+   list._newsPosition=(list._newsPosition+NEWS_SCROLL_SPEED*dt/1000)%list._newsCycle;
+   // One compositor-only transform per frame, no native scrolling or layout reads.
+   list._newsTrack.style.transform="translate3d(0,"+(-list._newsPosition).toFixed(3)+"px,0)";
    newsScrollFrame=requestAnimationFrame(step);
  };
- list._newsTarget=null;newsScrollFrame=requestAnimationFrame(step);
+ newsScrollFrame=requestAnimationFrame(step);
 }
 function bindNewsMotion(list){
  if(list._pgiTouch)return;
@@ -1323,7 +1326,7 @@ function newsAnchor(list){
  const group=list._newsGroup;if(!group)return null;
  const cycle=group.getBoundingClientRect().height;
  if(!cycle)return null;
- const offset=list.scrollTop%cycle,top=group.getBoundingClientRect().top;
+ const offset=(list._newsAnimating?list._newsPosition:list.scrollTop)%cycle,top=group.getBoundingClientRect().top;
  const rows=Array.from(group.children);
  const row=rows.find(el=>el.getBoundingClientRect().bottom-top>offset);
  return {key:row?.dataset.newsKey,delta:row?offset-(row.getBoundingClientRect().top-top):0,offset};
@@ -1854,6 +1857,15 @@ function selectPriorityCandidates(pool,limit=GLOBAL_DEEP_BUDGET,now=Date.now(),l
  const promising=pool.filter(ready);
  // Re-examine existing plans before expiry, without bypassing server validation or expanding the request budget.
  const retained=lane==="home"?new Map(validHomePlans().map(x=>[x.symbol,x])):_scannerPlans;
+ // Reserve deep research for an absent direction before renewing existing plans.
+ const active=[...retained.values()].filter(o=>tradingPlan(o));
+ const missing=["ACHAT","VENTE"].filter(d=>!active.some(o=>o.direction===d));
+ for(const d of missing){
+  const candidates=pool.filter(o=>hint(o)===d&&!retained.has(symbol(o)));
+  const quota=Math.max(1,Math.floor(limit/(missing.length===1?2:3)));
+  for(const category of ["forex","commodities","indices","stocks","etfs","crypto"]){if(chosen.filter(o=>hint(o)===d).length>=quota)break;take(candidates.filter(o=>scanGroup({s:symbol(o),c:o.category})===category),1,merit);}
+  take(candidates,Math.max(0,quota-chosen.filter(o=>hint(o)===d).length),merit);
+ }
  take(pool.filter(o=>retained.has(symbol(o))),Math.min(lane==="home"?2:4,limit),merit);
  // Reserve independent examination slots for both directions when preliminary evidence exists.
  // These hints only prioritize research; the server determines the final direction and validates every plan.
@@ -2709,7 +2721,13 @@ function homeMarketBatch(universe,retained,limit){
  const usable=m=>{const o=_homeObservations.get(m.s);return o&&now-o.seenAt<300000&&o.quality?.ok===true;};
  const recentlyBlocked=m=>{const o=_homeObservations.get(m.s);return o&&now-o.seenAt<300000&&o.quality?.ok===false;};
  add(retained,Math.min(3,limit));
- add(unique.filter(usable).sort(order),Math.floor(limit*.35));
+ // Keep broad coverage even when recent retained signals cluster in one market.
+ for(const [category,quota] of Object.entries({forex:5,commodities:5,indices:3,stocks:5,etfs:3,crypto:3})){
+  const group=unique.filter(m=>scanGroup(m)===category&&!recentlyBlocked(m));
+  add(group.sort(order),quota);
+ }
+ add(unique.filter(m=>usable(m)&&_homeObservations.get(m.s)?.bias==="HAUSSIER").sort(order),Math.floor(limit*.15));
+ add(unique.filter(usable).sort(order),Math.min(Math.floor(limit*.2),limit-chosen.length));
  // FX and crypto are often the only active asset classes during European overnight hours.
  // This is a request priority, never an assumption that a particular market is open.
  const continuous=unique.filter(m=>/\=X$|-USD$/.test(m.s)&&!recentlyBlocked(m)).sort(order);
@@ -2721,12 +2739,19 @@ function homeMarketBatch(universe,retained,limit){
 }
 function rememberHomeObservation(o){
  if(!o?.symbol)return;
- _homeObservations.set(o.symbol,{quality:o.quality||{ok:false},seenAt:Date.now()});
+ _homeObservations.set(o.symbol,{quality:o.quality||{ok:false},bias:o.bias||"NEUTRE",seenAt:Date.now()});
 }
 function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
  const bar=document.getElementById("smartBar");if(!bar)return;
  _smartCandidates=(signals||[]).filter(x=>tradingPlan(x)&&x.prob>=HOME_SIGNAL_THRESHOLD);
- const seen=new Set(),pool=qualityOpportunityOrder(_smartCandidates.filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;}));
+ const seen=new Set(),ranked=qualityOpportunityOrder(_smartCandidates.filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;}));
+ // Surface the best admissible plan of each direction early, without inventing or excluding any plans.
+ const first=ranked[0],opposite=first&&ranked.find(x=>x.direction!==first.direction);
+ const pool=opposite?[first,opposite,...ranked.filter(x=>x!==first&&x!==opposite)]:ranked;
+ const signature=JSON.stringify(pool.map(x=>[x.symbol,x.name,x.direction,tradingPlan(x),opportunityDayChange(x),opportunityReason(x)]));
+ const unchanged=bar._pgiSignalSignature===signature&&bar.childElementCount>0;
+ if(!unchanged){
+ bar._pgiSignalSignature=signature;
  bar.innerHTML="";
  if(!pool.length){const msg=document.createElement("span");msg.style.cssText="font-size:10px;color:#a8b8d8;text-align:center;width:100%";msg.textContent=_oppBusy?"Recherche automatique en cours…":"Aucune opportunité ne satisfait les critères de sélection." ;bar.appendChild(msg);}
  for(const x of pool){
@@ -2745,7 +2770,9 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   const why=opportunityReason(x,plan);if(why){const line=document.createElement("span");line.style.cssText="font-size:9.5px;line-height:1.35;color:#c3d1e8;text-align:center;max-width:100%;overflow-wrap:anywhere";line.textContent="Pourquoi ? "+why;btn.appendChild(line);}
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
- const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" opportunité(s) active(s) · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Aucun signal confirmé actuellement · "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;}
+ }
+ const buys=pool.filter(o=>o.direction==="ACHAT").length,sells=pool.filter(o=>o.direction==="VENTE").length;
+ const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" opportunité(s) · "+buys+" achat(s) / "+sells+" vente(s)"+(buys===0?" · Recherche haussière en cours":sells===0?" · Recherche baissière en cours":"")+" · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Aucun signal confirmé actuellement · "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;}
  renderAutoScanner();
 }
 
