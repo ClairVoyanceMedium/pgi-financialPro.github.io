@@ -250,7 +250,6 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
         <span style="font-size:9px;color:#6b7a99;grid-column:1/-1">Calcul en cours…</span>
       </div>
       <div id="smartBarDiagnostic" class="small" style="text-align:center;margin-top:8px"></div>
-      <div id="homeWatchPanel" style="margin-top:12px"></div>
     </div>
   </header>
 
@@ -1789,7 +1788,7 @@ function selectPriorityCandidates(pool,limit=GLOBAL_DEEP_BUDGET,now=Date.now(),l
  // Re-examine existing plans before expiry, without bypassing server validation or expanding the request budget.
  const retained=lane==="home"?_liveHomePlans:_scannerPlans;
  take(pool.filter(o=>retained.has(symbol(o))),Math.min(lane==="home"?2:4,limit),merit);
- if(lane==="home")take(pool.filter(o=>_homeSeeds.includes(symbol(o))),Math.min(5,limit-chosen.length),merit);
+ if(lane==="home")take(pool.filter(o=>_homeSeeds.includes(symbol(o))&&now-(_priorityExamined.get(symbol(o))||0)>=120000),Math.min(2,limit-chosen.length),merit);
  // Reserve meaningful priority for FX and commodities, then highest technical merit.
  take(promising.filter(o=>cat(o)==="commodity"),1,merit);
  take(promising.filter(o=>cat(o)==="forex"),1,merit);
@@ -2485,9 +2484,9 @@ async function loadOppBand(force=false){
  try{
    const preferred=getBandMarkets();
    const universe=[...new Map([...preferred,...SCAN_UNIVERSES.all].map(m=>[m.s,m])).values()];
-   const retainSymbols=[...new Set([...validHomePlans().slice(0,3).map(x=>x.symbol),..._homeSeeds.slice(0,5)])];
+   const retainSymbols=[...new Set([...validHomePlans().slice(0,3).map(x=>x.symbol),..._homeSeeds.slice(0,2)])];
    const retained=retainSymbols.map(s=>universe.find(m=>m.s===s)).filter(Boolean);
-   const markets=[...retained,...boundedMarketBatch(universe.filter(m=>!retained.some(r=>r.s===m.s)),HOME_SCAN_BATCH-retained.length)];
+   const markets=homeMarketBatch(universe,retained,HOME_SCAN_BATCH);
    const memoryJob=getFinancialMemory().catch(()=>new Map());
    const [quotes,term]=await Promise.all([getScanQuotes(markets),getRiskContext()]);
    const initial=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return {symbol:m.s,name:m.n,bias:"INDISPONIBLE",direction:"ATTENTE",prob:null,quality:{ok:false},raisons:["Aucun cours reçu"]};return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};});
@@ -2503,7 +2502,7 @@ async function loadOppBand(force=false){
    const benter=signals.map(o=>benterCard(o,memory.get(o.symbol),75)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);
    showOpportunityFlash(benter.find(o=>flashDetails(o))||signals.find(o=>flashDetails(o)));
  }catch(e){console.warn("Smart Bar",e.message);_homeDiagnostic="Échec du cycle : données non confirmées. Nouvelle rotation automatique.";updateSmartBar(validHomePlans(),_homeDiagnostic);}
- finally{_oppBusy=false;_oppTimer=setTimeout(()=>loadOppBand(true),Math.max(15000,60000-(Date.now()-oppBandLastLoad)));}
+ finally{_oppBusy=false;_oppTimer=setTimeout(()=>loadOppBand(true),Math.max(15000,60000-(Date.now()-oppBandLastLoad)));updateSmartBar(validHomePlans(),_homeDiagnostic);}
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-oppBandLastLoad>=60000)loadOppBand(true);});
 
@@ -2545,26 +2544,36 @@ function renderAutoScanner(){
  heading("SCAN LIVE CLASSIQUE","#00ff88")+(classic.length?classic.map(renderOppPro).join(""):empty("Aucun scénario classique frais confirmé actuellement. Analyse automatique en cours."))+
  watch+'<div class="small" style="color:#6b7a99;margin:8px 0">Flux indépendant de l’accueil. Aucun signal forcé. Scores techniques, non probabilités de gain.</div>'+performanceHTML();
 }
-function rememberHomeObservation(o){
- if(!o?.symbol||!o.q||!Number.isFinite(Number(o.q.regularMarketPrice))||Number(o.q.regularMarketPrice)<=0)return;
- const t=Number(o.q.regularMarketTime)*1000,now=Date.now();if(!Number.isFinite(t)||t<=0||t>now+30000||now-t>86400000)return;
- _homeObservations.set(o.symbol,{...o,seenAt:now});
+// Prefer markets with recently usable prices while reserving exploration across all asset classes.
+function homeMarketBatch(universe,retained,limit){
+ const now=Date.now(),chosen=[],used=new Set();
+ const unique=[...new Map(universe.map(m=>[m.s,m])).values()];
+ const add=(arr,n)=>{let count=0;for(const m of arr){if(chosen.length>=limit||count>=n)break;if(!used.has(m.s)){chosen.push(m);used.add(m.s);count++;}}};
+ const last=m=>_marketScanLast.get(m.s)||0;
+ const order=(a,b)=>last(a)-last(b);
+ const usable=m=>{const o=_homeObservations.get(m.s);return o&&now-o.seenAt<300000&&o.quality?.ok===true;};
+ const recentlyBlocked=m=>{const o=_homeObservations.get(m.s);return o&&now-o.seenAt<300000&&o.quality?.ok===false;};
+ add(retained,Math.min(4,limit));
+ add(unique.filter(usable).sort(order),Math.floor(limit*.4));
+ // FX and crypto are often the only active asset classes during European overnight hours.
+ // This is a request priority, never an assumption that a particular market is open.
+ const continuous=unique.filter(m=>/\=X$|-USD$/.test(m.s)&&!recentlyBlocked(m)).sort(order);
+ add(continuous,Math.max(0,Math.floor(limit*.6)-chosen.length));
+ add(boundedMarketBatch(unique.filter(m=>!used.has(m.s)&&!recentlyBlocked(m)),limit-chosen.length),limit-chosen.length);
+ add(unique.filter(m=>!used.has(m.s)).sort(order),limit-chosen.length);
+ for(const m of chosen)_marketScanLast.set(m.s,now);
+ return chosen;
 }
-function renderHomeWatch(plans){
- const el=document.getElementById("homeWatchPanel");if(!el)return;
- const now=Date.now(),active=new Set(plans.map(o=>o.symbol)),recent=_homeRecent.filter(o=>!active.has(o.symbol)),recentSymbols=new Set(recent.map(o=>o.symbol));
- const watch=[..._homeObservations.values()].filter(o=>!active.has(o.symbol)&&!recentSymbols.has(o.symbol)&&now-o.seenAt<300000).sort((a,b)=>Number(quoteQuality(b.q).ok)-Number(quoteQuality(a.q).ok)||(Number(b.prob)||0)-(Number(a.prob)||0)).slice(0,6);
- const html='<div style="font-size:10px;font-weight:800;color:#a8b8d8;margin:5px 0">DERNIÈRES DÉTECTIONS · HISTORIQUE NON EXÉCUTABLE</div>'+
- (recent.length?'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">'+recent.map(o=>'<div style="background:#142137;border:1px solid #29394e;border-radius:10px;padding:8px;text-align:left"><b style="font-size:11px;color:#d4deed">'+esc(SCAN_UNIVERSES.all.find(m=>m.s===o.symbol)?.n||o.name||o.symbol)+'</b><div style="font-size:9px;color:#a8b8d8">'+esc(planTime(o.observedAt))+' · '+(o.entryUntil<=now?"EXPIRÉ":"NON CONFIRMÉ ACTUELLEMENT")+'</div><div style="font-size:9px;color:#a8b8d8">Revalidation automatique · aucun ordre</div></div>').join("")+'</div>':'<div class="small" style="color:#a8b8d8">'+(_homeHistoryAvailable?"Aucune détection historique récente dans le flux accueil.":"Historique serveur en cours de récupération.")+'</div>')+
- (watch.length?'<div style="font-size:10px;font-weight:800;color:#a8b8d8;margin:9px 0 5px">MARCHÉS SURVEILLÉS · ATTENTE</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">'+watch.map(o=>{const q=quoteQuality(o.q),reason=!q.ok?q.reason:!o.macro?.ok?"Contexte macro non admissible":o.expert?.reason||"Validation en cours";return '<div style="background:#142137;border:1px solid #29394e;border-radius:10px;padding:8px;text-align:left"><b style="font-size:11px;color:#d4deed">'+esc(o.name||o.symbol)+'</b><div style="font-size:10px">'+esc(money(o.q.regularMarketPrice))+' · '+esc(planTime(Number(o.q.regularMarketTime)*1000))+'</div><div style="font-size:9px;color:#a8b8d8">'+esc(reason)+'</div></div>';}).join("")+'</div>':"");
- if(html!==_homeWatchSignature){_homeWatchSignature=html;el.innerHTML=html;}
+function rememberHomeObservation(o){
+ if(!o?.symbol)return;
+ _homeObservations.set(o.symbol,{quality:o.quality||{ok:false},seenAt:Date.now()});
 }
 function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
  const bar=document.getElementById("smartBar");if(!bar)return;
  _smartCandidates=(signals||[]).filter(x=>tradingPlan(x)&&x.prob>=HOME_SIGNAL_THRESHOLD);
  const seen=new Set(),pool=_smartCandidates.slice().sort((a,b)=>researchRank(b)-researchRank(a)).filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;});
  bar.innerHTML="";
- if(!pool.length){const msg=document.createElement("span");msg.style.cssText="font-size:10px;color:#a8b8d8;text-align:center;width:100%";msg.textContent="Aucun signal exploitable confirmé pour le moment. Les marchés sont réexaminés automatiquement ; aucun signal artificiel.";bar.appendChild(msg);}
+ if(!pool.length){const msg=document.createElement("span");msg.style.cssText="font-size:10px;color:#a8b8d8;text-align:center;width:100%";msg.textContent=_oppBusy?"Recherche automatique en cours…":"Aucune opportunité active confirmée." ;bar.appendChild(msg);}
  for(const x of pool){
   const fresh=x.sharedPlan?!!tradingPlan(x):x.q&&quoteQuality(x.q).ok,active=!!tradingPlan(x)&&x.direction!=="ATTENTE"&&x.prob>=HOME_SIGNAL_THRESHOLD;
   const bias=x.bias||"NEUTRE",up=x.direction==="ACHAT",down=x.direction==="VENTE",color=up?"#00ff88":down?"#ff3b6b":"#a8b8d8";
@@ -2576,8 +2585,8 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+color+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#e8eefc;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:9.5px;color:'+color+';font-family:monospace;font-weight:600">'+(x.prob==null?"—":x.prob+"/100")+' · expérimental</span><div style="width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0"></div><span style="font-size:8.5px;color:#6b7a99;text-align:center;line-height:1.3">'+(active?'<span style="color:#00ff88">'+money(x.target)+'</span> / <span style="color:#ff3b6b">'+money(x.stop)+'</span>':!x.q?"Cours indisponible":!fresh?"Cours non récent":!x.macro?.ok?"Risque macro":"Seuil non atteint")+'</span><span style="font-size:8px;color:#6b7a99;font-style:italic">'+(active?"Entrée avant "+planTime(plan.entryUntil):"Pas d’ordre confirmé")+'</span>';
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
- const diag=document.getElementById("smartBarDiagnostic");if(diag)diag.textContent=diagnostic+" · "+pool.length+" opportunités après validation approfondie · "+_serverSignalStatus;
- renderHomeWatch(pool);renderAutoScanner();
+ const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" scénario(s) actif(s) · "+planTime(Date.now()):"Analyse automatique";diag.title=diagnostic+" · "+_serverSignalStatus;}
+ renderAutoScanner();
 }
 
 // ═══════════════════════════════════════════════════════════
