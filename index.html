@@ -2126,6 +2126,15 @@ setInterval(()=>{expirePGISignals();renderAutoScanner();if(!document.hidden&&doc
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)expirePGISignals();});
 
 // Short explanation from the confirmed technical evidence, not an invented news catalyst.
+function opportunityDayChange(o){
+ const value=o.sharedPlan?o.sharedPlan.marketEvidence?.dayChangePct:o.q?.regularMarketChangePercent;
+ if(typeof value==="number"&&Number.isFinite(value))return value;
+ if(!o.sharedPlan)return null;
+ const reason=(Array.isArray(o.raisons)?o.raisons:[]).find(r=>typeof r==="string"&&/^Variation observée : [+-]?\d+(?:\.\d+)?%$/.test(r));
+ return reason?Number(reason.slice("Variation observée : ".length,-1)):null;
+}
+function opportunityChangeLabel(n){return Number.isFinite(n)?(n>0?"+":n<0?"−":"")+Math.abs(n).toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2})+" %":"—";}
+function opportunityChangeColor(n){return n>0?"#00ff88":n<0?"#ff3b6b":"#a8b8d8";}
 function opportunityReason(o,p=tradingPlan(o)){
  if(!p||!["ACHAT","VENTE"].includes(p.direction))return "";
  const buy=p.direction==="ACHAT",sign=buy?1:-1;
@@ -2178,6 +2187,7 @@ function renderOppPro(o){
   const cardKind=p?(o.benter?"scan-benter":"scan-classic"):"scan-observation";
   const cardTime=p?.quoteAt||(Number.isFinite(Number(o.q?.regularMarketTime))?Number(o.q.regularMarketTime)*1000:null);
   const cardScore=Number.isFinite(o.prob)?o.prob+" / 100":"—";
+  const dayChange=opportunityDayChange(o);
   const convW = Number.isFinite(o.conviction)?Math.round(o.conviction):null;
   const convC = convW >= 70 ? "#00ff88" : convW >= 50 ? "#fff200" : "#ff3b6b";
   return `<div class="opp-pro-card ${cls} ${cardKind}" ${dir!=="ATTENTE"&&p?`data-pgi-expiry="${p.entryUntil}"`:""}>
@@ -2213,7 +2223,7 @@ function renderOppPro(o){
       </div>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
-      <span style="font-size:10px;color:#6b7a99">Var: <span style="color:${o.pct>=0?"#00ff88":"#ff3b6b"};font-weight:700">${cpct(o.pct)}</span></span>
+      <span title="Variation par rapport à la clôture précédente" style="font-size:10px;color:#a8b8d8">Évolution du cours : <span style="color:${opportunityChangeColor(dayChange)};font-weight:800">${opportunityChangeLabel(dayChange)}</span></span>
       <span style="font-size:10px;color:#6b7a99">RSI: <span style="font-weight:700;color:${o.rsi!=null&&o.rsi>70?"#ff3b6b":o.rsi!=null&&o.rsi<30?"#00ff88":"#a8b8d8"}">${o.rsi==null?"—":o.rsi.toFixed(0)}</span></span>
       <span style="font-size:10px;color:#6b7a99">Vol: <span style="font-weight:700;color:#a8b8d8">${o.volRatio==null?"—":o.volRatio.toFixed(1)+"x"}</span></span>
       <span style="font-size:10px;color:#6b7a99">R/R: <span style="font-weight:700;color:#c084fc">${o.rr}</span></span>
@@ -2666,6 +2676,10 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   btn.style.cssText="flex:1;min-width:calc(30% - 5px);max-width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;"+"background:"+color+"0d;border:1px solid "+color+"66;border-radius:14px;padding:10px 6px;cursor:pointer;font-family:inherit;box-shadow:0 0 10px "+color+"20;transition:.15s";
   const compactLabel=active?(x.direction==="ACHAT"?"▲ SCÉNARIO ACHAT":"▼ SCÉNARIO VENTE"):bias==="HAUSSIER"?"BIAIS HAUSSIER":bias==="BAISSIER"?"BIAIS BAISSIER":bias==="INDISPONIBLE"?"INDISP.":"NEUTRE";
   btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+color+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#e8eefc;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:9.5px;color:'+color+';font-family:monospace;font-weight:600">'+(x.prob==null?"—":x.prob+"/100")+' · score technique</span><div style="width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0"></div><span style="font-size:8.5px;color:#6b7a99;text-align:center;line-height:1.3">'+(active?'<span style="color:#00ff88">'+money(x.target)+'</span> / <span style="color:#ff3b6b">'+money(x.stop)+'</span>':!x.q?"Cours indisponible":!fresh?"Cours non récent":!x.macro?.ok?"Risque macro":"Seuil non atteint")+'</span><span style="font-size:8px;color:#6b7a99;font-style:italic">'+(active?"Entrée avant "+planTime(plan.entryUntil):"Pas d’ordre confirmé")+'</span>';
+  const dayChange=opportunityDayChange(x),quoteLine=document.createElement("span");quoteLine.style.cssText="font-size:11px;line-height:1.3;font-weight:700;color:#e8eefc;max-width:100%;overflow-wrap:anywhere";
+  quoteLine.textContent=money(plan.entry)+(plan.currency?" "+plan.currency:"")+" · ";
+  const variation=document.createElement("span");variation.style.color=opportunityChangeColor(dayChange);variation.textContent=opportunityChangeLabel(dayChange);variation.title="Variation par rapport à la clôture précédente";quoteLine.appendChild(variation);
+  btn.insertBefore(quoteLine,btn.children[2]||null);
   const why=opportunityReason(x,plan);if(why){const line=document.createElement("span");line.style.cssText="font-size:9.5px;line-height:1.35;color:#c3d1e8;text-align:center;max-width:100%;overflow-wrap:anywhere";line.textContent="Pourquoi ? "+why;btn.appendChild(line);}
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
