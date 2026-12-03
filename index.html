@@ -2,14 +2,12 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>PGI • Financial Pro v9.1</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="./favicon.svg?v=1">
 <meta name="theme-color" content="#0a1020">
 </head>
 <body>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
-<title>PGI • Financial Pro</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
@@ -229,7 +227,8 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
 .cal-date-btn:hover{border-color:#00d4ff;color:#00d4ff}
 .cal-date-btn.active{background:rgba(0,212,255,.13);border-color:#00d4ff;color:#00d4ff}
 @keyframes neonPulseViolet{0%,100%{text-shadow:0 0 8px rgba(216,180,254,.9),0 0 20px rgba(216,180,254,.5),0 0 40px rgba(216,180,254,.2);opacity:1}50%{text-shadow:0 0 16px rgba(216,180,254,1),0 0 40px rgba(216,180,254,.8),0 0 80px rgba(216,180,254,.4);opacity:.85}}
-@media(min-width:600px){body{display:flex;justify-content:center}#app{max-width:420px;width:100%;min-height:100vh}}
+/* Layout is fluid on phones, foldables, tablets and desktops. */
+#app{width:100%;max-width:1600px;min-width:0;margin-inline:auto;min-height:100vh;min-height:100dvh}
 /* Responsive readability overrides */
 #chartStatsBar>div:first-child{flex-wrap:wrap;gap:8px}
 #chartStatsBar>div:nth-child(2){display:grid!important;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:7px!important}
@@ -250,6 +249,74 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
 @supports ((-webkit-background-clip:text) or (background-clip:text)){
  .opportunity-metallic-chrome{background-image:linear-gradient(180deg,#ffffff 0%,#e9edf2 23%,#a7afb9 46%,#d7dce2 58%,#ffffff 74%,#b4bdc8 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;filter:drop-shadow(0 0 2px rgba(220,230,242,.3))}
 }
+
+/* PGI responsive and native page scrolling. No trading or ticker logic changes. */
+html{overscroll-behavior-y:auto;scrollbar-gutter:stable}
+body{min-width:0;min-height:100vh;min-height:100dvh}
+#app{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.screen,.app-header,.section-screen,.card,.clock-card,.nav-btn,.opp-pro-card,.terminal-kpi,.metric,.chat-input,.opp-band-track{min-width:0;max-width:100%}
+.clocks-row{grid-template-columns:repeat(3,minmax(0,1fr))}
+.clocks-row-bottom{grid-template-columns:minmax(0,1fr) minmax(0,1.55fr)}
+.nav-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.clock-city,.clock-time-digital,.clock-count,.nav-btn span,.section-screen-title{overflow-wrap:anywhere}
+.clock-card svg{max-width:100%;height:auto}
+.section-header-bar{top:env(safe-area-inset-top,0px)}
+.table-wrap{max-width:100%;overscroll-behavior-x:contain}
+#smartBar{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));align-items:stretch}
+#smartBar>button{min-width:0!important;width:100%;max-width:100%}
+#smartBar>span{grid-column:1/-1}
+input,select,textarea{max-width:100%}
+@media(max-width:480px){
+ #smartBar{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .app-subtitle{letter-spacing:clamp(1px,.55vw,3px)}
+ .clock-city{letter-spacing:clamp(.5px,.45vw,2.5px)}
+ .clock-time-digital{letter-spacing:.4px}
+}
+@media(max-width:350px){
+ .clocks-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .clocks-row-bottom{grid-template-columns:minmax(0,1fr)}
+ .nav-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .nav-grid>button[style*="grid-column:span 4"]{grid-column:1/-1!important}
+ #smartBar{grid-template-columns:minmax(0,1fr)}
+ .app-header{padding-inline:10px}
+ .quick-chips{grid-template-columns:minmax(0,1fr)}
+}
+@media(min-width:600px){
+ .app-header{padding:24px clamp(16px,3vw,40px) 12px}
+ .app-title{font-size:clamp(26px,3vw,38px)}
+ .app-subtitle{font-size:11px}
+ .clocks-section,.nav-grid{padding-inline:clamp(12px,2vw,28px);gap:10px}
+ .clocks-row,.clocks-row-bottom{gap:10px}
+ .clock-card{padding:12px 8px;min-height:192px}
+ .clock-city{font-size:11px}
+ .clock-time-digital{font-size:13px}
+ .clock-count{font-size:9px}
+ .section-screen{padding-inline:clamp(16px,3vw,40px)}
+ .section-header-bar{margin-inline:calc(-1 * clamp(16px,3vw,40px));padding-inline:clamp(16px,3vw,40px)}
+ #smartBar{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+ .nav-btn{min-height:65px;font-size:11px}
+ .chat-messages{height:clamp(320px,45vh,600px)}
+ #homeMarketWatch>div:nth-child(2){grid-template-columns:repeat(auto-fit,minmax(160px,1fr))!important}
+}
+@media(min-width:1000px){
+ .clocks-section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .clocks-row-bottom{grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(0,3fr)}
+ .nav-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #smartBar{grid-template-columns:repeat(6,minmax(0,1fr))}
+ .scan-card-section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:10px;align-items:start}
+ .scan-card-section>.opp-pro-card{margin-bottom:0}
+ #chartCanvas{height:clamp(340px,50vh,650px)!important}
+}
+@media(pointer:coarse){
+ /* Keep the native touch scroll; avoid continuous decorative shadow repaints. */
+ .app-title,.clock-status.open,.opp-band-wrap,.app-header [style*="neonPulseViolet"]{animation:none!important}
+ .section-header-bar{backdrop-filter:none;-webkit-backdrop-filter:none}
+ .clock-card,.nav-btn,.opp-pro-card{transition-property:border-color,background-color,transform}
+}
+@media(prefers-reduced-motion:reduce){
+ .screen.active,.app-title,.clock-status.open,.opp-band-wrap,.app-header [style*="neonPulseViolet"]{animation:none!important}
+}
+
 </style>
 </head>
 <body>
