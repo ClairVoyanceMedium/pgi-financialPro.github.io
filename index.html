@@ -267,6 +267,7 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
         <span style="font-size:9px;color:#6b7a99;grid-column:1/-1">Calcul en cours…</span>
       </div>
       <div id="smartBarDiagnostic" class="small" style="text-align:center;margin-top:8px"></div>
+      <div id="homeMarketWatch" hidden style="margin-top:16px"></div>
     </div>
   </header>
 
@@ -1361,33 +1362,42 @@ function installNewsRows(list,articles,html,signature){
  startNewsAutoScroll();
 }
 
-const TRANS_CACHE = new Map();
+const TRANS_CACHE = new Map(),TRANS_PENDING=new Map();
+const TRANS_STORAGE="pgi_fr_titles_v3";
+try{for(const [k,v] of JSON.parse(localStorage.getItem(TRANS_STORAGE)||"[]"))if(typeof k==="string"&&typeof v==="string"&&v.trim())TRANS_CACHE.set(k,v);}catch{}
+function persistTranslations(){try{localStorage.setItem(TRANS_STORAGE,JSON.stringify([...TRANS_CACHE].slice(-800)));}catch{}}
+function knownFrenchSource(a){return /^(Le Monde(?: Eco)?|Les Echos|Les Échos|BFM Business|Franceinfo|France 24 FR|AFP FR)$/i.test(String(a.source||"").trim());}
+function frenchNewsTitle(a){return a.title_fr||(knownFrenchSource(a)?a.title:TRANS_CACHE.get(a.title))||"";}
 async function translateToFR(text){
-  if(!text||text.length<5) return text;
-  if(TRANS_CACHE.has(text)) return TRANS_CACHE.get(text);
-  try{
-    const frWords=/\b(le|la|les|un|une|des|du|au|aux|et|ou|en|dans|sur|avec|pour|par|qui|que|est|sont|ont|très|tout|aussi|après|avant|lors|selon|entre|sans|vers|depuis|pendant|lors|cette|nouveau|nouvelles|hausse|baisse|marché|marchés)\b/i;
-    if(frWords.test(text)){ TRANS_CACHE.set(text,text); return text; }
-    const r=await fetch("https://api.mymemory.translated.net/get?q="+encodeURIComponent(text.slice(0,400))+"&langpair=en|fr",{signal:AbortSignal.timeout(5000)});
-    if(!r.ok){ TRANS_CACHE.set(text,text); return text; }
-    const d=await r.json();
-    const tr=d?.responseData?.translatedText;
-    const result=(tr&&d?.responseStatus===200)?tr:text;
-    TRANS_CACHE.set(text,result);
-    return result;
-  }catch{ TRANS_CACHE.set(text,text); return text; }
+ if(!text||!text.trim())return "";
+ if(TRANS_CACHE.has(text))return TRANS_CACHE.get(text);
+ if(TRANS_PENDING.has(text))return TRANS_PENDING.get(text);
+ const job=(async()=>{
+   let result="",detected="";
+   try{
+    const r=await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=fr&dt=t&q="+encodeURIComponent(text.slice(0,1000)),{signal:AbortSignal.timeout(6000)});
+    if(r.ok){const d=await r.json();if(Array.isArray(d?.[0]))result=d[0].map(x=>typeof x?.[0]==="string"?x[0]:"").join("").trim();detected=String(d?.[2]||"");}
+   }catch{}
+   if(!result){
+    try{
+     const r=await fetch("https://api.mymemory.translated.net/get?q="+encodeURIComponent(text.slice(0,400))+"&langpair=en|fr",{signal:AbortSignal.timeout(6000)});
+     const d=r.ok?await r.json():null;
+     if(d?.responseStatus===200&&typeof d?.responseData?.translatedText==="string")result=d.responseData.translatedText.trim();
+    }catch{}
+   }
+   if(!result||/MYMEMORY WARNING|QUERY LENGTH LIMIT EXCEEDED/i.test(result))return "";
+   if(result===text&&detected!=="fr")return "";
+   TRANS_CACHE.set(text,result);return result;
+ })().finally(()=>TRANS_PENDING.delete(text));
+ TRANS_PENDING.set(text,job);return job;
 }
-
-async function translateBatch(texts, onEach){
-  for(let i=0;i<texts.length;i++){
-    const tr=await translateToFR(texts[i]);
-    onEach(i, tr);
-    if(i%4===3) await new Promise(r=>setTimeout(r,200));
-  }
+async function translateBatch(texts,onEach){
+ let i=0;
+ await Promise.all(Array.from({length:3},async()=>{while(i<texts.length){const j=i++;const tr=await translateToFR(texts[j]);if(tr)onEach(j,tr);}}));
+ persistTranslations();
 }
-
 let _homeNewsBusy=false,_homeNewsTimer=null;
-const HOME_NEWS_CACHE="pgi_home_news_cache_v2";
+const HOME_NEWS_CACHE="pgi_home_news_cache_v3";
 function homeNewsArticles(raw){
  const seen=new Set(),now=Date.now();
  return (Array.isArray(raw)?raw:[]).filter(a=>a&&typeof a.title==="string"&&a.title.trim()&&Number.isFinite(Date.parse(a.pub))&&now-Date.parse(a.pub)>=-120000&&now-Date.parse(a.pub)<=48*3600000).sort((a,b)=>Date.parse(b.pub)-Date.parse(a.pub)).filter(a=>{const k=a.title.toLowerCase().trim();if(seen.has(k))return false;seen.add(k);return true;}).slice(0,50);
@@ -1398,7 +1408,7 @@ function displayHomeNews(list,articles){
   for(const el of list.querySelectorAll("[data-news-age]"))el.textContent=timeAgo(articles[Number(el.dataset.newsAge)].pub);
   startNewsAutoScroll();return;
  }
- const html=articles.map((a,i)=>{const risk=Number(a.riskScore),dc=risk>=65?"#ff3b6b":risk>=35?"#fff200":"#a8b8d8";return `<div class="news-item" data-news-index="${i}"><div class="news-item-icon">${newsIcon(a.title)}</div><div class="news-item-body"><div class="news-item-title">${esc(a.displayTitle||a.title)}</div><div style="display:flex;align-items:center;gap:5px;margin-top:2px"><span style="font-size:9.5px;color:#6b7a99">${esc(a.source||"")} · <span data-news-age="${i}">${esc(timeAgo(a.pub))}</span></span><span style="font-size:9px;font-weight:800;color:${dc}">${Number.isFinite(risk)?"Risque "+risk+"/100":"Risque —"}</span></div></div><div class="news-item-arrow">›</div></div>`;}).join("");
+ const html=articles.map((a,i)=>{const risk=Number(a.riskScore),dc=risk>=65?"#ff3b6b":risk>=35?"#fff200":"#a8b8d8";return `<div class="news-item" data-news-index="${i}"><div class="news-item-icon">${newsIcon(a.title)}</div><div class="news-item-body"><div class="news-item-title">${esc(a.displayTitle||"Traduction française en cours…")}</div><div style="display:flex;align-items:center;gap:5px;margin-top:2px"><span style="font-size:9.5px;color:#6b7a99">${esc(a.source||"")} · <span data-news-age="${i}">${esc(timeAgo(a.pub))}</span></span><span style="font-size:9px;font-weight:800;color:${dc}">${Number.isFinite(risk)?"Risque "+risk+"/100":"Risque —"}</span></div></div><div class="news-item-arrow">›</div></div>`;}).join("");
  installNewsRows(list,articles,html,signature);
  list._newsArticles=articles;
 }
@@ -1417,14 +1427,20 @@ async function loadNewsPanel(){
   const d=await api("/terminal/global-news",{cache:"no-store",signal:AbortSignal.timeout(25000)});
   const articles=homeNewsArticles(d.articles);
   if(!articles.length)throw Error("Aucune actualité récente reçue");
-  // A slow external translation service must never prevent news display.
-  for(const a of articles)a.displayTitle=a.title_fr||TRANS_CACHE.get(a.title)||a.title;
-  const jobs=articles.slice(0,12).filter(a=>!a.title_fr&&!TRANS_CACHE.has(a.title)).map(a=>translateToFR(a.title).then(t=>{a.displayTitle=t;}).catch(()=>{}));
-  await Promise.race([Promise.allSettled(jobs),new Promise(resolve=>setTimeout(resolve,1500))]);
+  for(const a of articles)a.displayTitle=frenchNewsTitle(a);
+  const missing=articles.filter(a=>!a.displayTitle);
+  if(missing.length)nextDelay=60000;
   if(!list.isConnected)return;
   if(list._interacting){nextDelay=10000;return;}
   displayHomeNews(list,articles);
-  try{localStorage.setItem(HOME_NEWS_CACHE,JSON.stringify({savedAt:Date.now(),articles:articles.map(a=>({title:a.title,displayTitle:a.displayTitle,pub:a.pub,source:a.source,riskScore:a.riskScore,link:a.link}))}));}catch{}
+  const save=()=>{try{localStorage.setItem(HOME_NEWS_CACHE,JSON.stringify({savedAt:Date.now(),articles:articles.filter(a=>a.displayTitle).map(a=>({title:a.title,displayTitle:a.displayTitle,pub:a.pub,source:a.source,riskScore:a.riskScore,link:a.link}))}));}catch{}};
+  save();
+  translateBatch(missing.map(a=>a.title),(i,tr)=>{
+   const a=missing[i];a.displayTitle=tr;
+   const current=list._newsArticles||[];const j=current.findIndex(x=>x.title===a.title&&x.pub===a.pub);if(j<0)return;
+   current[j].displayTitle=tr;
+   for(const node of list.querySelectorAll(".news-item-title")){const row=node.closest("[data-news-index]");if(row&&Number(row.dataset.newsIndex)===j)node.textContent=tr;}
+  }).then(()=>{if(list._newsArticles===articles)save();}).catch(()=>{});
   list.removeAttribute("title");
  }catch(e){
   nextDelay=15000;
@@ -2193,7 +2209,7 @@ function expirePGISignals(){
   }
  });
 }
-setInterval(()=>{expirePGISignals();renderAutoScanner();if(!document.hidden&&document.getElementById("scannerScreen")?.classList.contains("active")){syncScannerJournal();if(!_scannerBusy&&(_scannerPending||Date.now()-_scannerLast>=90000)){if(_scanMode==="auto")runScanPro(true);else if(_scannerStarted)runScanPro();}}},10000);
+setInterval(()=>{expirePGISignals();renderHomeMarketWatch(qualityOpportunityOrder(validHomePlans()));renderAutoScanner();if(!document.hidden&&document.getElementById("scannerScreen")?.classList.contains("active")){syncScannerJournal();if(!_scannerBusy&&(_scannerPending||Date.now()-_scannerLast>=90000)){if(_scanMode==="auto")runScanPro(true);else if(_scannerStarted)runScanPro();}}},10000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)expirePGISignals();});
 
 // Short explanation from the confirmed technical evidence, not an invented news catalyst.
@@ -2740,7 +2756,25 @@ function homeMarketBatch(universe,retained,limit){
 }
 function rememberHomeObservation(o){
  if(!o?.symbol)return;
- _homeObservations.set(o.symbol,{quality:o.quality||{ok:false},bias:o.bias||"NEUTRE",seenAt:Date.now()});
+ _homeObservations.set(o.symbol,{quality:o.quality||{ok:false},bias:o.bias||"NEUTRE",name:o.name||o.symbol,symbol:o.symbol,q:o.q||null,score:Number.isFinite(o.score)?o.score:null,seenAt:Date.now()});
+}
+function renderHomeMarketWatch(active){
+ const el=document.getElementById("homeMarketWatch");if(!el)return;
+ const now=Date.now(),used=new Set(active.map(o=>o.symbol));
+ const observations=[..._homeObservations.values()].filter(o=>!used.has(o.symbol)&&now-o.seenAt<=120000&&o.q&&quoteQuality(o.q,now/1000).ok&&Number(o.q.regularMarketPrice)>0&&["HAUSSIER","BAISSIER"].includes(o.bias));
+ const rank=(a,b)=>Math.abs((b.score??50)-50)-Math.abs((a.score??50)-50)||b.seenAt-a.seenAt;
+ const needed=Math.max(0,6-active.length),chosen=[];
+ const dirs=["HAUSSIER","BAISSIER"].sort((a,b)=>active.filter(o=>o.bias===a).length-active.filter(o=>o.bias===b).length);
+ const limit=Math.max(needed,dirs.some(d=>!active.some(o=>o.bias===d))?1:0);
+ for(const d of dirs){if(chosen.length>=limit)break;const o=observations.filter(o=>o.bias===d).sort(rank)[0];if(o)chosen.push(o);}
+ for(const o of observations.sort(rank)){if(chosen.length>=limit)break;if(!chosen.includes(o))chosen.push(o);}
+ const signature=JSON.stringify(chosen.map(o=>[o.symbol,o.bias,o.q.regularMarketPrice,o.q.regularMarketTime,o.q.regularMarketChangePercent]));
+ if(el._signature===signature)return;el._signature=signature;el.hidden=!chosen.length;
+ if(!chosen.length){el.innerHTML="";return;}
+ el.innerHTML='<div style="font-size:10px;font-weight:800;letter-spacing:1px;color:#a8b8d8;text-align:center;margin-bottom:8px">MARCHÉS À SURVEILLER · PAS DE SIGNAL D’ENTRÉE</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">'+chosen.map(o=>{
+  const color=o.bias==="HAUSSIER"?"#00ff88":"#ff3b6b",q=o.q;
+  return '<div style="border:1px solid '+color+'88;border-radius:12px;padding:9px 5px;text-align:center;background:'+color+'0b;overflow-wrap:anywhere"><div style="font-weight:800;font-size:10px;color:'+color+'">'+(o.bias==="HAUSSIER"?"HAUSSIER · SURVEILLANCE":"BAISSIER · SURVEILLANCE")+'</div><div style="font-weight:700;font-size:12px;color:#e8eefc">'+esc(o.name)+'</div><div style="font-size:11px;color:#e8eefc">'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+opportunityChangeColor(q.regularMarketChangePercent)+'">'+esc(opportunityChangeLabel(q.regularMarketChangePercent))+'</span></div><div style="font-size:9px;color:#a8b8d8">Cotation '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div><div style="font-size:9px;color:#a8b8d8">Entrée non validée</div></div>';
+ }).join("")+'</div>';
 }
 function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
  const bar=document.getElementById("smartBar");if(!bar)return;
@@ -2772,6 +2806,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
  }
+ renderHomeMarketWatch(pool);
  const empty=bar.querySelector("[data-pgi-empty]");if(empty)empty.textContent=_smartCandidates.length?(_smartCandidates.length+" scénario(s) technique(s) écarté(s) après coûts ou contrôle du risque. Recherche automatique en cours."):_oppBusy?"Recherche automatique en cours…":"Aucun signal encore valide. Nouvelle analyse automatique programmée.";
  const buys=pool.filter(o=>o.direction==="ACHAT").length,sells=pool.filter(o=>o.direction==="VENTE").length;
  const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" opportunité(s) · "+buys+" achat(s) / "+sells+" vente(s)"+(buys===0?" · Recherche haussière en cours":sells===0?" · Recherche baissière en cours":"")+" · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Aucun signal confirmé actuellement · "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;}
