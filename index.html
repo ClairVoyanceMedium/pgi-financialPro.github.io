@@ -2928,7 +2928,6 @@ function renderHomeMarketWatch(active){
 }
 let _homeDisplayRotation={at:0,turn:0,keys:"",offset:0};
 function rotateHomeOpportunities(ranked,now=Date.now()){
- if(!ranked.length)return [];
  const keys=ranked.map(o=>o.symbol).sort().join("|");
  const period=30000;
  if(!_homeDisplayRotation.at){_homeDisplayRotation.at=now;}
@@ -2937,6 +2936,7 @@ function rotateHomeOpportunities(ranked,now=Date.now()){
   _homeDisplayRotation.at=now;
  }
  _homeDisplayRotation.keys=keys;
+ if(!ranked.length)return [];
  const group=direction=>ranked.filter(o=>o.direction===direction);
  const rotate=items=>{if(items.length<2)return items;const offset=_homeDisplayRotation.turn%items.length;return [...items.slice(offset),...items.slice(0,offset)];};
  const buys=rotate(group("ACHAT")),sells=rotate(group("VENTE")),result=[];
