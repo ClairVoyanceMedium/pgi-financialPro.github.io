@@ -228,7 +228,7 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
 .cal-date-btn.active{background:rgba(0,212,255,.13);border-color:#00d4ff;color:#00d4ff}
 @keyframes neonPulseViolet{0%,100%{text-shadow:0 0 8px rgba(216,180,254,.9),0 0 20px rgba(216,180,254,.5),0 0 40px rgba(216,180,254,.2);opacity:1}50%{text-shadow:0 0 16px rgba(216,180,254,1),0 0 40px rgba(216,180,254,.8),0 0 80px rgba(216,180,254,.4);opacity:.85}}
 /* Layout is fluid on phones, foldables, tablets and desktops. */
-#app{width:100%;max-width:1600px;min-width:0;margin-inline:auto;min-height:100vh;min-height:100dvh}
+#app{width:100%;max-width:none;min-width:0;margin:0;min-height:100vh;min-height:100dvh}
 /* Responsive readability overrides */
 #chartStatsBar>div:first-child{flex-wrap:wrap;gap:8px}
 #chartStatsBar>div:nth-child(2){display:grid!important;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:7px!important}
@@ -302,7 +302,7 @@ input,select,textarea{max-width:100%}
  .clocks-section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  .clocks-row-bottom{grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(0,3fr)}
  .nav-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
- #smartBar{grid-template-columns:repeat(6,minmax(0,1fr))}
+ #smartBar{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
  .scan-card-section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:10px;align-items:start}
  .scan-card-section>.opp-pro-card{margin-bottom:0}
  #chartCanvas{height:clamp(340px,50vh,650px)!important}
@@ -315,6 +315,30 @@ input,select,textarea{max-width:100%}
 }
 @media(prefers-reduced-motion:reduce){
  .screen.active,.app-title,.clock-status.open,.opp-band-wrap,.app-header [style*="neonPulseViolet"]{animation:none!important}
+}
+
+
+/* Live viewport adaptation, including fold/unfold, split screen and desktop resizing. */
+html,body{width:100%;max-width:100%;min-width:0}
+html{scrollbar-gutter:auto}
+#app{width:100%;max-width:100%;min-width:0}
+#app>.screen{width:100%;min-width:0;max-width:100%}
+#homeScreen .app-header{width:100%}
+#smartBar{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+#smartBar>button,#homeMarketWatch>div:nth-child(2)>div{min-width:0;overflow-wrap:anywhere}
+#homeMarketWatch>div:nth-child(2){grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))!important}
+.clocks-row,.clocks-row-bottom,.clocks-section,.nav-grid{min-width:0;width:100%}
+.clock-card svg{flex-shrink:0;max-width:100%;height:auto}
+#chartCanvas,#rsiCanvas,#macdCanvas,#stochCanvas{width:100%;min-width:0;max-width:100%;overflow:hidden}
+@media(min-width:480px) and (max-width:999px){
+ #smartBar{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+ .clocks-row-bottom{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+}
+@media(min-width:1000px){
+ #smartBar{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+}
+@media(max-width:350px){
+ #smartBar,#homeMarketWatch>div:nth-child(2){grid-template-columns:minmax(0,1fr)!important}
 }
 
 </style>
@@ -3700,7 +3724,7 @@ function destroySubCharts(){
 
 function makeSubChart(LWC,cId,h=100){
   const el=document.getElementById(cId);if(!el)return null;el.style.display="block";el.innerHTML="";
-  return LWC.createChart(el,{width:el.offsetWidth||window.innerWidth-24,height:h,layout:{background:{type:"solid",color:"rgba(4,6,14,.99)"},textColor:"#6b7a99"},grid:{vertLines:{color:"rgba(255,255,255,.03)"},horzLines:{color:"rgba(255,255,255,.03)"}},rightPriceScale:{borderColor:"rgba(255,255,255,.06)"},timeScale:{borderColor:"rgba(255,255,255,.06)",timeVisible:true},crosshair:{mode:1},handleScroll:true,handleScale:true});
+  return LWC.createChart(el,{autoSize:true,width:Math.max(1,el.clientWidth||el.offsetWidth||window.innerWidth-24),height:h,layout:{background:{type:"solid",color:"rgba(4,6,14,.99)"},textColor:"#6b7a99"},grid:{vertLines:{color:"rgba(255,255,255,.03)"},horzLines:{color:"rgba(255,255,255,.03)"}},rightPriceScale:{borderColor:"rgba(255,255,255,.06)"},timeScale:{borderColor:"rgba(255,255,255,.06)",timeVisible:true},crosshair:{mode:1},handleScroll:true,handleScale:true});
 }
 function renderChart(candles){
   const requestId=_chartRequest;
@@ -3714,7 +3738,7 @@ function renderChart(candles){
       destroySubCharts();
       const sorted=candles.slice().sort((a,b)=>a.time-b.time);
       const closes=sorted.map(c=>c.close),times=sorted.map(c=>c.time);
-      chartInstance=LWC.createChart(container,{width:container.offsetWidth||window.innerWidth-24,height:340,layout:{background:{type:"solid",color:"rgba(4,6,14,.99)"},textColor:"#6b7a99"},grid:{vertLines:{color:"rgba(255,255,255,.038)"},horzLines:{color:"rgba(255,255,255,.038)"}},crosshair:{mode:LWC.CrosshairMode.Normal,vertLine:{color:"rgba(0,212,255,.38)",labelBackgroundColor:"#0a1020"},horzLine:{color:"rgba(0,212,255,.28)",labelBackgroundColor:"#0a1020"}},rightPriceScale:{borderColor:"rgba(255,255,255,.07)",textColor:"#6b7a99"},timeScale:{borderColor:"rgba(255,255,255,.07)",textColor:"#6b7a99",timeVisible:true,secondsVisible:chartCurrentTF==="1min"},handleScroll:true,handleScale:true});
+      chartInstance=LWC.createChart(container,{autoSize:true,width:Math.max(1,container.clientWidth||container.offsetWidth||window.innerWidth-24),height:340,layout:{background:{type:"solid",color:"rgba(4,6,14,.99)"},textColor:"#6b7a99"},grid:{vertLines:{color:"rgba(255,255,255,.038)"},horzLines:{color:"rgba(255,255,255,.038)"}},crosshair:{mode:LWC.CrosshairMode.Normal,vertLine:{color:"rgba(0,212,255,.38)",labelBackgroundColor:"#0a1020"},horzLine:{color:"rgba(0,212,255,.28)",labelBackgroundColor:"#0a1020"}},rightPriceScale:{borderColor:"rgba(255,255,255,.07)",textColor:"#6b7a99"},timeScale:{borderColor:"rgba(255,255,255,.07)",textColor:"#6b7a99",timeVisible:true,secondsVisible:chartCurrentTF==="1min"},handleScroll:true,handleScale:true});
       if(chartCurrentType==="candlestick"){chartSeries=chartInstance.addCandlestickSeries({upColor:"#00ff88",downColor:"#ff3b6b",borderUpColor:"#00ff88",borderDownColor:"#ff3b6b",wickUpColor:"rgba(0,255,136,.65)",wickDownColor:"rgba(255,59,107,.65)"});chartSeries.setData(sorted);}
       else if(chartCurrentType==="line"){chartSeries=chartInstance.addLineSeries({color:"#00d4ff",lineWidth:2});chartSeries.setData(sorted.map(c=>({time:c.time,value:c.close})));}
       else{chartSeries=chartInstance.addBarSeries({upColor:"#00ff88",downColor:"#ff3b6b"});chartSeries.setData(sorted);}
