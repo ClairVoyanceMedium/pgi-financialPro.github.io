@@ -2125,6 +2125,20 @@ function expirePGISignals(){
 setInterval(()=>{expirePGISignals();renderAutoScanner();if(!document.hidden&&document.getElementById("scannerScreen")?.classList.contains("active")){syncScannerJournal();if(!_scannerBusy&&(_scannerPending||Date.now()-_scannerLast>=90000)){if(_scanMode==="auto")runScanPro(true);else if(_scannerStarted)runScanPro();}}},10000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)expirePGISignals();});
 
+// Short explanation from the confirmed technical evidence, not an invented news catalyst.
+function opportunityReason(o,p=tradingPlan(o)){
+ if(!p||!["ACHAT","VENTE"].includes(p.direction))return "";
+ const side=p.direction==="ACHAT"?"haussière":"baissière";
+ const reasons=(Array.isArray(o.raisons)?o.raisons:[]).filter(r=>typeof r==="string");
+ const intraday=reasons.find(r=>/^Confirmation 5 min : tendance 30 min et (90 min|2 h) concordante/.test(r));
+ const ret30=o.expert?.ret30,ret90=o.expert?.ret90;
+ const sign=p.direction==="ACHAT"?1:-1;
+ const confirmed=intraday||(o.expert?.ok&&Number.isFinite(ret30)&&Number.isFinite(ret90)&&sign*ret30>0&&sign*ret90>0);
+ const trend=confirmed?"Tendance "+side+" confirmée sur 30 min et "+(intraday?.includes("2 h")?"2 h":"90 min"):"Scénario "+side+" validé techniquement";
+ const risk=planCostRisk(p);
+ const rr=Number.isFinite(risk?.netRR)&&risk.netRR>0?" ; gain/risque net "+risk.netRR.toFixed(2).replace(".",",")+":1":"";
+ return trend+rr+".";
+}
 function renderOppPro(o){
   const p=o.observation?null:tradingPlan(o),dir=p?o.direction:"ATTENTE";
   const dirLabel=dir==="ATTENTE"?"ATTENTE":(dir==="VENTE"?"VENTE / SHORT":dir);
@@ -2149,6 +2163,7 @@ function renderOppPro(o){
         <div style="font-size:13px;font-weight:700;color:#a8b8d8">${cardScore} <span style="font-size:9px">score technique</span>${o.benter?`<div style="font-size:11px;color:#ff806d">Est. direction J+1 : ${Math.round(o.benterP*100)}%</div>`:""}</div>
       </div>
     </div>
+    ${p?`<div style="font-size:11px;line-height:1.45;color:#dce7f8;margin:0 0 9px;overflow-wrap:anywhere"><b style="color:${dc}">Pourquoi ?</b> ${esc(opportunityReason(o,p))}</div>`:""}
     ${convW!=null?`<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:9.5px;color:#6b7a99;margin-bottom:3px"><span>Conviction du signal</span><span style="color:${convC};font-weight:700">${convW}/100</span></div><div class="conviction-bar"><div class="conviction-fill" style="width:${convW}%;background:linear-gradient(90deg,${convC}88,${convC})"></div></div></div>`:""}
     <div class="scan-card-values" style="display:grid;gap:5px;margin-bottom:10px">
       <div style="text-align:center;padding:7px 4px;background:rgba(255,255,255,.03);border-radius:8px">
@@ -2622,6 +2637,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   btn.style.cssText="flex:1;min-width:calc(30% - 5px);max-width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;"+"background:"+color+"0d;border:1px solid "+color+"66;border-radius:14px;padding:10px 6px;cursor:pointer;font-family:inherit;box-shadow:0 0 10px "+color+"20;transition:.15s";
   const compactLabel=active?(x.direction==="ACHAT"?"▲ SCÉNARIO ACHAT":"▼ SCÉNARIO VENTE"):bias==="HAUSSIER"?"BIAIS HAUSSIER":bias==="BAISSIER"?"BIAIS BAISSIER":bias==="INDISPONIBLE"?"INDISP.":"NEUTRE";
   btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+color+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#e8eefc;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:9.5px;color:'+color+';font-family:monospace;font-weight:600">'+(x.prob==null?"—":x.prob+"/100")+' · score technique</span><div style="width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0"></div><span style="font-size:8.5px;color:#6b7a99;text-align:center;line-height:1.3">'+(active?'<span style="color:#00ff88">'+money(x.target)+'</span> / <span style="color:#ff3b6b">'+money(x.stop)+'</span>':!x.q?"Cours indisponible":!fresh?"Cours non récent":!x.macro?.ok?"Risque macro":"Seuil non atteint")+'</span><span style="font-size:8px;color:#6b7a99;font-style:italic">'+(active?"Entrée avant "+planTime(plan.entryUntil):"Pas d’ordre confirmé")+'</span>';
+  const why=opportunityReason(x,plan);if(why){const line=document.createElement("span");line.style.cssText="font-size:9.5px;line-height:1.35;color:#c3d1e8;text-align:center;max-width:100%;overflow-wrap:anywhere";line.textContent="Pourquoi ? "+why;btn.appendChild(line);}
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
  const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" scénario(s) actif(s) · "+planTime(Date.now()):"Analyse automatique";diag.title=diagnostic+" · "+_serverSignalStatus;}
