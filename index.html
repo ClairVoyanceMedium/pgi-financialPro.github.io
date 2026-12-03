@@ -208,6 +208,13 @@ input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
 .opp-pro-card.buy{border-color:rgba(0,255,136,.45);background:rgba(0,255,136,.03)}
 .opp-pro-card.sell{border-color:rgba(255,59,107,.45);background:rgba(255,59,107,.03)}
 .opp-pro-card.wait{border-color:rgba(255,242,0,.3)}
+#scannerScreen .opp-pro-card.scan-benter{border-color:rgba(255,128,109,.85);background:rgba(255,128,109,.035);box-shadow:0 0 10px rgba(255,128,109,.08)}
+#scannerScreen .opp-pro-card.scan-classic{border-color:rgba(0,255,136,.65);box-shadow:0 0 10px rgba(0,255,136,.06)}
+#scannerScreen .opp-pro-card.scan-observation{border-color:#42516a;background:rgba(8,13,24,.96)}
+#scannerScreen .scan-card-section{display:flex;flex-direction:column;gap:3px;min-width:0}
+#scannerScreen .scan-card-section .opp-pro-card{width:100%;box-sizing:border-box}
+#scannerScreen .opp-pro-card .scan-card-values{grid-template-columns:repeat(4,minmax(0,1fr));overflow-wrap:anywhere}
+@media(max-width:370px){#scannerScreen .opp-pro-card .scan-card-values{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .conviction-bar{height:6px;border-radius:3px;background:rgba(255,255,255,.06);overflow:hidden;margin-top:6px}
 .conviction-fill{height:100%;border-radius:3px;transition:.6s ease}
 .note-card{background:rgba(10,16,28,.92);border:1px solid #1c2d48;border-radius:14px;padding:14px;margin-bottom:11px;transition:.2s}
@@ -1992,7 +1999,7 @@ function rememberScannerObservation(o){
 function scannerWatchHTML(plans){
  const now=Date.now(),active=new Set(plans.map(o=>o.symbol)),list=[..._scannerObservations.values()].filter(o=>!active.has(o.symbol)&&(!_scannerAllowed||_scannerAllowed.has(o.symbol))&&now-o.seenAt<=300000).sort((a,b)=>Number(quoteQuality(b.q).ok)-Number(quoteQuality(a.q).ok)||(Number(b.prob)||0)-(Number(a.prob)||0)).slice(0,Math.max(0,10-plans.length));
  if(!list.length)return "";
- return '<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:#a8b8d8">SURVEILLANCE · AUCUN ORDRE</div><div class="small">Instruments observés, distincts des opportunités confirmées. Les cours différés ou séances fermées ne sont pas des signaux.</div>'+list.map(o=>{const q=quoteQuality(o.q),reason=!q.ok?q.reason:!o.macro?.ok?(o.macro?.reasons||[]).find(x=>/incomplet|non confirm|risque élevé|proche ou horaire/i.test(x))||"Risque macro":o.expert?.reason||"Confirmation approfondie en attente";return '<div class="card small" style="margin:5px 0;border-left:3px solid #6b7a99"><b>'+esc(o.name||o.symbol)+'</b> · '+esc(o.symbol)+'<div>'+esc(money(o.q.regularMarketPrice))+' · '+esc(planTime(Number(o.q.regularMarketTime)*1000))+' · '+esc(q.source)+'</div><div style="color:#a8b8d8">ATTENTE · '+esc(reason)+'</div></div>';}).join("");
+ return '<div class="scan-card-section">'+list.map(o=>{const q=quoteQuality(o.q),reason=!q.ok?q.reason:!o.macro?.ok?(o.macro?.reasons||[]).find(x=>/incomplet|non confirm|risque élevé|proche ou horaire/i.test(x))||"Risque macro":o.expert?.reason||"Confirmation approfondie en attente";return renderOppPro({...o,observation:true,benter:false,sharedPlan:null,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",price:Number(o.q.regularMarketPrice),raisons:[reason,"Observation uniquement. Aucun ordre confirmé."]});}).join("")+'</div>';
 }
 function rememberScannerPlan(x){if(tradingPlan(x))_scannerPlans.set(x.symbol,x);}
 function validScannerPlans(){for(const [s,x] of _scannerPlans)if(!tradingPlan(x))_scannerPlans.delete(s);return [..._scannerPlans.values()];}
@@ -2080,7 +2087,7 @@ async function runScanPro(automatic=false){
     if(status) status.textContent = benter.length+" Benter · "+strong.length+" classique(s) · "+quotes.length+"/"+markets.length+" cours · univers "+fullUniverse.length;
     _scannerDiagnostic=(mode==="auto"?SCAN_FILTER_LABELS[filter]:"Personnalisé")+" · "+coverage;
     renderAutoScanner();
-    res.innerHTML='<details class="card small"><summary>Diagnostic du dernier cycle</summary>'+esc(coverage)+'</details><div class="small" style="color:#6b7a99">Objectif : 10 instruments distincts si les conditions réelles le permettent. Les cartes expirées ou non confirmées ne sont pas affichées.</div>';
+    res.innerHTML='<details class="card small"><summary>Diagnostic du dernier cycle</summary>'+esc(coverage)+'</details>';
     showOpportunityFlash(benter.find(o=>flashDetails(o))||strong.find(o=>flashDetails(o)));
   }catch(e){
     if(current())res.innerHTML=`<div class='card'><div class='error'>Erreur : ${esc(e.message)}</div></div>`;
@@ -2111,30 +2118,34 @@ setInterval(()=>{expirePGISignals();renderAutoScanner();if(!document.hidden&&doc
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)expirePGISignals();});
 
 function renderOppPro(o){
-  const p=tradingPlan(o),dir=p?o.direction:"ATTENTE";
-  const dirLabel=dir==="ATTENTE"?(o.bias&&o.bias!=="NEUTRE"?"BIAIS "+o.bias:"NEUTRE"):(dir==="VENTE"?"VENTE / SHORT":dir);
-  const up = dir==="ACHAT"||(dir==="ATTENTE"&&o.bias==="HAUSSIER");
-  const down = dir==="VENTE"||(dir==="ATTENTE"&&o.bias==="BAISSIER");
+  const p=o.observation?null:tradingPlan(o),dir=p?o.direction:"ATTENTE";
+  const dirLabel=dir==="ATTENTE"?"ATTENTE":(dir==="VENTE"?"VENTE / SHORT":dir);
+  const up = dir==="ACHAT";
+  const down = dir==="VENTE";
   const dc = up?"#00ff88":down?"#ff3b6b":"#fff200";
   const cls = up?"buy":down?"sell":"wait";
+  const cardKind=p?(o.benter?"scan-benter":"scan-classic"):"scan-observation";
+  const cardTime=p?.quoteAt||(Number.isFinite(Number(o.q?.regularMarketTime))?Number(o.q.regularMarketTime)*1000:null);
+  const cardScore=Number.isFinite(o.prob)?o.prob+" / 100":"—";
   const convW = Number.isFinite(o.conviction)?Math.round(o.conviction):null;
   const convC = convW >= 70 ? "#00ff88" : convW >= 50 ? "#fff200" : "#ff3b6b";
-  return `<div class="opp-pro-card ${cls}" ${dir!=="ATTENTE"&&p?`data-pgi-expiry="${p.entryUntil}"`:""}>
+  return `<div class="opp-pro-card ${cls} ${cardKind}" ${dir!=="ATTENTE"&&p?`data-pgi-expiry="${p.entryUntil}"`:""}>
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
       <div>
         <div style="font-size:13.5px;font-weight:800;color:#e8eefc">${esc(o.name)}</div>
         <div style="font-size:10px;color:#6b7a99;margin-top:1px">${esc(o.symbol)} · ${esc(o.category||"")} ${o.benter?" · BENTER J+1":""}</div>
+        <div style="font-size:10px;color:#a8b8d8;margin-top:3px">${cardTime&&cardTime>0?esc(flashDate(cardTime)):"Cotation non horodatée"}</div>
       </div>
       <div style="text-align:right;flex-shrink:0">
         <div style="font-size:20px;font-weight:800;color:${dc};font-family:'JetBrains Mono',monospace;text-shadow:0 0 10px ${dc};overflow-wrap:anywhere;max-width:180px">${dirLabel}</div>${dir==="ATTENTE"?`<div style="font-size:10px;color:#fff200">PAS D’ORDRE CONFIRMÉ</div>`:""}
-        <div style="font-size:13px;font-weight:700;color:#a8b8d8">${o.prob}/100 <span style="font-size:9px">score indicatif · expérimental</span>${o.benter?`<div style="font-size:11px;color:#ff806d">Est. direction J+1 : ${Math.round(o.benterP*100)}%</div>`:""}</div>
+        <div style="font-size:13px;font-weight:700;color:#a8b8d8">${cardScore} <span style="font-size:9px">score indicatif · expérimental</span>${o.benter?`<div style="font-size:11px;color:#ff806d">Est. direction J+1 : ${Math.round(o.benterP*100)}%</div>`:""}</div>
       </div>
     </div>
     ${convW!=null?`<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:9.5px;color:#6b7a99;margin-bottom:3px"><span>Conviction du signal</span><span style="color:${convC};font-weight:700">${convW}/100</span></div><div class="conviction-bar"><div class="conviction-fill" style="width:${convW}%;background:linear-gradient(90deg,${convC}88,${convC})"></div></div></div>`:""}
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:10px">
+    <div class="scan-card-values" style="display:grid;gap:5px;margin-bottom:10px">
       <div style="text-align:center;padding:7px 4px;background:rgba(255,255,255,.03);border-radius:8px">
-        <div style="font-size:8.5px;color:#6b7a99;margin-bottom:2px">PRIX</div>
-        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:#e8eefc">${money(o.price)}</div>
+        <div style="font-size:8.5px;color:#6b7a99;margin-bottom:2px">${o.sharedPlan?"COURS DE RÉF.":"PRIX"}</div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:#e8eefc">${money(o.sharedPlan?p?.entry:o.price)}</div>
       </div>
       <div style="text-align:center;padding:7px 4px;background:rgba(255,255,255,.03);border-radius:8px">
         <div style="font-size:8.5px;color:#6b7a99;margin-bottom:2px">ENTRÉE</div>
@@ -2157,7 +2168,7 @@ function renderOppPro(o){
     </div>
     ${tradingPlanHTML(p)}
     <div style="display:flex;flex-direction:column;gap:3px">
-      ${o.raisons.slice(0,9).map(r=>`<div style="display:flex;gap:6px;font-size:11px;color:#a8b8d8;padding:4px 7px;background:rgba(255,255,255,.022);border-radius:6px;border-left:2px solid ${dc}66"><span style="color:${dc};flex-shrink:0">›</span>${esc(r)}</div>`).join("")}
+      ${(o.raisons||[]).slice(0,9).map(r=>`<div style="display:flex;gap:6px;font-size:11px;color:#a8b8d8;padding:4px 7px;background:rgba(255,255,255,.022);border-radius:6px;border-left:2px solid ${dc}66"><span style="color:${dc};flex-shrink:0">›</span>${esc(r)}</div>`).join("")}
     </div>
     <div style="margin-top:8px;display:flex;gap:6px">
       <button onclick="document.getElementById('chartSymbolInput').value='${esc(o.symbol)}';showScreen('charts')" class="btn btn-cyan" style="padding:5px 10px;font-size:10.5px;flex:1">📈 Graphique</button>
@@ -2548,10 +2559,11 @@ function renderAutoScanner(){
  if(signature===_autoScannerSignature)return;_autoScannerSignature=signature;
  const heading=(t,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+t+'</div>';
  const empty=t=>'<div class="card small">'+esc(t)+'</div>';
- el.innerHTML=heading("LIVE SCAN · FLUX INDÉPENDANT","#00ff88")+'<div class="small" style="color:#a8b8d8;margin-bottom:8px">'+plans.length+' signal(aux) confirmé(s) · objectif 10 si admissibles · '+(_scannerBusy?'analyse en cours':'actualisation automatique')+' · '+esc(_scannerDiagnostic)+'</div>'+
- heading("SCAN LIVE BENTER","#ff806d")+(benter.length?benter.map(renderOppPro).join(""):empty("Aucun signal Benter qualifié actuellement."))+
- heading("SCAN LIVE CLASSIQUE","#00ff88")+(classic.length?classic.map(renderOppPro).join(""):empty("Aucun scénario classique frais confirmé actuellement. Analyse automatique en cours."))+
- watch+'<div class="small" style="color:#6b7a99;margin:8px 0">Flux indépendant de l’accueil. Aucun signal forcé. Scores techniques, non probabilités de gain.</div>'+performanceHTML();
+ const watchOpen=el.querySelector?.("#scanWatchDetails")?.open===true,perfOpen=el.querySelector?.("#scanPerfDetails")?.open===true;
+ el.innerHTML=heading("SCAN LIVE BENTER","#ff806d")+(benter.length?'<div class="scan-card-section">'+benter.map(renderOppPro).join("")+'</div>':empty("Aucune carte Benter validée disponible."))+
+ heading("SCAN LIVE CLASSIQUE","#00ff88")+(classic.length?'<div class="scan-card-section">'+classic.map(renderOppPro).join("")+'</div>':empty(_scannerBusy?"Recherche de signaux en cours…":"Aucune opportunité active confirmée."))+
+ (watch?'<details id="scanWatchDetails" class="card" '+(watchOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Cartes de surveillance (facultatif, aucun ordre)</summary>'+watch+'</details>':"")+
+ '<details id="scanPerfDetails" class="card" '+(perfOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Statistiques du superviseur quantitatif</summary>'+performanceHTML()+'</details>';
 }
 // Prefer markets with recently usable prices while reserving exploration across all asset classes.
 function homeMarketBatch(universe,retained,limit){
