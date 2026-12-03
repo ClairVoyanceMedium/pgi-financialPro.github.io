@@ -1361,37 +1361,51 @@ async function translateBatch(texts, onEach){
 }
 
 let _homeNewsBusy=false,_homeNewsTimer=null;
+const HOME_NEWS_CACHE="pgi_home_news_cache_v2";
+function homeNewsArticles(raw){
+ const seen=new Set(),now=Date.now();
+ return (Array.isArray(raw)?raw:[]).filter(a=>a&&typeof a.title==="string"&&a.title.trim()&&Number.isFinite(Date.parse(a.pub))&&now-Date.parse(a.pub)>=-120000&&now-Date.parse(a.pub)<=48*3600000).sort((a,b)=>Date.parse(b.pub)-Date.parse(a.pub)).filter(a=>{const k=a.title.toLowerCase().trim();if(seen.has(k))return false;seen.add(k);return true;}).slice(0,50);
+}
+function displayHomeNews(list,articles){
+ const signature=JSON.stringify(articles.map(a=>[a.title,a.displayTitle,a.pub,a.source,a.riskScore,a.link]));
+ if(list._newsSignature===signature&&list._newsTrack){
+  for(const el of list.querySelectorAll("[data-news-age]"))el.textContent=timeAgo(articles[Number(el.dataset.newsAge)].pub);
+  startNewsAutoScroll();return;
+ }
+ const html=articles.map((a,i)=>{const risk=Number(a.riskScore),dc=risk>=65?"#ff3b6b":risk>=35?"#fff200":"#a8b8d8";return `<div class="news-item" data-news-index="${i}"><div class="news-item-icon">${newsIcon(a.title)}</div><div class="news-item-body"><div class="news-item-title">${esc(a.displayTitle||a.title)}</div><div style="display:flex;align-items:center;gap:5px;margin-top:2px"><span style="font-size:9.5px;color:#6b7a99">${esc(a.source||"")} · <span data-news-age="${i}">${esc(timeAgo(a.pub))}</span></span><span style="font-size:9px;font-weight:800;color:${dc}">${Number.isFinite(risk)?"Risque "+risk+"/100":"Risque —"}</span></div></div><div class="news-item-arrow">›</div></div>`;}).join("");
+ installNewsRows(list,articles,html,signature);
+ list._newsArticles=articles;
+}
 async function loadNewsPanel(){
- clearTimeout(_homeNewsTimer);if(_homeNewsBusy)return;
+ if(_homeNewsBusy)return;
+ clearTimeout(_homeNewsTimer);
  const list=document.getElementById("newsList");if(!list)return;
- if(document.hidden){_homeNewsTimer=setTimeout(loadNewsPanel,300000);return;}
+ if(document.hidden){_homeNewsTimer=setTimeout(loadNewsPanel,60000);return;}
  _homeNewsBusy=true;let nextDelay=300000;
  try{
-  const d=await api("/terminal/global-news",{signal:AbortSignal.timeout(20000)});
-  const seen=new Set(),articles=(Array.isArray(d.articles)?d.articles:[]).filter(a=>a.title&&Number.isFinite(Date.parse(a.pub))&&Date.now()-Date.parse(a.pub)>=-120000&&Date.now()-Date.parse(a.pub)<=48*3600000).sort((a,b)=>Date.parse(b.pub)-Date.parse(a.pub)).filter(a=>{const k=a.title.toLowerCase().trim();if(seen.has(k))return false;seen.add(k);return true;}).slice(0,50);
-  if(!articles.length){
-   stopNewsAutoScroll(list);list._newsResize?.disconnect();list._newsTrack=null;list._newsGroup=null;list._newsCopy=null;list._newsCycle=0;list._newsSignature=null;
-   list.innerHTML="<div class='loading'>Aucune actualité récente reçue</div>";return;
+  if(!list._newsTrack){
+   let saved=null;try{saved=JSON.parse(localStorage.getItem(HOME_NEWS_CACHE)||"null");}catch{}
+   const cached=homeNewsArticles(saved?.articles);
+   if(cached.length){displayHomeNews(list,cached);list.title="Dernières actualités reçues — actualisation en cours";}
   }
-  // Traductions avant affichage : aucune variation de hauteur asynchrone.
-  await Promise.all(articles.map(async(a,i)=>{a.displayTitle=a.title_fr||(i<12?await translateToFR(a.title):a.title);}));
+  const d=await api("/terminal/global-news",{cache:"no-store",signal:AbortSignal.timeout(25000)});
+  const articles=homeNewsArticles(d.articles);
+  if(!articles.length)throw Error("Aucune actualité récente reçue");
+  // A slow external translation service must never prevent news display.
+  for(const a of articles)a.displayTitle=a.title_fr||TRANS_CACHE.get(a.title)||a.title;
+  const jobs=articles.slice(0,12).filter(a=>!a.title_fr&&!TRANS_CACHE.has(a.title)).map(a=>translateToFR(a.title).then(t=>{a.displayTitle=t;}).catch(()=>{}));
+  await Promise.race([Promise.allSettled(jobs),new Promise(resolve=>setTimeout(resolve,1500))]);
   if(!list.isConnected)return;
-  // Ne pas reconstruire le flux sous le doigt pendant une lecture manuelle.
   if(list._interacting){nextDelay=10000;return;}
-  const signature=JSON.stringify(articles.map(a=>[a.title,a.displayTitle,a.pub,a.source,a.riskScore,a.link]));
-  if(list._newsSignature===signature&&list._newsTrack){
-    for(const el of list.querySelectorAll("[data-news-age]"))el.textContent=timeAgo(articles[Number(el.dataset.newsAge)].pub);
-    startNewsAutoScroll();
-  }else{
-  const html=articles.map((a,i)=>{const risk=Number(a.riskScore),dc=risk>=65?"#ff3b6b":risk>=35?"#fff200":"#a8b8d8";return `<div class="news-item" data-news-index="${i}"><div class="news-item-icon">${newsIcon(a.title)}</div><div class="news-item-body"><div class="news-item-title">${esc(a.displayTitle)}</div><div style="display:flex;align-items:center;gap:5px;margin-top:2px"><span style="font-size:9.5px;color:#6b7a99">${esc(a.source||"")} · <span data-news-age="${i}">${esc(timeAgo(a.pub))}</span></span><span style="font-size:9px;font-weight:800;color:${dc}">${Number.isFinite(risk)?"Risque "+risk+"/100":"Risque —"}</span></div></div><div class="news-item-arrow">›</div></div>`;}).join("");
-    installNewsRows(list,articles,html,signature);
-  }
+  displayHomeNews(list,articles);
+  try{localStorage.setItem(HOME_NEWS_CACHE,JSON.stringify({savedAt:Date.now(),articles:articles.map(a=>({title:a.title,displayTitle:a.displayTitle,pub:a.pub,source:a.source,riskScore:a.riskScore,link:a.link}))}));}catch{}
   list.removeAttribute("title");
  }catch(e){
-  if(list._newsTrack){list.title="Dernières actualités reçues : actualisation indisponible, nouvelle tentative automatique";}
-  else list.innerHTML="<div class='loading'>Actualités indisponibles — nouvelle tentative automatique</div>";
- }
- finally{_homeNewsBusy=false;_homeNewsTimer=setTimeout(loadNewsPanel,nextDelay);}
+  nextDelay=15000;
+  const valid=homeNewsArticles(list._newsArticles);
+  if(valid.length){if(valid.length!==list._newsArticles.length)displayHomeNews(list,valid);list.title="Dernières actualités reçues — actualisation indisponible, nouvelle tentative";}
+  else {stopNewsAutoScroll(list);list._newsResize?.disconnect();list._newsTrack=null;list._newsGroup=null;list._newsCopy=null;list._newsCycle=0;list._newsSignature=null;list._newsArticles=[];list.innerHTML="<div class='loading'>Actualités indisponibles — nouvelle tentative automatique</div>";}
+ }finally{_homeNewsBusy=false;_homeNewsTimer=setTimeout(loadNewsPanel,nextDelay);}
 }
 
 // ══════════════════════════════════════════════════
@@ -2567,7 +2581,7 @@ async function syncServerHomePlans(){
   const dialog=document.getElementById("pgiPlanDetail");if(dialog?.dataset.pgiShared==="1"){const latest=next.get(dialog.dataset.pgiSymbol);if(!latest||String(latest.sharedPlan.quoteAt)!==dialog.dataset.pgiQuote){dialog.removeAttribute("data-pgi-expiry");dialog.innerHTML='<div style="color:#fff200">Signal retiré ou remplacé. Nouvelle validation nécessaire.</div><button class="btn" data-close>Fermer</button>';dialog.querySelector("[data-close]").onclick=()=>dialog.remove();}}
   _serverSignalErrors=0;_serverSignalStatus="Accueil autonome : "+next.size+" signal(aux) serveur · "+planTime(d.asOf);
  }catch(e){_serverSignalErrors++;_serverSignalStatus="Journal central : synchronisation indisponible";}
- finally{_serverSignalFlight=null;updateSmartBar(validHomePlans(),_homeDiagnostic);_serverSignalTimer=setTimeout(syncServerHomePlans,Math.min(120000,10000*Math.max(1,_serverSignalErrors)));}})();
+ finally{_serverSignalFlight=null;_serverSignalTimer=setTimeout(syncServerHomePlans,Math.min(120000,10000*Math.max(1,_serverSignalErrors)));safeHomeRender(validHomePlans(),_homeDiagnostic);}})();
  return _serverSignalFlight;
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncServerHomePlans();});
@@ -2697,7 +2711,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   const why=opportunityReason(x,plan);if(why){const line=document.createElement("span");line.style.cssText="font-size:9.5px;line-height:1.35;color:#c3d1e8;text-align:center;max-width:100%;overflow-wrap:anywhere";line.textContent="Pourquoi ? "+why;btn.appendChild(line);}
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
- const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" opportunité(s) active(s) · "+planTime(Date.now()):"Analyse automatique";diag.title=diagnostic+" · "+_serverSignalStatus;}
+ const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" opportunité(s) active(s) · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Aucun signal confirmé actuellement · "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;}
  renderAutoScanner();
 }
 
@@ -3920,9 +3934,12 @@ async function initNotes(){
 }
 
 // Boot des signaux indépendant des widgets, des news et des horloges.
-function startHomeSignals(){updateSmartBar([],"Démarrage du flux autonome");const sync=Promise.resolve(syncServerHomePlans()).catch(()=>{});Promise.race([sync,new Promise(resolve=>setTimeout(resolve,1500))]).finally(()=>loadOppBand(true));}
+function safeHomeRender(plans,diagnostic){try{updateSmartBar(plans,diagnostic);}catch(e){console.warn("Affichage accueil",e.message);}}
+function startHomeSignals(){safeHomeRender([],"Démarrage du flux autonome");const sync=Promise.resolve().then(syncServerHomePlans).catch(()=>{});Promise.race([sync,new Promise(resolve=>setTimeout(resolve,1500))]).then(()=>loadOppBand(true)).catch(e=>console.warn("Scan accueil",e.message));}
+try{init();}catch(e){console.warn("Initialisation interface",e.message);}
 startHomeSignals();
-init();
+// News loading is independent of the other initialisation widgets.
+if(document.getElementById("newsList")&&!_homeNewsBusy&&!_homeNewsTimer)loadNewsPanel();
 
 (function(){
   const orig = showScreen;
