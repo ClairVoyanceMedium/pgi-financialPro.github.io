@@ -2131,39 +2131,42 @@ function opportunityReason(o,p=tradingPlan(o)){
  const buy=p.direction==="ACHAT",sign=buy?1:-1;
  const reasons=(Array.isArray(o.raisons)?o.raisons:[]).filter(r=>typeof r==="string");
  const intraday=reasons.find(r=>/^Confirmation 5 min : tendance 30 min et (90 min|2 h) concordante/.test(r));
- const evidence=o.sharedPlan?.marketEvidence||o.expert||{},f=evidence.fundamentals||{};
- const ret30=evidence.ret30,ret90=evidence.ret90;
+ const evidence=o.sharedPlan?.marketEvidence||o.expert||{},f=evidence.fundamentals||{},t=evidence.trigger;
+ const price=v=>typeof v==="number"&&Number.isFinite(v)&&v>0?v.toLocaleString("fr-FR",{maximumFractionDigits:Math.abs(v)<.01?8:Math.abs(v)<10?5:2}):"";
  const num=v=>typeof v==="number"&&Number.isFinite(v)?v.toLocaleString("fr-FR",{maximumFractionDigits:4}):"";
- const fmt=v=>Math.abs(v*100).toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:Math.abs(v)<.0001?4:2});
- const movement=buy?"progresse":"recule";
- const observed=Number.isFinite(ret30)&&sign*ret30>0?"le cours "+movement+" de "+fmt(ret30)+" % en 30 min":"le cours "+movement+" sur les dernières bougies";
  const date=v=>/^\d{4}-\d\d-\d\d$/.test(String(v||""))?v.slice(8,10)+"/"+v.slice(5,7):"";
  const src=x=>[x?.source,date(x?.date)].filter(Boolean).join(", ");
+ const target=price(p.target),destination=target?" vers "+target+(p.currency?" "+p.currency:""):"";
+ let why="";
+ const validTrigger=t?.type==="technical"&&t.direction===p.direction;
+ const breakout=validTrigger&&t.pattern==="recent-range-break"&&Number.isFinite(t.rangeLevel)&&t.rangeLevel>0&&Number.isFinite(t.closedPrice)&&Number.isFinite(t.referencePrice)&&sign*(t.closedPrice-t.rangeLevel)>0&&sign*(t.referencePrice-t.rangeLevel)>0;
+ if(breakout){
+  why="Le cours "+(buy?"dépasse le plus haut":"passe sous le plus bas")+" des 30 min précédentes ("+price(t.rangeLevel)+") : poursuite possible"+destination;
+ }else if(validTrigger&&Number.isFinite(t.referencePrice)&&Number.isFinite(t.movingAverage)&&Number.isFinite(t.movingAveragePrevious)&&sign*(t.referencePrice-t.movingAverage)>0&&sign*(t.movingAverage-t.movingAveragePrevious)>0){
+  why="Le cours évolue "+(buy?"au-dessus d'une moyenne en hausse":"sous une moyenne en baisse")+" : retour possible"+destination+(target?" (ancien "+(buy?"sommet":"creux")+")":"");
+ }else if(intraday||(Number.isFinite(evidence.ret30)&&Number.isFinite(evidence.ret90)&&sign*evidence.ret30>0&&sign*evidence.ret90>0)){
+  why="Le mouvement de "+(buy?"hausse":"baisse")+" est confirmé à court terme : retour possible"+destination+(target?" (ancien "+(buy?"sommet":"creux")+")":"");
+ }else return "Déclencheur détaillé non disponible ; objectif indicatif"+destination+".";
+ // Fundamentals are contextual in this engine, never silently promoted to proven causes.
  const earning=f.earning,macro=f.macro;
  const countries={US:"États-Unis",EU:"zone euro",GB:"Royaume-Uni",JP:"Japon",CH:"Suisse",CA:"Canada",AU:"Australie",NZ:"Nouvelle-Zélande",CN:"Chine",HK:"Hong Kong",IN:"Inde",KR:"Corée du Sud",BR:"Brésil",MX:"Mexique",FR:"France",DE:"Allemagne",NL:"Pays-Bas",IT:"Italie",ES:"Espagne"};
- if(earning?.symbol===p.symbol&&Number.isFinite(earning.actual)&&Number.isFinite(earning.estimate)&&earning.source){
-  return "Bénéfice par action : "+num(earning.actual)+" contre "+num(earning.estimate)+" attendu ("+src(earning)+") ; "+observed+".";
- }
- if(macro?.label&&countries[macro.country]&&typeof macro.actual==="string"&&typeof macro.estimate==="string"&&macro.source){
+ let context="";
+ if(earning?.symbol===p.symbol&&Number.isFinite(earning.actual)&&Number.isFinite(earning.estimate)&&earning.actual!==earning.estimate&&earning.source){
+  context="bénéfice par action "+(earning.actual>earning.estimate?"supérieur":"inférieur")+" aux attentes ("+num(earning.actual)+" contre "+num(earning.estimate)+" ; "+src(earning)+")";
+ }else if(macro?.label&&countries[macro.country]&&typeof macro.actual==="string"&&typeof macro.estimate==="string"&&macro.actual!==macro.estimate&&macro.source){
   const val=v=>v.replace(".",",")+(macro.unit?" "+macro.unit:"");
-  return macro.label+" ("+countries[macro.country]+") : "+val(macro.actual)+" contre "+val(macro.estimate)+" attendu ("+src(macro)+") ; "+observed+".";
+  context=macro.label+" ("+countries[macro.country]+") : "+val(macro.actual)+" contre "+val(macro.estimate)+" attendu ("+src(macro)+")";
  }
- // A directly named article is context, never a proven catalyst; avoid generic market headlines.
- const normalize=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
- const name=normalize(o.name),symbol=normalize(p.symbol);
- const direct=reasons.filter(t=>/^Titre ciblé : /.test(t)).map(t=>t.replace(/^Titre ciblé : /,"")).find(t=>{
-  const plain=" "+normalize(t)+" ";
-  return name.length>=4&&name!==symbol&&plain.includes(" "+name+" ")&&!/stock price|quote & history|cours de bourse|stock quote/i.test(t);
- });
- if(direct&&direct.length<=180&&/[àâéèêëîïôùûç]|\b(?:des|les|une|dans|pour|sur)\b/i.test(direct))return "Actualité liée : "+direct+" ; "+observed+".";
- const rates=Array.isArray(f.rates)?f.rates.filter(r=>typeof r.rate==="number"&&Number.isFinite(r.rate)&&r.bank&&r.source&&date(r.date)): [];
- if(rates.length){
-  const context=rates.map(r=>r.bank+" "+num(r.rate)+" %").join(", ");
-  return "Contexte des taux : "+context+" (BRI, "+rates.map(r=>date(r.date)).filter((v,i,a)=>a.indexOf(v)===i).join("/")+") ; "+observed+".";
+ if(!context){
+  const normalize=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+  const name=normalize(o.name),symbol=normalize(p.symbol);
+  const direct=reasons.filter(t=>/^Titre ciblé : /.test(t)).map(t=>t.replace(/^Titre ciblé : /,"")).find(t=>{
+   const plain=" "+normalize(t)+" ";
+   return name.length>=4&&name!==symbol&&plain.includes(" "+name+" ")&&!/stock price|quote & history|cours de bourse|stock quote/i.test(t)&&t.length<=150&&/[àâéèêëîïôùûç]|\b(?:des|les|une|dans|pour|sur)\b/i.test(t);
+  });
+  if(direct)context=direct;
  }
- if(Number.isFinite(ret90)&&Number.isFinite(ret30)&&sign*ret90>0&&sign*ret30>0)return "Le cours "+movement+" de "+fmt(ret30)+" % en 30 min ; aucun facteur fondamental direct confirmé.";
- if(intraday)return "Le cours "+movement+" depuis 1 h 30 ; aucun facteur fondamental direct confirmé.";
- return "Mouvement de prix "+(buy?"haussier":"baissier")+" ; aucun facteur fondamental direct confirmé.";
+ return why+(context?" ; contexte : "+context:"")+".";
 }
 function renderOppPro(o){
   const p=o.observation?null:tradingPlan(o),dir=p?o.direction:"ATTENTE";
