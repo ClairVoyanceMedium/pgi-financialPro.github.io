@@ -1963,6 +1963,28 @@ function selectPriorityCandidates(pool,limit=GLOBAL_DEEP_BUDGET,now=Date.now(),l
  const merit=(a,b)=>{const recent=o=>now-(laneHistory.get(symbol(o))||0)<180000?20:0;return ((Number(b.prob)||0)-recent(b))-((Number(a.prob)||0)-recent(a))||oldest(a,b);};
  const take=(list,n,cmp)=>{for(const o of list.filter(o=>!used.has(symbol(o))).sort(cmp).slice(0,Math.max(0,n))){if(chosen.length>=limit)break;chosen.push(o);used.add(symbol(o));}};
  const promising=pool.filter(ready);
+ if(lane==="home"){
+  const retained=new Map(validHomePlans().filter(o=>opportunityEconomics(o,now)).map(o=>[o.symbol,o]));
+  const outside=pool.filter(o=>!retained.has(symbol(o)));
+  // Guarantee independent exploration instead of allowing renewals to consume the budget.
+  const explore=Math.min(outside.length,Math.max(1,Math.ceil(limit*.60)));
+  const fair=(a,b)=>oldest(a,b)||merit(a,b);
+  const recent=o=>now-(laneHistory.get(symbol(o))||0)<90000;
+  const novel=outside.filter(o=>!recent(o));
+  const universe=novel.length>=explore?novel:outside;
+  const activeDirections=new Set([...retained.values()].map(o=>o.direction));
+  const dirs=["ACHAT","VENTE"].sort((a,b)=>Number(activeDirections.has(a))-Number(activeDirections.has(b)));
+  // Balance direction and keep the FX / futures priority within the exploration quota.
+  for(const d of dirs){if(chosen.length>=explore)break;take(universe.filter(o=>hint(o)===d),1,fair);}
+  for(const category of ["forex","commodity"]){if(chosen.length>=explore)break;take(universe.filter(o=>cat(o)===category),1,fair);}
+  take(universe,explore-chosen.length,fair);
+  const renew=pool.filter(o=>retained.has(symbol(o)));
+  take(renew,Math.min(Math.max(0,limit-chosen.length),Math.floor(limit*.40)),(a,b)=>(tradingPlan(retained.get(symbol(a)),now)?.entryUntil||0)-(tradingPlan(retained.get(symbol(b)),now)?.entryUntil||0)||fair(a,b));
+  take(outside,limit-chosen.length,fair);
+  take(renew,limit-chosen.length,fair);
+  for(const o of chosen)laneHistory.set(symbol(o),now);
+  return chosen;
+ }
  // Re-examine existing plans before expiry, without bypassing server validation or expanding the request budget.
  const retained=lane==="home"?new Map(validHomePlans().map(x=>[x.symbol,x])):_scannerPlans;
  // Reserve deep research for an absent direction before renewing existing plans.
@@ -2310,7 +2332,7 @@ function expirePGISignals(){
   }
  });
 }
-setInterval(()=>{expirePGISignals();renderHomeMarketWatch(qualityOpportunityOrder(validHomePlans()));renderAutoScanner();if(!document.hidden&&document.getElementById("scannerScreen")?.classList.contains("active")){syncScannerJournal();if(!_scannerBusy&&(_scannerPending||Date.now()-_scannerLast>=90000)){if(_scanMode==="auto")runScanPro(true);else if(_scannerStarted)runScanPro();}}},10000);
+setInterval(()=>{expirePGISignals();if(!document.hidden&&document.getElementById("homeScreen")?.classList.contains("active"))safeHomeRender(validHomePlans(),_homeDiagnostic);renderAutoScanner();if(!document.hidden&&document.getElementById("scannerScreen")?.classList.contains("active")){syncScannerJournal();if(!_scannerBusy&&(_scannerPending||Date.now()-_scannerLast>=90000)){if(_scanMode==="auto")runScanPro(true);else if(_scannerStarted)runScanPro();}}},10000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)expirePGISignals();});
 
 // Short explanation from the confirmed technical evidence, not an invented news catalyst.
@@ -2889,11 +2911,12 @@ function renderHomeMarketWatch(active){
  const now=Date.now(),used=new Set(active.map(o=>o.symbol));
  const observations=[..._homeObservations.values()].filter(o=>!used.has(o.symbol)&&now-o.seenAt<=120000&&o.q&&quoteQuality(o.q,now/1000).ok&&Number(o.q.regularMarketPrice)>0&&["HAUSSIER","BAISSIER"].includes(o.bias));
  const rank=(a,b)=>Math.abs((b.score??50)-50)-Math.abs((a.score??50)-50)||b.seenAt-a.seenAt;
+ const rotating=items=>{const sorted=items.slice().sort(rank);if(sorted.length<2)return sorted;const i=_homeDisplayRotation.turn%sorted.length;return [...sorted.slice(i),...sorted.slice(0,i)];};
  const needed=Math.max(0,6-active.length),chosen=[];
  const dirs=["HAUSSIER","BAISSIER"].sort((a,b)=>active.filter(o=>o.bias===a).length-active.filter(o=>o.bias===b).length);
  const limit=Math.max(needed,dirs.some(d=>!active.some(o=>o.bias===d))?1:0);
- for(const d of dirs){if(chosen.length>=limit)break;const o=observations.filter(o=>o.bias===d).sort(rank)[0];if(o)chosen.push(o);}
- for(const o of observations.sort(rank)){if(chosen.length>=limit)break;if(!chosen.includes(o))chosen.push(o);}
+ for(const d of dirs){if(chosen.length>=limit)break;const o=rotating(observations.filter(o=>o.bias===d))[0];if(o)chosen.push(o);}
+ for(const o of rotating(observations)){if(chosen.length>=limit)break;if(!chosen.includes(o))chosen.push(o);}
  const signature=JSON.stringify(chosen.map(o=>[o.symbol,o.bias,o.q.regularMarketPrice,o.q.regularMarketTime,o.q.regularMarketChangePercent]));
  renderHomeCoreCoverage(active,chosen,now);
  if(el._signature===signature)return;el._signature=signature;el.hidden=!chosen.length;
@@ -2903,13 +2926,31 @@ function renderHomeMarketWatch(active){
   return '<div style="border:1px solid '+color+'88;border-radius:12px;padding:9px 5px;text-align:center;background:'+color+'0b;overflow-wrap:anywhere"><div style="font-weight:800;font-size:10px;color:'+color+'">'+(o.bias==="HAUSSIER"?"HAUSSIER · SURVEILLANCE":"BAISSIER · SURVEILLANCE")+'</div><div style="font-weight:700;font-size:12px;color:#e8eefc">'+esc(o.name)+'</div><div style="font-size:11px;color:#e8eefc">'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+opportunityChangeColor(q.regularMarketChangePercent)+'">'+esc(opportunityChangeLabel(q.regularMarketChangePercent))+'</span></div><div style="font-size:9px;color:#a8b8d8">Cotation '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div><div style="font-size:9px;color:#a8b8d8">Entrée non validée</div></div>';
  }).join("")+'</div>';
 }
+let _homeDisplayRotation={at:0,turn:0,keys:"",offset:0};
+function rotateHomeOpportunities(ranked,now=Date.now()){
+ if(!ranked.length)return [];
+ const keys=ranked.map(o=>o.symbol).sort().join("|");
+ const period=30000;
+ if(!_homeDisplayRotation.at){_homeDisplayRotation.at=now;}
+ if(now-_homeDisplayRotation.at>=period){
+  _homeDisplayRotation.turn++;
+  _homeDisplayRotation.at=now;
+ }
+ _homeDisplayRotation.keys=keys;
+ const group=direction=>ranked.filter(o=>o.direction===direction);
+ const rotate=items=>{if(items.length<2)return items;const offset=_homeDisplayRotation.turn%items.length;return [...items.slice(offset),...items.slice(0,offset)];};
+ const buys=rotate(group("ACHAT")),sells=rotate(group("VENTE")),result=[];
+ // Alternate only real eligible signals; never fabricate the absent direction.
+ const buyFirst=ranked[0].direction==="ACHAT";
+ while(buys.length||sells.length){for(const g of (buyFirst?[buys,sells]:[sells,buys]))if(g.length)result.push(g.shift());}
+ return result;
+}
 function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
  const bar=document.getElementById("smartBar");if(!bar)return;
  _smartCandidates=(signals||[]).filter(x=>tradingPlan(x)&&x.prob>=HOME_SIGNAL_THRESHOLD);
  const seen=new Set(),ranked=qualityOpportunityOrder(_smartCandidates.filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;}));
  // Surface the best admissible plan of each direction early, without inventing or excluding any plans.
- const first=ranked[0],opposite=first&&ranked.find(x=>x.direction!==first.direction);
- const pool=opposite?[first,opposite,...ranked.filter(x=>x!==first&&x!==opposite)]:ranked;
+ const pool=rotateHomeOpportunities(ranked);
  const signature=JSON.stringify(pool.map(x=>[x.symbol,x.name,x.direction,tradingPlan(x),opportunityDayChange(x),opportunityReason(x)]));
  const unchanged=bar._pgiSignalSignature===signature&&bar.childElementCount>0;
  if(!unchanged){
