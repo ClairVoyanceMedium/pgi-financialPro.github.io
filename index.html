@@ -1786,16 +1786,24 @@ function rejectCandidate(o,reason,examined=false){return {...o,direction:"ATTENT
 const _priorityExamined=new Map(),_homeExamined=new Map(),_expertFlights=new Map();
 function selectPriorityCandidates(pool,limit=GLOBAL_DEEP_BUDGET,now=Date.now(),lane="scanner"){
  const chosen=[],used=new Set(),symbol=o=>String(o.symbol||o.q?.symbol||"");
+ const hint=o=>o.direction==="ACHAT"||o.direction==="VENTE"?o.direction:o.bias==="HAUSSIER"?"ACHAT":o.bias==="BAISSIER"?"VENTE":"ATTENTE";
  const laneHistory=lane==="home"?_homeExamined:_priorityExamined;
  const cat=o=>symbol(o).endsWith("=F")?"commodity":symbol(o).endsWith("=X")?"forex":"other";
  const ready=o=>["ACHAT","VENTE"].includes(o.direction);
  const oldest=(a,b)=>(laneHistory.get(symbol(a))||0)-(laneHistory.get(symbol(b))||0);
  const merit=(a,b)=>{const recent=o=>now-(laneHistory.get(symbol(o))||0)<180000?20:0;return ((Number(b.prob)||0)-recent(b))-((Number(a.prob)||0)-recent(a))||oldest(a,b);};
- const take=(list,n,cmp)=>{for(const o of list.filter(o=>!used.has(symbol(o))).sort(cmp).slice(0,n)){if(chosen.length>=limit)break;chosen.push(o);used.add(symbol(o));}};
+ const take=(list,n,cmp)=>{for(const o of list.filter(o=>!used.has(symbol(o))).sort(cmp).slice(0,Math.max(0,n))){if(chosen.length>=limit)break;chosen.push(o);used.add(symbol(o));}};
  const promising=pool.filter(ready);
  // Re-examine existing plans before expiry, without bypassing server validation or expanding the request budget.
  const retained=lane==="home"?new Map(validHomePlans().map(x=>[x.symbol,x])):_scannerPlans;
  take(pool.filter(o=>retained.has(symbol(o))),Math.min(lane==="home"?2:4,limit),merit);
+ // Reserve independent examination slots for both directions when preliminary evidence exists.
+ // These hints only prioritize research; the server determines the final direction and validates every plan.
+ const reserve=Math.max(1,Math.floor(limit/3));
+ const both=["ACHAT","VENTE"].every(d=>pool.some(o=>hint(o)===d));
+ if(both){
+  for(const d of ["ACHAT","VENTE"])take(pool.filter(o=>hint(o)===d),Math.max(0,reserve-chosen.filter(o=>hint(o)===d).length),merit);
+ }
  if(lane==="home"){
   // Reserve at least half the available budget for new or least-recently examined assets.
   const untested=pool.filter(o=>!retained.has(symbol(o))&&now-(laneHistory.get(symbol(o))||0)>=120000);
@@ -2546,6 +2554,7 @@ function planCostRisk(p){
  return {netRR:(gain-worst*.0015)/(loss+worst*.0015),stressRR:(gain-worst*.003)/(loss+worst*.003),stressGainPct:(gain/worst-.003)*100};
 }
 function researchRank(o){const p=tradingPlan(o),risk=p&&planCostRisk(p);return risk?Math.min(3,Math.max(-3,risk.stressRR))*10+o.prob/10:-Infinity;}
+function mixedDirectionOrder(items){const sorted=items.slice().sort((a,b)=>researchRank(b)-researchRank(a));const buy=sorted.filter(o=>o.direction==="ACHAT"),sell=sorted.filter(o=>o.direction==="VENTE");if(!buy.length||!sell.length)return sorted;const out=[];let next=sorted[0].direction;while(buy.length||sell.length){const preferred=next==="ACHAT"?buy:sell,other=next==="ACHAT"?sell:buy;out.push((preferred.length?preferred:other).shift());next=next==="ACHAT"?"VENTE":"ACHAT";}return out;}
 
 function renderAutoScanner(){
  const el=document.getElementById("autoScanLive");if(!el)return;
@@ -2553,14 +2562,14 @@ function renderAutoScanner(){
  const plans=validScannerPlans().filter(o=>tradingPlan(o)&&o.prob>=threshold&&(!_scannerAllowed||_scannerAllowed.has(o.symbol))).sort((a,b)=>researchRank(b)-researchRank(a));
  const mem=_scannerMemory;
  const benter=document.getElementById("scanHorizon")?.value==="moyen"?[]:plans.map(o=>benterCard(o,mem.get(o.symbol),Math.max(75,threshold))).filter(Boolean);
- const benterSymbols=new Set(benter.map(o=>o.symbol)),classic=plans.filter(o=>!benterSymbols.has(o.symbol));
+ const benterSymbols=new Set(benter.map(o=>o.symbol)),classic=mixedDirectionOrder(plans.filter(o=>!benterSymbols.has(o.symbol)));
  const watch=scannerWatchHTML(plans);
  const signature=JSON.stringify([_scanFilter,_scanMode,_scannerBusy,_scannerDiagnostic,watch,_performance?.asOf||0,plans.map(o=>[o.symbol,tradingPlan(o)?.quoteAt,tradingPlan(o)?.entryUntil,o.prob]),benter.map(o=>[o.symbol,o.benterP])]);
  if(signature===_autoScannerSignature)return;_autoScannerSignature=signature;
  const heading=(t,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+t+'</div>';
  const empty=t=>'<div class="card small">'+esc(t)+'</div>';
  const watchOpen=el.querySelector?.("#scanWatchDetails")?.open===true,perfOpen=el.querySelector?.("#scanPerfDetails")?.open===true;
- el.innerHTML=heading("SCAN LIVE BENTER","#ff806d")+(benter.length?'<div class="scan-card-section">'+benter.map(renderOppPro).join("")+'</div>':empty("Aucune carte Benter validée disponible."))+
+ el.innerHTML=heading("SCAN LIVE BENTER","#ff806d")+(benter.length?'<div class="scan-card-section">'+mixedDirectionOrder(benter).map(renderOppPro).join("")+'</div>':empty("Aucune carte Benter validée disponible."))+
  heading("SCAN LIVE CLASSIQUE","#00ff88")+(classic.length?'<div class="scan-card-section">'+classic.map(renderOppPro).join("")+'</div>':empty(_scannerBusy?"Recherche de signaux en cours…":"Aucune opportunité active confirmée."))+
  (watch?'<details id="scanWatchDetails" class="card" '+(watchOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Cartes de surveillance (facultatif, aucun ordre)</summary>'+watch+'</details>':"")+
  '<details id="scanPerfDetails" class="card" '+(perfOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Statistiques du superviseur quantitatif</summary>'+performanceHTML()+'</details>';
@@ -2592,7 +2601,7 @@ function rememberHomeObservation(o){
 function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
  const bar=document.getElementById("smartBar");if(!bar)return;
  _smartCandidates=(signals||[]).filter(x=>tradingPlan(x)&&x.prob>=HOME_SIGNAL_THRESHOLD);
- const seen=new Set(),pool=_smartCandidates.slice().sort((a,b)=>researchRank(b)-researchRank(a)).filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;});
+ const seen=new Set(),pool=mixedDirectionOrder(_smartCandidates.filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;}));
  bar.innerHTML="";
  if(!pool.length){const msg=document.createElement("span");msg.style.cssText="font-size:10px;color:#a8b8d8;text-align:center;width:100%";msg.textContent=_oppBusy?"Recherche automatique en cours…":"Aucune opportunité active confirmée." ;bar.appendChild(msg);}
  for(const x of pool){
