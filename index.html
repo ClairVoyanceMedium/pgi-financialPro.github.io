@@ -1927,7 +1927,7 @@ function showOpportunityFlash(o){
  '<div data-flash-status style="font-size:11px;color:'+dc+';margin-top:5px">SIGNAL TECHNIQUE · rentabilité non démontrée</div>'+
  line("Affiché le",flashDate(d.detectedAt))+line("Cotation du",flashDate(d.quoteAt))+line("Source",d.quality.source)+line("Âge de la cotation",Math.max(0,Math.floor(d.quality.age))+" s à la détection")+
  line("Validité maximale",flashDate(d.expiry))+ '<div data-flash-timeleft style="font-size:11px;color:#fff200"></div>'+
- heading("NIVEAUX INDICATIFS · "+d.currency)+line("Cours / entrée de référence",money(d.e))+line("Objectif théorique",money(d.t),"#00ff88")+line("Stop indicatif",money(d.s),"#ff3b6b")+line("Potentiel brut","+"+d.gainPct.toFixed(2)+" %","#00ff88")+line("Distance au stop","−"+d.lossPct.toFixed(2)+" %","#ff3b6b")+line("Gain / risque brut",d.rr.toFixed(2)+":1")+line("Score technique",o.prob+"/100 (non probabiliste)")+
+ heading("NIVEAUX INDICATIFS · "+d.currency)+line("Cours / entrée de référence",money(d.e))+line("Objectif théorique",money(d.t),"#00ff88")+line("Stop indicatif",money(d.s),"#ff3b6b")+line("Potentiel brut","+"+d.gainPct.toFixed(2)+" %","#00ff88")+line("Distance au stop","−"+d.lossPct.toFixed(2)+" %","#ff3b6b")+line("Gain / risque brut",d.rr.toFixed(2)+":1")+line("Confiance",opportunityConfidence().replace(/^Confiance : /,""))+
  tradingPlanHTML(d.plan)+heading("POURQUOI CE SIGNAL ?")+list([...d.why,...o.raisons.slice(0,6)])+line("Plus bas / plus haut",money(d.lo)+" / "+money(d.hi))+
  heading("MACROÉCONOMIE ET ACTUALITÉS")+line("Risque lié aux titres",risk)+line("Titres récents analysés",String(m.newsCount??"—"))+line("Calendrier",m.calendarSource||"Non précisé")+line("Dernier contrôle macro",flashDate(Date.parse(m.calendarCheckedAt||"")))+line("Dernier contrôle news",flashDate(Date.parse(m.newsCheckedAt||"")))+list(m.reasons||[])+(news||'<div style="font-size:11px;color:#a8b8d8">Aucun titre directement associé identifié ; cela ne prouve pas l’absence de risque.</div>')+
  (o.benter&&bs?heading("VALIDATION BENTER · HORIZON J+1")+line("Estimation directionnelle",Math.round(o.benterP*100)+" %")+line("Observations hors échantillon",String(bs.holdoutCount))+line("Prévisions prospectives résolues",String(bs.prospectiveCount))+line("Précision passée",Number.isFinite(bs.accuracy)?(bs.accuracy*100).toFixed(1)+" %":"—")+line("Clôture de référence",money(bs.referenceClose))+line("Prévision émise",flashDate(Number(bs.issuedAt)*1000)):"")+
@@ -2177,6 +2177,14 @@ function opportunityReason(o,p=tradingPlan(o)){
  }
  return why+(context?" ; contexte : "+context:"")+".";
 }
+// Confidence describes evidence of reliability, never a renamed heuristic score.
+function opportunityConfidence(){
+ const d=_performance;
+ const fresh=d&&Number.isFinite(d.asOf)&&Date.now()-d.asOf>=0&&Date.now()-d.asOf<=900000;
+ const cohort=fresh&&Array.isArray(d.strategies)?d.strategies.find(s=>s.strategy==="quality-screen-v1"):null;
+ if(cohort?.researchEligible===true)return "Confiance : prévalidation statistique uniquement";
+ return "Confiance : non établie";
+}
 function renderOppPro(o){
   const p=o.observation?null:tradingPlan(o),dir=p?o.direction:"ATTENTE";
   const dirLabel=dir==="ATTENTE"?"ATTENTE":(dir==="VENTE"?"VENTE / SHORT":dir);
@@ -2186,10 +2194,7 @@ function renderOppPro(o){
   const cls = up?"buy":down?"sell":"wait";
   const cardKind=p?(o.benter?"scan-benter":"scan-classic"):"scan-observation";
   const cardTime=p?.quoteAt||(Number.isFinite(Number(o.q?.regularMarketTime))?Number(o.q.regularMarketTime)*1000:null);
-  const cardScore=Number.isFinite(o.prob)?o.prob+" / 100":"—";
   const dayChange=opportunityDayChange(o);
-  const convW = Number.isFinite(o.conviction)?Math.round(o.conviction):null;
-  const convC = convW >= 70 ? "#00ff88" : convW >= 50 ? "#fff200" : "#ff3b6b";
   return `<div class="opp-pro-card ${cls} ${cardKind}" ${dir!=="ATTENTE"&&p?`data-pgi-expiry="${p.entryUntil}"`:""}>
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
       <div>
@@ -2199,11 +2204,10 @@ function renderOppPro(o){
       </div>
       <div style="text-align:right;flex-shrink:0">
         <div style="font-size:20px;font-weight:800;color:${dc};font-family:'JetBrains Mono',monospace;text-shadow:0 0 10px ${dc};overflow-wrap:anywhere;max-width:180px">${dirLabel}</div>${dir==="ATTENTE"?`<div style="font-size:10px;color:#fff200">PAS D’ORDRE CONFIRMÉ</div>`:""}
-        <div style="font-size:13px;font-weight:700;color:#a8b8d8">${cardScore} <span style="font-size:9px">score technique</span>${o.benter?`<div style="font-size:11px;color:#ff806d">Est. direction J+1 : ${Math.round(o.benterP*100)}%</div>`:""}</div>
+        ${p?`<div style="font-size:10px;font-weight:700;color:#a8b8d8;white-space:normal;max-width:180px">${esc(opportunityConfidence())}</div>`:""}
       </div>
     </div>
     ${p?`<div style="font-size:11px;line-height:1.45;color:#dce7f8;margin:0 0 9px;overflow-wrap:anywhere"><b style="color:${dc}">Pourquoi ?</b> ${esc(opportunityReason(o,p))}</div>`:""}
-    ${convW!=null?`<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:9.5px;color:#6b7a99;margin-bottom:3px"><span>Conviction du signal</span><span style="color:${convC};font-weight:700">${convW}/100</span></div><div class="conviction-bar"><div class="conviction-fill" style="width:${convW}%;background:linear-gradient(90deg,${convC}88,${convC})"></div></div></div>`:""}
     <div class="scan-card-values" style="display:grid;gap:5px;margin-bottom:10px">
       <div style="text-align:center;padding:7px 4px;background:rgba(255,255,255,.03);border-radius:8px">
         <div style="font-size:8.5px;color:#6b7a99;margin-bottom:2px">${o.sharedPlan?"COURS DE RÉF.":"PRIX"}</div>
@@ -2675,7 +2679,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   const plan=tradingPlan(x);if(!plan)continue;btn.dataset.pgiExpiry=String(plan.entryUntil);
   btn.style.cssText="flex:1;min-width:calc(30% - 5px);max-width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;"+"background:"+color+"0d;border:1px solid "+color+"66;border-radius:14px;padding:10px 6px;cursor:pointer;font-family:inherit;box-shadow:0 0 10px "+color+"20;transition:.15s";
   const compactLabel=active?(x.direction==="ACHAT"?"▲ ACHAT":"▼ VENTE À DÉCOUVERT"):bias==="HAUSSIER"?"BIAIS HAUSSIER":bias==="BAISSIER"?"BIAIS BAISSIER":bias==="INDISPONIBLE"?"INDISP.":"NEUTRE";
-  btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+color+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#e8eefc;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:9.5px;color:'+color+';font-family:monospace;font-weight:600">'+(x.prob==null?"—":x.prob+"/100")+' · force du signal</span><span style="font-size:9px;color:#a8b8d8;text-align:center">Fiabilité non démontrée</span><div style="width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0"></div><span style="font-size:10px;color:#e8eefc;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">Zone d’entrée : '+esc(planPrice(plan.entryMin))+' à '+esc(planPrice(plan.entryMax))+' '+esc(plan.currency||"")+'</span><span style="font-size:11px;font-weight:800;color:#00ff88;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">'+(up?"Sortie : objectif de vente":"Sortie : objectif de rachat")+' : '+esc(planPrice(plan.target))+' '+esc(plan.currency||"")+'</span><span style="font-size:10px;font-weight:700;color:#ff3b6b;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">Sortie de sécurité (stop) : '+esc(planPrice(plan.stop))+' '+esc(plan.currency||"")+'</span><span style="font-size:9px;color:#a8b8d8;text-align:center;line-height:1.4">Entrée avant '+esc(planTime(plan.entryUntil))+'<br>À défaut de sortie sur prix, limite : '+esc(planTime(plan.exitBy))+' (Paris)</span>';
+  btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+color+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#e8eefc;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:10px;font-weight:700;color:#a8b8d8;text-align:center">'+esc(opportunityConfidence())+'</span><div style="width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0"></div><span style="font-size:10px;color:#e8eefc;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">Zone d’entrée : '+esc(planPrice(plan.entryMin))+' à '+esc(planPrice(plan.entryMax))+' '+esc(plan.currency||"")+'</span><span style="font-size:11px;font-weight:800;color:#00ff88;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">'+(up?"Sortie : objectif de vente":"Sortie : objectif de rachat")+' : '+esc(planPrice(plan.target))+' '+esc(plan.currency||"")+'</span><span style="font-size:10px;font-weight:700;color:#ff3b6b;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">Sortie de sécurité (stop) : '+esc(planPrice(plan.stop))+' '+esc(plan.currency||"")+'</span><span style="font-size:9px;color:#a8b8d8;text-align:center;line-height:1.4">Entrée avant '+esc(planTime(plan.entryUntil))+'<br>À défaut de sortie sur prix, limite : '+esc(planTime(plan.exitBy))+' (Paris)</span>';
   const dayChange=opportunityDayChange(x),quoteLine=document.createElement("span");quoteLine.style.cssText="font-size:11px;line-height:1.3;font-weight:700;color:#e8eefc;max-width:100%;overflow-wrap:anywhere";
   quoteLine.textContent=money(plan.entry)+(plan.currency?" "+plan.currency:"")+" · ";
   const variation=document.createElement("span");variation.style.color=opportunityChangeColor(dayChange);variation.textContent=opportunityChangeLabel(dayChange);variation.title="Variation par rapport à la clôture précédente";quoteLine.appendChild(variation);
