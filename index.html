@@ -1280,10 +1280,22 @@ function bindNewsMotion(list){
  if(list._pgiTouch)return;
  list._pgiTouch=true;list._newsVisible=true;
  let timer=null;
- const pause=()=>{clearTimeout(timer);list._interacting=true;stopNewsAutoScroll(list);};
- const resume=()=>{clearTimeout(timer);timer=setTimeout(()=>{list._interacting=false;measureNewsCycle(list);startNewsAutoScroll();},3000);};
+ const recover=()=>{
+   clearTimeout(timer);timer=null;list._interacting=false;
+   measureNewsCycle(list);startNewsAutoScroll();
+ };
+ const pause=()=>{
+   clearTimeout(timer);list._interacting=true;stopNewsAutoScroll(list);
+   // A lost touch/pointer release must never leave the ticker paused forever.
+   timer=setTimeout(recover,12000);
+ };
+ const resume=()=>{
+   if(!list._interacting)return;
+   clearTimeout(timer);timer=setTimeout(recover,3000);
+ };
  for(const e of ["touchstart","pointerdown"])list.addEventListener(e,pause,{passive:true});
- for(const e of ["touchend","touchcancel","pointerup","pointercancel","pointerleave"])list.addEventListener(e,resume,{passive:true});
+ for(const e of ["touchend","touchcancel","pointerup","pointercancel","lostpointercapture","pointerleave"])list.addEventListener(e,resume,{passive:true});
+ for(const e of ["pointerup","pointercancel","touchend","touchcancel"])window.addEventListener(e,resume,{passive:true});
  list.addEventListener("wheel",()=>{pause();resume();},{passive:true});
  list.addEventListener("keydown",e=>{if(["ArrowUp","ArrowDown","PageUp","PageDown","Home","End"," "].includes(e.key)){pause();resume();}});
  if(typeof IntersectionObserver==="function"){
@@ -1293,7 +1305,18 @@ function bindNewsMotion(list){
    });
    list._newsIntersection.observe(list);
  }
- document.addEventListener("visibilitychange",()=>{if(document.hidden)stopNewsAutoScroll(list);else{measureNewsCycle(list);startNewsAutoScroll();}});
+ document.addEventListener("visibilitychange",()=>{
+   if(document.hidden){clearTimeout(timer);timer=null;list._interacting=false;stopNewsAutoScroll(list);}
+   else recover();
+ });
+ window.addEventListener("pageshow",recover);
+ // Recover a stalled animation on screen re-entry or browser frame suspension.
+ list._newsWatchdog=setInterval(()=>{
+   if(!list.isConnected){clearInterval(list._newsWatchdog);return;}
+   if(document.hidden||newsScrollPaused||list._interacting||!list._newsTrack||!list.clientHeight)return;
+   if(newsScrollFrame&&list._newsLast&&performance.now()-list._newsLast>5000)stopNewsAutoScroll(list);
+   if(!newsScrollFrame){measureNewsCycle(list);startNewsAutoScroll();}
+ },2000);
  syncNewsPauseButton();
 }
 function newsAnchor(list){
