@@ -2128,16 +2128,20 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)expirePGIS
 // Short explanation from the confirmed technical evidence, not an invented news catalyst.
 function opportunityReason(o,p=tradingPlan(o)){
  if(!p||!["ACHAT","VENTE"].includes(p.direction))return "";
- const side=p.direction==="ACHAT"?"haussière":"baissière";
+ const buy=p.direction==="ACHAT",sign=buy?1:-1;
  const reasons=(Array.isArray(o.raisons)?o.raisons:[]).filter(r=>typeof r==="string");
  const intraday=reasons.find(r=>/^Confirmation 5 min : tendance 30 min et (90 min|2 h) concordante/.test(r));
- const ret30=o.expert?.ret30,ret90=o.expert?.ret90;
- const sign=p.direction==="ACHAT"?1:-1;
- const confirmed=intraday||(o.expert?.ok&&Number.isFinite(ret30)&&Number.isFinite(ret90)&&sign*ret30>0&&sign*ret90>0);
- const trend=confirmed?"Tendance "+side+" confirmée sur 30 min et "+(intraday?.includes("2 h")?"2 h":"90 min"):"Scénario "+side+" validé techniquement";
- const risk=planCostRisk(p);
- const rr=Number.isFinite(risk?.netRR)&&risk.netRR>0?" ; gain/risque net "+risk.netRR.toFixed(2).replace(".",",")+":1":"";
- return trend+rr+".";
+ const evidence=o.sharedPlan?.marketEvidence||o.expert||{};
+ const ret30=evidence.ret30,ret90=evidence.ret90;
+ const fmt=v=>(Math.abs(v)*100).toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:Math.abs(v)<.0001?4:2});
+ const movement=buy?"a progressé":"a reculé",continuation=buy?"la hausse pourrait se poursuivre":"la baisse pourrait se poursuivre";
+ if(Number.isFinite(ret90)&&Number.isFinite(ret30)&&sign*ret90>0&&sign*ret30>0){
+  return "Le cours "+movement+" de "+fmt(ret90)+" % en 1 h 30 et de "+fmt(ret30)+" % en 30 min : "+continuation+".";
+ }
+ if(intraday)return "Le cours "+(buy?"monte":"baisse")+" depuis "+(intraday.includes("2 h")?"2 heures":"1 h 30")+" et le mouvement se poursuit sur les 30 dernières minutes.";
+ const gain=Number(p.gainPct);
+ if(Number.isFinite(gain)&&gain>0)return "Le scénario vise "+(buy?"une hausse":"une baisse")+" de "+gain.toLocaleString("fr-FR",{maximumFractionDigits:2})+" % jusqu'au niveau de prix identifié.";
+ return "Le mouvement de prix observé favorise "+(buy?"un scénario de hausse":"un scénario de baisse")+", à confirmer.";
 }
 function renderOppPro(o){
   const p=o.observation?null:tradingPlan(o),dir=p?o.direction:"ATTENTE";
