@@ -2203,7 +2203,7 @@ function requestScannerFilter(filter){
  renderAutoScanner();syncScannerJournal(true);if(!_scannerBusy)runScanPro(true);
 }
 async function syncScannerJournal(force=false){
- if(document.hidden||W()!==DEFAULT_WORKER||_scannerSyncFlight||(!force&&Date.now()-_scannerServerLast<30000))return;
+ if(document.hidden||W()!==DEFAULT_WORKER||_scannerSyncFlight||(!force&&Date.now()-_scannerServerLast<10000))return;
  _scannerServerLast=Date.now();
  _scannerSyncFlight=(async()=>{try{const d=await api("/signals/live?scope=scanner",{cache:"no-store",signal:AbortSignal.timeout(8000)});if(d.scope!=="scanner"||!Array.isArray(d.plans))return;
  for(const p of d.plans){const m=SCAN_UNIVERSES.all.find(x=>x.s===p.symbol);if(!m)continue;const x={symbol:p.symbol,name:m.n,category:m.c,direction:p.direction,prob:p.score,price:null,entry:p.entry,target:p.target,stop:p.stop,rr:Number.isFinite(p.rr)?p.rr.toFixed(2)+":1":"—",raisons:Array.isArray(p.reasons)?p.reasons:[],sharedPlan:p};const plan=tradingPlan(x),old=_scannerPlans.get(x.symbol),prior=old&&tradingPlan(old);if(plan&&(!prior||plan.quoteAt>prior.quoteAt))rememberScannerPlan(x);}
@@ -2332,7 +2332,7 @@ function expirePGISignals(){
   }
  });
 }
-setInterval(()=>{expirePGISignals();if(!document.hidden&&document.getElementById("homeScreen")?.classList.contains("active"))safeHomeRender(validHomePlans(),_homeDiagnostic);renderAutoScanner();if(!document.hidden&&document.getElementById("scannerScreen")?.classList.contains("active")){syncScannerJournal();if(!_scannerBusy&&(_scannerPending||Date.now()-_scannerLast>=90000)){if(_scanMode==="auto")runScanPro(true);else if(_scannerStarted)runScanPro();}}},10000);
+setInterval(()=>{expirePGISignals();if(!document.hidden&&document.getElementById("homeScreen")?.classList.contains("active"))safeHomeRender(validHomePlans(),_homeDiagnostic);renderAutoScanner();if(!document.hidden&&document.getElementById("scannerScreen")?.classList.contains("active")){syncScannerJournal();if(!_scannerBusy&&(_scannerPending||Date.now()-_scannerLast>=45000)){if(_scanMode==="auto")runScanPro(true);else if(_scannerStarted)runScanPro();}}},10000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)expirePGISignals();});
 
 // Short explanation from the confirmed technical evidence, not an invented news catalyst.
@@ -2837,18 +2837,21 @@ function qualityOpportunityOrder(items,now=Date.now()){
 function renderAutoScanner(){
  const el=document.getElementById("autoScanLive");if(!el)return;
  const threshold=Math.max(70,parseInt(document.getElementById("scanThreshold")?.value||"70"));
- const plans=qualityOpportunityOrder(validScannerPlans().filter(o=>o.prob>=threshold&&(!_scannerAllowed||_scannerAllowed.has(o.symbol))));
+ const allowed=o=>_scannerAllowed?_scannerAllowed.has(o.symbol):_scanMode!=="custom"&&(SCAN_UNIVERSES[_scanFilter]||SCAN_UNIVERSES.all).some(m=>m.s===o.symbol);
+ const combined=new Map();for(const o of [...validScannerPlans(),...validHomePlans()]){if(!allowed(o)||o.prob<threshold)continue;const p=tradingPlan(o),prior=combined.get(o.symbol);if(p&&(!prior||p.quoteAt>=tradingPlan(prior).quoteAt))combined.set(o.symbol,o);}
+ const plans=qualityOpportunityOrder([...combined.values()]);
  const mem=_scannerMemory;
  const benter=document.getElementById("scanHorizon")?.value==="moyen"?[]:plans.map(o=>benterCard(o,mem.get(o.symbol),Math.max(75,threshold))).filter(Boolean);
  const benterSymbols=new Set(benter.map(o=>o.symbol)),classic=qualityOpportunityOrder(plans.filter(o=>!benterSymbols.has(o.symbol)));
- const watch=scannerWatchHTML(plans);
- const signature=JSON.stringify([_scanFilter,_scanMode,_scannerBusy,_scannerDiagnostic,watch,_performance?.asOf||0,plans.map(o=>[o.symbol,tradingPlan(o)?.quoteAt,tradingPlan(o)?.entryUntil,o.prob]),benter.map(o=>[o.symbol,o.benterP])]);
+ const watch=scannerWatchHTML(plans),continuity=continuityCards(plans,6,"scanner");
+ const signature=JSON.stringify([_scanFilter,_scanMode,_scannerBusy,_scannerDiagnostic,watch,continuity,_performance?.asOf||0,plans.map(o=>[o.symbol,tradingPlan(o)?.quoteAt,tradingPlan(o)?.entryUntil,o.prob]),benter.map(o=>[o.symbol,o.benterP])]);
  if(signature===_autoScannerSignature)return;_autoScannerSignature=signature;
  const heading=(t,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+t+'</div>';
  const empty=t=>'<div class="card small">'+esc(t)+'</div>';
- const watchOpen=el.querySelector?.("#scanWatchDetails")?.open===true,perfOpen=el.querySelector?.("#scanPerfDetails")?.open===true;
+ const watchOpen=el.querySelector?.("#scanWatchDetails")?.open??true,perfOpen=el.querySelector?.("#scanPerfDetails")?.open===true;
  el.innerHTML=heading("SCAN LIVE BENTER","#ff806d")+(benter.length?'<div class="scan-card-section">'+qualityOpportunityOrder(benter).map(renderOppPro).join("")+'</div>':empty("Aucune carte Benter validée disponible."))+
- heading("SCAN LIVE CLASSIQUE","#00ff88")+(classic.length?'<div class="scan-card-section">'+classic.map(renderOppPro).join("")+'</div>':empty(_scannerBusy?"Recherche de signaux en cours…":"Aucun scénario ne satisfait les critères de sélection."))+
+ heading("SCAN LIVE CLASSIQUE","#00ff88")+(classic.length?'<div class="scan-card-section">'+classic.map(renderOppPro).join("")+'</div>':empty("Aucune entrée classique confirmée · surveillance ci-dessous."))+
+ (continuity?'<div style="font-size:11px;font-weight:800;color:#a8b8d8;margin:10px 0 6px">SURVEILLANCE ACTIVE · PAS D’ORDRE</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px">'+continuity+'</div>':"")+
  (watch?'<details id="scanWatchDetails" class="card" '+(watchOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Cartes de surveillance (facultatif, aucun ordre)</summary>'+watch+'</details>':"")+
  '<details id="scanPerfDetails" class="card" '+(perfOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Statistiques du superviseur quantitatif</summary>'+performanceHTML()+'</details>';
 }
@@ -2945,18 +2948,50 @@ function rotateHomeOpportunities(ranked,now=Date.now()){
  while(buys.length||sells.length){for(const g of (buyFirst?[buys,sells]:[sells,buys]))if(g.length)result.push(g.shift());}
  return result;
 }
+// Continuity cards are market observations, never orders or extended trading plans.
+function continuityCards(active,limit=6,lane="home",now=Date.now()){
+ const used=new Set(active.map(o=>o.symbol)),target=Math.max(0,limit-active.length);
+ if(!target)return "";
+ const universe=lane==="scanner"?(_scanMode==="custom"?SCAN_UNIVERSES.all:(SCAN_UNIVERSES[_scanFilter]||SCAN_UNIVERSES.all)):SCAN_UNIVERSES.all;
+ const allowed=s=>lane!=="scanner"||(_scannerAllowed?_scannerAllowed.has(s):_scanMode!=="custom"&&universe.some(m=>m.s===s));
+ const candidates=new Map();
+ for(const map of [_homeObservations,_scannerObservations])for(const [s,o] of map){
+  if(used.has(s)||!allowed(s))continue;
+  const q=o.q,t=Number(q?.regularMarketTime),p=Number(q?.regularMarketPrice);
+  if(!Number.isFinite(t)||t<=0||t>now/1000+30||now/1000-t>86400||!Number.isFinite(p)||p<=0)continue;
+  const old=candidates.get(s);if(!old||t>Number(old.q.regularMarketTime))candidates.set(s,{...o,symbol:s,name:o.name||s,q});
+ }
+ const rank=(a,b)=>Number(quoteQuality(b.q,now/1000).ok)-Number(quoteQuality(a.q,now/1000).ok)||Number(b.q.regularMarketTime)-Number(a.q.regularMarketTime);
+ const sorted=[...candidates.values()].sort(rank),fresh=sorted.filter(o=>quoteQuality(o.q,now/1000).ok),old=sorted.filter(o=>!quoteQuality(o.q,now/1000).ok);
+ const cycle=items=>{if(items.length<2)return items;const i=Math.floor(now/30000)%items.length;return [...items.slice(i),...items.slice(0,i)];};
+ const chosen=[],add=o=>{if(o&&chosen.length<target&&!used.has(o.symbol)){chosen.push(o);used.add(o.symbol);}};
+ for(const bias of ["HAUSSIER","BAISSIER"])add(cycle(fresh.filter(o=>o.bias===bias))[0]);
+ for(const o of cycle(fresh))add(o);
+ for(const o of old)add(o);
+ const core=["EURUSD=X","USDJPY=X","BTC-USD","ETH-USD","NG=F","CL=F","GC=F","BZ=F"];
+ const seeds=[...new Map([...core.map(s=>universe.find(m=>m.s===s)).filter(Boolean),...universe].map(m=>[m.s,m])).values()];
+ for(const m of seeds)if(allowed(m.s))add({symbol:m.s,name:m.n,q:null});
+ if(!chosen.length)return '<div class="card small" style="grid-column:1/-1;color:#a8b8d8">Analyse en cours · aucun ordre validé · sélection en attente de cotations.</div>';
+ return chosen.map(o=>{
+  const q=o.q,quality=q?quoteQuality(q,now/1000):null,pct=q&&typeof q.regularMarketChangePercent==="number"?q.regularMarketChangePercent:null;
+  const recent=quality?.ok===true,bias=recent?o.bias:"NEUTRE";
+  const tint=bias==="HAUSSIER"?"#00ff88":bias==="BAISSIER"?"#ff3b6b":"#a8b8d8";
+  const state=!q?"Cotation en attente":recent?"Cotation récente":quality.open?"Dernière cotation non admissible":"Dernière cotation · séance fermée ou non confirmée";
+  return '<div class="pgi-continuity-card" style="min-width:0;border:1px dashed '+tint+'88;border-radius:12px;padding:10px 6px;text-align:center;background:'+tint+'08;overflow-wrap:anywhere;display:flex;flex-direction:column;justify-content:center;gap:5px"><div style="font-size:10px;font-weight:800;color:'+tint+'">SURVEILLANCE'+(bias==="HAUSSIER"?' · HAUSSIÈRE':bias==="BAISSIER"?' · BAISSIÈRE':'')+'</div><div style="font-size:12px;font-weight:800;color:#e8eefc">'+esc(o.name||o.symbol)+'</div><div style="font-size:11px;color:#e8eefc">'+(q?esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+opportunityChangeColor(pct)+'">'+esc(opportunityChangeLabel(pct))+'</span>':"—")+'</div><div style="font-size:10px;color:#a8b8d8">'+esc(state)+'</div><div style="font-size:9px;color:#a8b8d8">'+(q?esc(flashDate(Number(q.regularMarketTime)*1000))+" · "+esc(q.quoteSource||"Source inconnue"):"Recherche automatique en cours")+'</div><div style="font-size:10px;font-weight:800;color:#fff200">AUCUNE ENTRÉE VALIDÉE</div></div>';
+ }).join("");
+}
 function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
  const bar=document.getElementById("smartBar");if(!bar)return;
  _smartCandidates=(signals||[]).filter(x=>tradingPlan(x)&&x.prob>=HOME_SIGNAL_THRESHOLD);
  const seen=new Set(),ranked=qualityOpportunityOrder(_smartCandidates.filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;}));
  // Surface the best admissible plan of each direction early, without inventing or excluding any plans.
- const pool=rotateHomeOpportunities(ranked);
+ const pool=rotateHomeOpportunities(ranked).slice(0,6);
  const signature=JSON.stringify(pool.map(x=>[x.symbol,x.name,x.direction,tradingPlan(x),opportunityDayChange(x),opportunityReason(x)]));
  const unchanged=bar._pgiSignalSignature===signature&&bar.childElementCount>0;
  if(!unchanged){
  bar._pgiSignalSignature=signature;
  bar.innerHTML="";
- if(!pool.length){const msg=document.createElement("span");msg.style.cssText="font-size:11px;color:#a8b8d8;text-align:center;width:100%";msg.dataset.pgiEmpty="1";bar.appendChild(msg);}
+ // The continuity cards below fill all remaining display slots.
  for(const x of pool){
   const fresh=x.sharedPlan?!!tradingPlan(x):x.q&&quoteQuality(x.q).ok,active=!!tradingPlan(x)&&x.direction!=="ATTENTE"&&x.prob>=HOME_SIGNAL_THRESHOLD;
   const bias=x.bias||"NEUTRE",up=x.direction==="ACHAT",down=x.direction==="VENTE",color=up?"#00ff88":down?"#ff3b6b":"#a8b8d8";
@@ -2974,8 +3009,9 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
  }
+ const fallback=continuityCards(pool,6,"home");
+ if(bar._pgiContinuity!==fallback||!unchanged){bar.querySelectorAll(".pgi-continuity-card,[data-pgi-empty]").forEach(n=>n.remove());bar.insertAdjacentHTML("beforeend",fallback);bar._pgiContinuity=fallback;}
  renderHomeMarketWatch(pool);
- const empty=bar.querySelector("[data-pgi-empty]");if(empty)empty.textContent=_smartCandidates.length?(_smartCandidates.length+" scénario(s) technique(s) écarté(s) après coûts ou contrôle du risque. Recherche automatique en cours."):_oppBusy?"Recherche automatique en cours…":"Aucun signal encore valide. Nouvelle analyse automatique programmée.";
  const buys=pool.filter(o=>o.direction==="ACHAT").length,sells=pool.filter(o=>o.direction==="VENTE").length;
  const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" opportunité(s) · "+buys+" achat(s) / "+sells+" vente(s)"+(buys===0?" · Recherche haussière en cours":sells===0?" · Recherche baissière en cours":"")+" · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Aucun signal confirmé actuellement · "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;}
  renderAutoScanner();
