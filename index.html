@@ -2065,7 +2065,7 @@ async function confirmExpertCandidates(items,threshold=70,onConfirmed=null,lane=
  if(!isCurrent())return rejectCandidate(o,"Filtre remplacé par une nouvelle recherche.");
  const evidence=await sharedExpertEvidence(o.symbol||o.q?.symbol,lane,isCurrent);
  const server=evidence.confirmedSignal;
- if(!server||!evidence.journaled)return rejectCandidate(o,"Confirmation ou journalisation serveur indisponible.",true);
+ if(!server||(!evidence.journaled&&!(evidence.journalUnavailable===true&&server.journalUnavailable===true)))return rejectCandidate(o,"Confirmation ou journalisation serveur indisponible.",true);
  const x={...o,...server,price:server.q?.regularMarketPrice??o.price,expert:{...server.expert,examined:true}};
  if(!x.expert.ok)return x;
  if(!tradingPlan(x))return rejectCandidate(x,"Plan non exploitable ou expiré.",true);
@@ -2088,7 +2088,7 @@ function signalDiagnostics(items){
  return eligible+" admissibles · "+checked+" examinés en profondeur (budget suivant "+_deepBudget+"/"+GLOBAL_DEEP_BUDGET+") (Forex "+fx+" · Matières premières "+cm+") · "+reasons;
 }
 function benterCard(o,m,threshold){
- if(!tradingPlan(o)||!m?.validated||!Number.isFinite(m.pUp)||!m.issuedAt||Date.now()/1000-m.issuedAt>129600||Date.now()/1000-Number(m.trainedAt)>172800||m.holdoutCount<100)return null;
+ if(o.journalUnavailable||o.sharedPlan?.journalUnavailable||!tradingPlan(o)||!m?.validated||!Number.isFinite(m.pUp)||!m.issuedAt||Date.now()/1000-m.issuedAt>129600||Date.now()/1000-Number(m.trainedAt)>172800||m.holdoutCount<100)return null;
  const prospective=m.prospective;
  if(!prospective?.qualified)return null;
  const p=Math.max(m.pUp,1-m.pUp),direction=m.pUp>=.5?"ACHAT":"VENTE";
@@ -2102,7 +2102,7 @@ function flashDate(ms){
 }
 function flashNumber(v){return v!=null&&v!==""&&Number.isFinite(+v)?+v:null;}
 function flashDetails(o,now=Date.now()){
- if(!o||!o.expert?.ok||!o.macro?.ok||!o.quality?.ok||!["ACHAT","VENTE"].includes(o.direction)||!Number.isFinite(o.prob)||o.prob<85)return null;
+ if(!o||o.journalUnavailable||o.sharedPlan?.journalUnavailable||!o.expert?.ok||!o.macro?.ok||!o.quality?.ok||!["ACHAT","VENTE"].includes(o.direction)||!Number.isFinite(o.prob)||o.prob<85)return null;
  const q=o.q||{},quality=quoteQuality(q,now/1000);if(!quality.ok)return null;
  const p=flashNumber(q.regularMarketPrice),e=flashNumber(o.entry),t=flashNumber(o.target),s=flashNumber(o.stop),prev=flashNumber(q.regularMarketPreviousClose),open=flashNumber(q.regularMarketOpen),lo=flashNumber(q.regularMarketDayLow),hi=flashNumber(q.regularMarketDayHigh);
  if([p,e,t,s,prev,open,lo,hi].some(x=>x==null||x<=0)||hi<=lo||p<lo||p>hi||Math.abs(e-p)>Math.max(p*1e-8,1e-10))return null;
@@ -2224,7 +2224,7 @@ async function syncScannerJournal(force=false){
  const d=await api("/signals/live?scope=scanner",{cache:"no-store",signal:AbortSignal.timeout(8000)});
  if(d.scope!=="scanner"||!Array.isArray(d.plans)||!Number.isFinite(d.asOf))throw Error("Journal scanner invalide");
  const next=new Map();for(const p of d.plans){if(p?.confirmedScope!=="scanner"||typeof p.symbol!=="string"||!Number.isFinite(p.rr))continue;const meta=SCAN_UNIVERSES.all.find(m=>m.s===p.symbol);const x={symbol:p.symbol,name:meta?.n||p.name||p.symbol,category:meta?.c||"",direction:p.direction,prob:p.score,entry:p.entry,target:p.target,stop:p.stop,rr:p.rr.toFixed(2)+":1",bias:p.direction==="ACHAT"?"HAUSSIER":"BAISSIER",raisons:Array.isArray(p.reasons)?p.reasons:[],sharedPlan:p};if(tradingPlan(x))next.set(x.symbol,x);}
- for(const [s,x] of _scannerPlans){const p=tradingPlan(x);if(!p||(!next.has(s)&&p.confirmedAt<Math.min(d.asOf,started)-5000))_scannerPlans.delete(s);}
+ for(const [s,x] of _scannerPlans){const p=tradingPlan(x);if(!p||(d.journalAvailable!==false&&!next.has(s)&&p.confirmedAt<Math.min(d.asOf,started)-5000))_scannerPlans.delete(s);}
  for(const x of next.values())rememberScannerPlan(x);
  }catch(e){console.warn("Journal scanner indépendant",e.message);}finally{_scannerSyncFlight=null;if(document.getElementById("scannerScreen")?.classList.contains("active"))renderAutoScanner();}})();
  return _scannerSyncFlight;
@@ -2336,7 +2336,7 @@ function openTradingPlan(o){
  const box=document.createElement("aside");box.id="pgiPlanDetail";box.dataset.pgiExpiry=String(p.entryUntil);if(o.sharedPlan){box.dataset.pgiShared="1";box.dataset.pgiScope=p.confirmedScope||"";box.dataset.pgiSymbol=p.symbol;box.dataset.pgiQuote=String(p.quoteAt);}box.setAttribute("role","dialog");box.setAttribute("aria-label","Plan de trading");
  box.style.cssText="position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:10002;width:calc(100% - 24px);max-width:500px;max-height:calc(100dvh - 28px);overflow-y:auto;background:#0a1020;border:1px solid "+(p.direction==="ACHAT"?"#00ff88":"#ff3b6b")+";border-radius:14px;padding:14px;color:#e8eefc;box-sizing:border-box";
  box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><b>'+esc(p.name)+' · '+esc(p.direction==="ACHAT"?"ACHAT":"VENTE / SHORT")+'</b><button class="btn" data-close>Fermer</button></div>'+tradingPlanHTML(p)+'<div class="small">Cotation : '+esc(flashDate(p.quoteAt))+' · '+esc(p.source)+'</div><div style="font-size:11px;line-height:1.5;margin:8px 0">'+(o.raisons||[]).slice(0,12).map(r=>'<div>› '+esc(r)+'</div>').join("")+'</div><button class="btn btn-cyan btn-block" data-analysis>Calculer le risque et actualiser</button>';
- box.querySelector("[data-close]").onclick=()=>box.remove();box.querySelector("[data-analysis]").onclick=()=>{box.remove();document.getElementById("anSymbolText").value=p.symbol;showScreen("analyse");runAnalyze();};document.body.appendChild(box);
+ if(o.journalUnavailable||p.journalUnavailable){const note=document.createElement("div");note.style.cssText="color:#fff200;font-size:12px;padding:8px";note.textContent="Analyse non journalisée : quota D1 atteint. Aucune allocation réelle.";box.prepend(note);}box.querySelector("[data-close]").onclick=()=>box.remove();box.querySelector("[data-analysis]").onclick=()=>{box.remove();document.getElementById("anSymbolText").value=p.symbol;showScreen("analyse");runAnalyze();};document.body.appendChild(box);
 }
 function expirePGISignals(){
  const now=Date.now();
@@ -2434,6 +2434,7 @@ function renderOppPro(o){
         ${p?`<div style="font-size:10px;font-weight:700;color:#a8b8d8;white-space:normal;max-width:180px">${esc(opportunityConfidence())}</div>`:""}
       </div>
     </div>
+    ${p&&(o.journalUnavailable||p.journalUnavailable)?`<div style="font-size:10px;font-weight:800;color:#fff200;margin:4px 0">ANALYSE NON JOURNALISÉE · PAS D’ORDRE</div>`:""}
     ${p?`<div style="font-size:11px;line-height:1.45;color:#dce7f8;margin:0 0 9px;overflow-wrap:anywhere"><b style="color:${dc}">Pourquoi ?</b> ${esc(opportunityReason(o,p))}</div>`:""}
     <div class="scan-card-values" style="display:grid;gap:5px;margin-bottom:10px">
       <div style="text-align:center;padding:7px 4px;background:rgba(255,255,255,.03);border-radius:8px">
@@ -2768,6 +2769,7 @@ function validHomePlans(){
  const merged=new Map();for(const map of [_liveHomePlans,_serverHomePlans])for(const [s,x] of map){const p=tradingPlan(x);if(!p){map.delete(s);continue;}const old=merged.get(s),op=old&&tradingPlan(old);if(!op||p.quoteAt>op.quoteAt)merged.set(s,x);}
  return [...merged.values()];
 }
+let _homeJournalUnavailable=false;
 async function syncServerHomePlans(){
  clearTimeout(_serverSignalTimer);
  if(_serverSignalFlight)return _serverSignalFlight;
@@ -2781,9 +2783,9 @@ async function syncServerHomePlans(){
   const next=new Map();for(const p of d.plans){if(!p||p.confirmedScope!=="home"||typeof p.symbol!=="string"||!Number.isFinite(p.rr))continue;const meta=SCAN_UNIVERSES.all.find(m=>m.s===p.symbol);const x={symbol:p.symbol,name:meta?.n||p.name||p.symbol,category:meta?.c||"",direction:p.direction,prob:p.score,price:null,entry:p.entry,target:p.target,stop:p.stop,rr:p.rr.toFixed(2)+":1",bias:p.direction==="ACHAT"?"HAUSSIER":"BAISSIER",raisons:Array.isArray(p.reasons)?p.reasons:[],sharedPlan:p};const plan=tradingPlan(x),old=next.get(x.symbol);if(plan&&(!old||plan.quoteAt>old.sharedPlan.quoteAt))next.set(x.symbol,x);}
   _homeLastServerSync=Date.now();
   _serverHomePlans.clear();for(const [s,x] of next)_serverHomePlans.set(s,x);
-  for(const [s,x] of _liveHomePlans){const p=tradingPlan(x);if(!p||(!next.has(s)&&p.confirmedAt<Math.min(d.asOf,started)-5000))_liveHomePlans.delete(s);}
+  for(const [s,x] of _liveHomePlans){const p=tradingPlan(x);if(!p||(d.journalAvailable!==false&&!next.has(s)&&p.confirmedAt<Math.min(d.asOf,started)-5000))_liveHomePlans.delete(s);}
   const dialog=document.getElementById("pgiPlanDetail");if(dialog?.dataset.pgiShared==="1"&&dialog.dataset.pgiScope==="home"){const latest=next.get(dialog.dataset.pgiSymbol);if(!latest||String(latest.sharedPlan.quoteAt)!==dialog.dataset.pgiQuote){dialog.removeAttribute("data-pgi-expiry");dialog.innerHTML='<div style="color:#fff200">Signal retiré ou remplacé. Nouvelle validation nécessaire.</div><button class="btn" data-close>Fermer</button>';dialog.querySelector("[data-close]").onclick=()=>dialog.remove();}}
-  _serverSignalErrors=0;_serverSignalStatus="Accueil autonome : "+next.size+" signal(aux) serveur · "+planTime(d.asOf);
+  _serverSignalErrors=0;_homeJournalUnavailable=d.journalAvailable===false;_serverSignalStatus=(_homeJournalUnavailable?"Quota D1 atteint · analyses non journalisées : ":"Accueil autonome : ")+next.size+" signal(aux) serveur · "+planTime(d.asOf);
  }catch(e){_serverSignalErrors++;_serverSignalStatus="Journal central : synchronisation indisponible";}
  finally{_serverSignalFlight=null;const plans=validHomePlans();const interval=_serverSignalErrors?Math.min(120000,10000*_serverSignalErrors):qualityOpportunityOrder(plans).length<3?5000:10000;_serverSignalTimer=setTimeout(syncServerHomePlans,interval);safeHomeRender(plans,_homeDiagnostic);}})();
  return _serverSignalFlight;
@@ -3039,12 +3041,12 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
  const seen=new Set(),ranked=qualityOpportunityOrder(_smartCandidates.filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;}));
  // Surface the best admissible plan of each direction early, without inventing or excluding any plans.
  const pool=balancedLiveSelection(rotateHomeOpportunities(ranked));
- const signature=JSON.stringify(pool.map(x=>[x.symbol,x.name,x.direction,tradingPlan(x),opportunityDayChange(x),opportunityReason(x)]));
- const unchanged=bar._pgiSignalSignature===signature&&bar.childElementCount>0;
+ const signature=JSON.stringify(pool.map(x=>[x.symbol,x.name,x.direction,tradingPlan(x),opportunityDayChange(x),opportunityReason(x),!!(x.journalUnavailable||x.sharedPlan?.journalUnavailable)]));
+ const unchanged=bar._pgiSignalSignature===signature&&bar.childElementCount>0&&bar._pgiQuota===_homeJournalUnavailable;bar._pgiQuota=_homeJournalUnavailable;
  if(!unchanged){
  bar._pgiSignalSignature=signature;
  bar.innerHTML="";
- if(!pool.length){const status=document.createElement("div");status.className="small";status.dataset.pgiEmpty="1";status.style.cssText="grid-column:1/-1;width:100%;text-align:center;padding:12px 4px;color:#a8b8d8";status.textContent="Aucun signal d’entrée validé actuellement · recherche classique automatique";bar.appendChild(status);}
+ if(!pool.length){const status=document.createElement("div");status.className="small";status.dataset.pgiEmpty="1";status.style.cssText="grid-column:1/-1;width:100%;text-align:center;padding:12px 4px;color:#a8b8d8";status.textContent=_homeJournalUnavailable?"Quota journalier D1 atteint · recherche sur cotations récentes · aucun signal admissible actuellement":"Aucun signal d’entrée validé actuellement · recherche classique automatique";bar.appendChild(status);}
  for(const x of pool){
   const fresh=x.sharedPlan?!!tradingPlan(x):x.q&&quoteQuality(x.q).ok,active=!!tradingPlan(x)&&x.direction!=="ATTENTE"&&x.prob>=HOME_SIGNAL_THRESHOLD;
   const bias=x.bias||"NEUTRE",up=x.direction==="ACHAT",down=x.direction==="VENTE",color=up?"#00ff88":down?"#ff3b6b":"#a8b8d8";
@@ -3059,7 +3061,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   const variation=document.createElement("span");if(dayChange>0)variation.classList.add("opportunity-metallic-chrome");else variation.style.color=opportunityChangeColor(dayChange);variation.textContent=opportunityChangeLabel(dayChange);variation.title="Variation par rapport à la clôture précédente";quoteLine.appendChild(variation);
   btn.insertBefore(quoteLine,btn.children[2]||null);
   const why=opportunityReason(x,plan);if(why){const line=document.createElement("span");line.style.cssText="font-size:9.5px;line-height:1.35;color:#c3d1e8;text-align:center;max-width:100%;overflow-wrap:anywhere";line.textContent="Pourquoi ? "+why;btn.appendChild(line);}
-  btn.title=(x.raisons||[]).slice(0,6).join(" · ");const clock=document.createElement("span");clock.style.cssText="font-size:9px;color:#a8b8d8;text-align:center";clock.textContent="Accueil indépendant · cotation "+planTime(plan.quoteAt)+" · Paris";btn.appendChild(clock);btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
+  btn.title=(x.raisons||[]).slice(0,6).join(" · ");const clock=document.createElement("span");clock.style.cssText="font-size:9px;color:#a8b8d8;text-align:center";clock.textContent="Accueil indépendant · cotation "+planTime(plan.quoteAt)+" · Paris";btn.appendChild(clock);if(x.journalUnavailable||plan.journalUnavailable){const warning=document.createElement("span");warning.style.cssText="font-size:10px;font-weight:800;color:#fff200;text-align:center";warning.textContent="ANALYSE NON JOURNALISÉE · PAS D’ORDRE";btn.appendChild(warning);}btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
  }
  try{renderHomeMarketWatch(ranked);}catch(e){console.warn("Surveillance indépendante",e.message);}
