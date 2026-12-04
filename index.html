@@ -1963,6 +1963,21 @@ function selectPriorityCandidates(pool,limit=GLOBAL_DEEP_BUDGET,now=Date.now(),l
  const merit=(a,b)=>{const recent=o=>now-(laneHistory.get(symbol(o))||0)<180000?20:0;return ((Number(b.prob)||0)-recent(b))-((Number(a.prob)||0)-recent(a))||oldest(a,b);};
  const take=(list,n,cmp)=>{for(const o of list.filter(o=>!used.has(symbol(o))).sort(cmp).slice(0,Math.max(0,n))){if(chosen.length>=limit)break;chosen.push(o);used.add(symbol(o));}};
  const promising=pool.filter(ready);
+ // Independent research quota for missing directions, without modifying entry rules.
+ if(lane==="home"||lane==="scanner"){
+  const inventory=qualityOpportunityOrder(lane==="home"?validHomePlans():[...validScannerPlans(),...validHomePlans()].filter(o=>!_scannerAllowed||_scannerAllowed.has(o.symbol)),now);
+  const missing=["ACHAT","VENTE"].filter(d=>!inventory.some(o=>o.direction===d));
+  for(const d of missing){
+   const quota=Math.max(1,Math.floor(limit/(missing.length===1?2:3)));
+   const alternatives=pool.filter(o=>hint(o)===d&&!inventory.some(p=>p.symbol===symbol(o)));
+   const priority=(a,b)=>{const aRecent=now-(laneHistory.get(symbol(a))||0)<90000,bRecent=now-(laneHistory.get(symbol(b))||0)<90000;return Number(aRecent)-Number(bRecent)||merit(a,b);};
+   for(const category of ["forex","indices","stocks","commodities","crypto","etfs"]){
+    if(chosen.filter(o=>hint(o)===d).length>=quota)break;
+    take(alternatives.filter(o=>scanGroup({s:symbol(o),c:o.category})===category),1,priority);
+   }
+   take(alternatives,Math.max(0,quota-chosen.filter(o=>hint(o)===d).length),priority);
+  }
+ }
  if(lane==="home"){
   const retained=new Map(validHomePlans().filter(o=>opportunityEconomics(o,now)).map(o=>[o.symbol,o]));
   const outside=pool.filter(o=>!retained.has(symbol(o)));
@@ -2865,6 +2880,18 @@ function homeMarketBatch(universe,retained,limit){
  const usable=m=>{const o=_homeObservations.get(m.s);return o&&now-o.seenAt<300000&&o.quality?.ok===true;};
  const recentlyBlocked=m=>{const o=_homeObservations.get(m.s);return o&&now-o.seenAt<300000&&o.quality?.ok===false;};
  add(retained,Math.min(6,limit));
+ const inventory=qualityOpportunityOrder(validHomePlans(),now);
+ const absent=["ACHAT","VENTE"].filter(d=>!inventory.some(o=>o.direction===d));
+ for(const d of absent){
+  const wanted=d==="ACHAT"?"HAUSSIER":"BAISSIER";
+  add(unique.filter(m=>usable(m)&&_homeObservations.get(m.s)?.bias===wanted).sort(order),Math.min(6,Math.floor(limit*.15)));
+ }
+ const utc=new Date(now).getUTCHours();
+ if(utc>=0&&utc<8){
+  // Request priority only: market-open status still comes from quoteQuality.
+  add(unique.filter(m=>stockRegion(m.s)==="Asia-Pacific"&&!recentlyBlocked(m)).sort(order),Math.min(6,Math.floor(limit*.15)));
+  add(unique.filter(m=>["^N225","^HSI","^KS11","^AXJO","^STI","^NSEI"].includes(m.s)&&!recentlyBlocked(m)).sort(order),2);
+ }
  // Always interrogate the core FX and commodity instruments; no substitution of spot for futures.
  add(HOME_CORE_MARKETS.map(s=>unique.find(m=>m.s===s)).filter(Boolean),Math.min(HOME_CORE_MARKETS.length,limit-chosen.length));
  // Keep broad coverage even when recent retained signals cluster in one market.
