@@ -2859,17 +2859,16 @@ function renderAutoScanner(){
  const benter=document.getElementById("scanHorizon")?.value==="moyen"?[]:plans.map(o=>benterCard(o,mem.get(o.symbol),Math.max(75,threshold))).filter(Boolean);
  const benterSymbols=new Set(benter.map(o=>o.symbol)),classic=qualityOpportunityOrder(plans.filter(o=>!benterSymbols.has(o.symbol)));
  const featured=balancedLiveSelection(classic),featuredSymbols=new Set(featured.map(o=>o.symbol)),additional=classic.filter(o=>!featuredSymbols.has(o.symbol));
- const watch=scannerWatchHTML(plans),continuity=continuityCards(featured,6,"scanner",Date.now(),true,plans);
- const signature=JSON.stringify([_scanFilter,_scanMode,_scannerBusy,_scannerDiagnostic,watch,continuity,featured.map(o=>o.symbol),_performance?.asOf||0,plans.map(o=>[o.symbol,tradingPlan(o)?.quoteAt,tradingPlan(o)?.entryUntil,o.prob]),benter.map(o=>[o.symbol,o.benterP])]);
+ const watch=scannerWatchHTML(plans);
+ const signature=JSON.stringify([_scanFilter,_scanMode,_scannerBusy,_scannerDiagnostic,watch,featured.map(o=>o.symbol),_performance?.asOf||0,plans.map(o=>[o.symbol,tradingPlan(o)?.quoteAt,tradingPlan(o)?.entryUntil,o.prob]),benter.map(o=>[o.symbol,o.benterP])]);
  if(signature===_autoScannerSignature)return;_autoScannerSignature=signature;
  const heading=(t,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+t+'</div>';
  const empty=t=>'<div class="card small">'+esc(t)+'</div>';
- const watchOpen=el.querySelector?.("#scanWatchDetails")?.open??true,perfOpen=el.querySelector?.("#scanPerfDetails")?.open===true,extraOpen=el.querySelector?.("#scanAdditionalPlans")?.open===true;
+ const watchOpen=el.querySelector?.("#scanWatchDetails")?.open??false,perfOpen=el.querySelector?.("#scanPerfDetails")?.open===true,extraOpen=el.querySelector?.("#scanAdditionalPlans")?.open===true;
  el.innerHTML=heading("SCAN LIVE BENTER","#ff806d")+(benter.length?'<div class="scan-card-section">'+qualityOpportunityOrder(benter).map(renderOppPro).join("")+'</div>':empty("Aucune carte Benter validée disponible."))+
- heading("SCAN LIVE CLASSIQUE","#00ff88")+(featured.length?'<div class="scan-card-section">'+featured.map(renderOppPro).join("")+'</div>':empty("Aucune entrée classique confirmée · surveillance ci-dessous."))+
- (continuity?'<div style="font-size:11px;font-weight:800;color:#a8b8d8;margin:10px 0 6px">SURVEILLANCE ACTIVE · PAS D’ORDRE</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px">'+continuity+'</div>':"")+
+ heading("SCAN LIVE CLASSIQUE","#00ff88")+(featured.length?'<div class="scan-card-section">'+featured.map(renderOppPro).join("")+'</div>':empty("Aucune entrée classique confirmée · analyse automatique en cours."))+
  (additional.length?'<details id="scanAdditionalPlans" class="card" '+(extraOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Autres signaux validés ('+additional.length+')</summary><div class="scan-card-section">'+additional.map(renderOppPro).join("")+'</div></details>':"")+
- (watch?'<details id="scanWatchDetails" class="card" '+(watchOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Cartes de surveillance (facultatif, aucun ordre)</summary>'+watch+'</details>':"")+
+ (watch?'<details id="scanWatchDetails" class="card" '+(watchOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">MARCHÉS À SURVEILLER · Aucun signal d’entrée</summary>'+watch+'</details>':"")+
  '<details id="scanPerfDetails" class="card" '+(perfOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Statistiques du superviseur quantitatif</summary>'+performanceHTML()+'</details>';
 }
 // Prefer markets with recently usable prices while reserving exploration across all asset classes.
@@ -2944,11 +2943,12 @@ function renderHomeMarketWatch(active){
  const observations=[..._homeObservations.values()].filter(o=>!used.has(o.symbol)&&now-o.seenAt<=120000&&o.q&&quoteQuality(o.q,now/1000).ok&&Number(o.q.regularMarketPrice)>0&&["HAUSSIER","BAISSIER"].includes(o.bias));
  const rank=(a,b)=>Math.abs((b.score??50)-50)-Math.abs((a.score??50)-50)||b.seenAt-a.seenAt;
  const rotating=items=>{const sorted=items.slice().sort(rank);if(sorted.length<2)return sorted;const i=_homeDisplayRotation.turn%sorted.length;return [...sorted.slice(i),...sorted.slice(0,i)];};
- const needed=Math.max(0,6-active.length),chosen=[];
- const dirs=["HAUSSIER","BAISSIER"].sort((a,b)=>active.filter(o=>o.bias===a).length-active.filter(o=>o.bias===b).length);
- const limit=Math.max(needed,dirs.some(d=>!active.some(o=>o.bias===d))?1:0);
- for(const d of dirs){if(chosen.length>=limit)break;const o=rotating(observations.filter(o=>o.bias===d))[0];if(o)chosen.push(o);}
- for(const o of rotating(observations)){if(chosen.length>=limit)break;if(!chosen.includes(o))chosen.push(o);}
+ // Surveillance is independent of the number and direction of confirmed trades.
+ const chosen=[];
+ const up=rotating(observations.filter(o=>o.bias==="HAUSSIER")).slice(0,3);
+ const down=rotating(observations.filter(o=>o.bias==="BAISSIER")).slice(0,3);
+ for(let i=0;i<3;i++){if(up[i])chosen.push(up[i]);if(down[i])chosen.push(down[i]);}
+
  const signature=JSON.stringify(chosen.map(o=>[o.symbol,o.bias,o.q.regularMarketPrice,o.q.regularMarketTime,o.q.regularMarketChangePercent]));
  renderHomeCoreCoverage(active,chosen,now);
  if(el._signature===signature)return;el._signature=signature;el.hidden=!chosen.length;
@@ -3021,13 +3021,13 @@ function continuityCards(active,limit=6,lane="home",now=Date.now(),balanced=fals
 }
 // Three slots per direction; all extra confirmed signals remain available in the scan journal.
 function balancedLiveSelection(ranked){
- const result=[],counts={ACHAT:0,VENTE:0},crypto={ACHAT:0,VENTE:0};
- for(const o of ranked){
-  const d=o.direction;if(!Object.hasOwn(counts,d)||counts[d]>=3)continue;
-  const isCrypto=String(o.symbol).endsWith("-USD");
-  if(isCrypto&&crypto[d]>=2)continue;
-  result.push(o);counts[d]++;if(isCrypto)crypto[d]++;
- }
+ // Balance available directions first, then fill vacant slots with genuine validated signals.
+ const result=[],used=new Set(),counts={ACHAT:0,VENTE:0},crypto={ACHAT:0,VENTE:0};
+ const add=(o,cap,diverse)=>{const d=o.direction;if(!Object.hasOwn(counts,d)||counts[d]>=cap||used.has(o.symbol)||result.length>=6)return;const isCrypto=String(o.symbol).endsWith("-USD");if(diverse&&isCrypto&&crypto[d]>=2)return;result.push(o);used.add(o.symbol);counts[d]++;if(isCrypto)crypto[d]++;};
+ for(const o of ranked)add(o,3,true);
+ for(const o of ranked)add(o,3,false);
+ for(const o of ranked)add(o,6,true);
+ for(const o of ranked)add(o,6,false);
  return result;
 }
 function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
@@ -3041,7 +3041,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
  if(!unchanged){
  bar._pgiSignalSignature=signature;
  bar.innerHTML="";
- // The continuity cards below fill all remaining display slots.
+ if(!pool.length){const status=document.createElement("div");status.className="small";status.dataset.pgiEmpty="1";status.style.cssText="grid-column:1/-1;width:100%;text-align:center;padding:12px 4px;color:#a8b8d8";status.textContent="Aucun signal d’entrée validé · analyse automatique en cours";bar.appendChild(status);}
  for(const x of pool){
   const fresh=x.sharedPlan?!!tradingPlan(x):x.q&&quoteQuality(x.q).ok,active=!!tradingPlan(x)&&x.direction!=="ATTENTE"&&x.prob>=HOME_SIGNAL_THRESHOLD;
   const bias=x.bias||"NEUTRE",up=x.direction==="ACHAT",down=x.direction==="VENTE",color=up?"#00ff88":down?"#ff3b6b":"#a8b8d8";
@@ -3059,8 +3059,6 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
  }
- const fallback=continuityCards(pool,6,"home",Date.now(),true,ranked);
- if(bar._pgiContinuity!==fallback||!unchanged){bar.querySelectorAll(".pgi-continuity-card,[data-pgi-empty]").forEach(n=>n.remove());bar.insertAdjacentHTML("beforeend",fallback);bar._pgiContinuity=fallback;}
  renderHomeMarketWatch(ranked);
  const buys=pool.filter(o=>o.direction==="ACHAT").length,sells=pool.filter(o=>o.direction==="VENTE").length;
  const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" signaux affichés · "+buys+" achat(s) / "+sells+" vente(s) · "+ranked.length+" validés au total"+(buys===0?" · Recherche haussière en cours":sells===0?" · Recherche baissière en cours":"")+" · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Aucun signal confirmé actuellement · "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;}
