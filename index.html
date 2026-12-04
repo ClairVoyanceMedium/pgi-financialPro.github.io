@@ -1135,7 +1135,7 @@ function showScreen(name){
   if(name==="charts"){const input=document.getElementById("chartSymbolInput");if(input&&!input.value.trim())input.value=chartCurrentSymbol||"^FCHI";if(input?.value.trim())loadChart();}
   if(name==="marches")loadMarkets();
   if(name==="scanner"){renderAutoScanner();refreshSignalPerformance();syncScannerJournal(true);if(_scanMode==="auto"&&!_scannerBusy&&(_scannerPending||Date.now()-_scannerLast>=60000))runScanPro(true);}
-  if(name==="home"){updateSmartBar(validHomePlans(),_homeDiagnostic);if(!_oppBusy&&Date.now()-oppBandLastLoad>=60000)loadOppBand(true);syncServerHomePlans();}
+  if(name==="home"){safeHomeRender(validHomePlans(),_homeDiagnostic);if(!_oppBusy&&Date.now()-oppBandLastLoad>=20000)loadOppBand(true);syncServerHomePlans();}
   if(name==="news")loadNewsPage();
   // v9.2: tant que l'utilisateur reste sur l'ecran Graphiques, le prix live
   // se resynchronise toutes les 25s avec la meme source que les cartes.
@@ -2052,8 +2052,8 @@ function selectPriorityCandidates(pool,limit=GLOBAL_DEEP_BUDGET,now=Date.now(),l
 const _evidenceQueue=[];let _evidenceActive=0;
 function pumpEvidence(){while(_evidenceActive<6&&_evidenceQueue.length){const job=_evidenceQueue.shift();_evidenceActive++;Promise.resolve().then(job.work).then(job.resolve,job.reject).finally(()=>{_evidenceActive--;pumpEvidence();});}}
 function sharedExpertEvidence(symbol,lane="interface",isCurrent=()=>true){
- const key=lane+"|"+symbol;if(_expertFlights.has(key))return _expertFlights.get(key);
- const job=new Promise((resolve,reject)=>{const task={resolve,reject,work:()=>isCurrent()?api("/signal/evidence?symbol="+encodeURIComponent(symbol)+"&scope="+encodeURIComponent(lane),{signal:AbortSignal.timeout(35000)}):Promise.reject(Error("Filtre remplacé"))};if(lane==="home")_evidenceQueue.unshift(task);else _evidenceQueue.push(task);pumpEvidence();}).finally(()=>{if(_expertFlights.get(key)===job)_expertFlights.delete(key);});
+ const key=(["home","scanner"].includes(lane)?"classic":lane)+"|"+symbol;if(_expertFlights.has(key))return _expertFlights.get(key);
+ const job=new Promise((resolve,reject)=>{const task={resolve,reject,lane,work:()=>["home","scanner"].includes(lane)||isCurrent()?api("/signal/evidence?symbol="+encodeURIComponent(symbol)+"&scope="+encodeURIComponent(lane),{signal:AbortSignal.timeout(35000)}):Promise.reject(Error("Filtre remplacé"))};if(lane==="home"){const i=_evidenceQueue.findIndex(x=>x.lane!=="home");if(i<0)_evidenceQueue.push(task);else _evidenceQueue.splice(i,0,task);}else _evidenceQueue.push(task);pumpEvidence();}).finally(()=>{if(_expertFlights.get(key)===job)_expertFlights.delete(key);});
  _expertFlights.set(key,job);return job;
 }
 let _deepBudget=GLOBAL_DEEP_BUDGET,_deepHealthyCycles=0,_homeDeepBudget=HOME_DEEP_BUDGET,_homeHealthyCycles=0;
@@ -2218,11 +2218,9 @@ function requestScannerFilter(filter){
  renderAutoScanner();syncScannerJournal(true);if(!_scannerBusy)runScanPro(true);
 }
 async function syncScannerJournal(force=false){
- if(document.hidden||W()!==DEFAULT_WORKER||_scannerSyncFlight||(!force&&Date.now()-_scannerServerLast<10000))return;
- _scannerServerLast=Date.now();
- _scannerSyncFlight=(async()=>{try{const d=await api("/signals/live?scope=scanner",{cache:"no-store",signal:AbortSignal.timeout(8000)});if(d.scope!=="scanner"||!Array.isArray(d.plans))return;
- for(const p of d.plans){const m=SCAN_UNIVERSES.all.find(x=>x.s===p.symbol);if(!m)continue;const x={symbol:p.symbol,name:m.n,category:m.c,direction:p.direction,prob:p.score,price:null,entry:p.entry,target:p.target,stop:p.stop,rr:Number.isFinite(p.rr)?p.rr.toFixed(2)+":1":"—",raisons:Array.isArray(p.reasons)?p.reasons:[],sharedPlan:p};const plan=tradingPlan(x),old=_scannerPlans.get(x.symbol),prior=old&&tradingPlan(old);if(plan&&(!prior||plan.quoteAt>prior.quoteAt))rememberScannerPlan(x);}
- }catch{}finally{_scannerSyncFlight=null;renderAutoScanner();}})();return _scannerSyncFlight;
+ // Single canonical journal poll, shared across both screens.
+ if(document.hidden)return;
+ if(force||Date.now()-_homeLastServerSync>=10000)return syncServerHomePlans();
 }
 function rememberScannerObservation(o){
  if(!o?.symbol||!o.q||!Number.isFinite(Number(o.q.regularMarketPrice))||Number(o.q.regularMarketPrice)<=0)return;
@@ -2234,7 +2232,7 @@ function scannerWatchHTML(plans){
  if(!list.length)return "";
  return '<div class="scan-card-section">'+list.map(o=>{const q=quoteQuality(o.q),reason=!q.ok?q.reason:!o.macro?.ok?(o.macro?.reasons||[]).find(x=>/incomplet|non confirm|risque élevé|proche ou horaire/i.test(x))||"Risque macro":o.expert?.reason||"Confirmation approfondie en attente";return renderOppPro({...o,observation:true,benter:false,sharedPlan:null,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",price:Number(o.q.regularMarketPrice),raisons:[reason,"Observation uniquement. Aucun ordre confirmé."]});}).join("")+'</div>';
 }
-function rememberScannerPlan(x){if(tradingPlan(x))_scannerPlans.set(x.symbol,x);}
+function rememberScannerPlan(x){if(tradingPlan(x)){_scannerPlans.set(x.symbol,x);rememberHomePlan(x);}}
 function validScannerPlans(){for(const [s,x] of _scannerPlans)if(!tradingPlan(x))_scannerPlans.delete(s);return [..._scannerPlans.values()];}
 async function runScanPro(automatic=false){
   if(_scannerBusy||document.hidden)return;
@@ -2268,17 +2266,15 @@ async function runScanPro(automatic=false){
     const progEl = document.getElementById("scanProgress");
     if(progEl) progEl.textContent = `Interrogation de ${markets.length}/${fullUniverse.length} instruments en rotation…`;
 
-    const [quotesResult, termCtx, historyCtx] = await Promise.allSettled([
-      getScanQuotes(markets),
-      getRiskContext(),
-      getFinancialMemory()
-    ]);
+    // Benter memory must never block the classical scan.
+    getFinancialMemory().then(memory=>{if(current()){_scannerMemory=memory;renderAutoScanner();}}).catch(()=>{});
+    const [quotesResult, termCtx] = await Promise.allSettled([getScanQuotes(markets),getRiskContext()]);
 
     if(!current())return;
     const quotes = (quotesResult.status==="fulfilled" ? quotesResult.value : []) || [];
     const term   = (termCtx.status==="fulfilled" ? termCtx.value : null) || null;
     const newsRisk   = term?.globalNews?.risk?.avgRisk ?? null;
-    const memory = historyCtx.status==="fulfilled"?historyCtx.value:new Map();
+    const memory = _scannerMemory;
     const yieldSpread= term?.yieldCurve?.spread10y2y ?? null;
 
     if(!quotes.length){
@@ -2307,10 +2303,9 @@ async function runScanPro(automatic=false){
       return { symbol:m.s, name:m.n, category:m.c, price:q.regularMarketPrice, ...sig, q };
     }).filter(Boolean);
 
-    _scannerMemory=memory;
     for(const o of scored)rememberScannerObservation(o);
     _scannerDiagnostic=(mode==="auto"?SCAN_FILTER_LABELS[filter]:"Personnalisé")+" · "+quotes.length+"/"+markets.length+" cotations reçues · "+scored.filter(candidateEligible).length+" admissibles · confirmations en cours";renderAutoScanner();
-    const allScored = (await confirmExpertCandidates(scored,Math.max(70,threshold),x=>{if(current()){rememberScannerPlan(x);renderAutoScanner();}},"scanner",current)).sort((a,b) => b.prob-a.prob);
+    const allScored = (await confirmExpertCandidates(scored,Math.max(70,threshold),x=>{if(current()){rememberScannerPlan(x);safeHomeRender(validHomePlans(),_homeDiagnostic);}},"scanner",current)).sort((a,b) => b.prob-a.prob);
     if(!current())return;
     for(const o of allScored)rememberScannerObservation(o);
     for(const o of allScored){if(o.expert?.examined){if(tradingPlan(o)&&o.prob>=Math.max(70,threshold))rememberScannerPlan(o);else _scannerPlans.delete(o.symbol);}}
@@ -2779,11 +2774,12 @@ async function syncServerHomePlans(){
   const next=new Map();for(const p of d.plans){if(!p||typeof p.symbol!=="string"||!Number.isFinite(p.rr))continue;const meta=SCAN_UNIVERSES.all.find(m=>m.s===p.symbol);const x={symbol:p.symbol,name:meta?.n||p.name||p.symbol,category:meta?.c||"",direction:p.direction,prob:p.score,price:null,entry:p.entry,target:p.target,stop:p.stop,rr:p.rr.toFixed(2)+":1",bias:p.direction==="ACHAT"?"HAUSSIER":"BAISSIER",raisons:Array.isArray(p.reasons)?p.reasons:[],sharedPlan:p};const plan=tradingPlan(x),old=next.get(x.symbol);if(plan&&(!old||plan.quoteAt>old.sharedPlan.quoteAt))next.set(x.symbol,x);}
   _homeLastServerSync=Date.now();
   _serverHomePlans.clear();for(const [s,x] of next)_serverHomePlans.set(s,x);
-  for(const [s,x] of _liveHomePlans){const p=tradingPlan(x);if(!p||(!next.has(s)&&p.confirmedAt<Math.min(d.asOf,started)-5000))_liveHomePlans.delete(s);}
+  for(const map of [_liveHomePlans,_scannerPlans])for(const [s,x] of map){const p=tradingPlan(x);if(!p||(!next.has(s)&&p.confirmedAt<Math.min(d.asOf,started)-5000))map.delete(s);}
+  for(const [s,x] of next){const prior=_scannerPlans.get(s);if(!prior||x.sharedPlan.quoteAt>=(tradingPlan(prior)?.quoteAt||0))_scannerPlans.set(s,x);}
   const dialog=document.getElementById("pgiPlanDetail");if(dialog?.dataset.pgiShared==="1"){const latest=next.get(dialog.dataset.pgiSymbol);if(!latest||String(latest.sharedPlan.quoteAt)!==dialog.dataset.pgiQuote){dialog.removeAttribute("data-pgi-expiry");dialog.innerHTML='<div style="color:#fff200">Signal retiré ou remplacé. Nouvelle validation nécessaire.</div><button class="btn" data-close>Fermer</button>';dialog.querySelector("[data-close]").onclick=()=>dialog.remove();}}
   _serverSignalErrors=0;_serverSignalStatus="Accueil autonome : "+next.size+" signal(aux) serveur · "+planTime(d.asOf);
  }catch(e){_serverSignalErrors++;_serverSignalStatus="Journal central : synchronisation indisponible";}
- finally{_serverSignalFlight=null;_serverSignalTimer=setTimeout(syncServerHomePlans,Math.min(120000,10000*Math.max(1,_serverSignalErrors)));safeHomeRender(validHomePlans(),_homeDiagnostic);}})();
+ finally{_serverSignalFlight=null;const plans=validHomePlans();const interval=_serverSignalErrors?Math.min(120000,10000*_serverSignalErrors):qualityOpportunityOrder(plans).length<3?5000:10000;_serverSignalTimer=setTimeout(syncServerHomePlans,interval);safeHomeRender(plans,_homeDiagnostic);}})();
  return _serverSignalFlight;
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncServerHomePlans();});
@@ -2798,7 +2794,7 @@ async function loadOppBand(force=false){
    const retainSymbols=[...new Set([...qualityOpportunityOrder(validHomePlans()).slice(0,3).map(x=>x.symbol),..._homeSeeds.filter(s=>Date.now()-(_homeExamined.get(s)||0)>=90000).slice(0,3)])];
    const retained=retainSymbols.map(s=>universe.find(m=>m.s===s)).filter(Boolean);
    const markets=homeMarketBatch(universe,retained,HOME_SCAN_BATCH);
-   const memoryJob=getFinancialMemory().catch(()=>new Map());
+   invalidateQuotes(retained.map(m=>m.s));
    const [quotes,term]=await Promise.all([getScanQuotes(markets),getRiskContext()]);
    const initial=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return {symbol:m.s,name:m.n,bias:"INDISPONIBLE",direction:"ATTENTE",prob:null,quality:{ok:false},raisons:["Aucun cours reçu"]};return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};});
    for(const o of initial)rememberHomeObservation(o);
@@ -2811,8 +2807,8 @@ async function loadOppBand(force=false){
    const signals=validHomePlans().sort((a,b)=>b.prob-a.prob);
    _homeDiagnostic=scanCoverageLabel(universe,markets,quotes,checked)+" · "+signals.length+" plans admissibles";
    updateSmartBar(signals,_homeDiagnostic);
-   // The optional memory/flash must never delay the next opportunity cycle.
-   memoryJob.then(memory=>{if(!(memory instanceof Map))return;const current=validHomePlans();const benter=current.map(o=>benterCard(o,memory.get(o.symbol),75)).filter(Boolean).sort((a,b)=>b.benterP-a.benterP);showOpportunityFlash(qualityOpportunityOrder([...benter,...current].filter(o=>flashDetails(o))).find(Boolean));}).catch(()=>{});
+   // The home and its flash are exclusively classic; Benter is never called here.
+   showOpportunityFlash(qualityOpportunityOrder(validHomePlans().filter(o=>flashDetails(o))).find(Boolean));
  }catch(e){console.warn("Smart Bar",e.message);_homeDiagnostic="Échec du cycle : données non confirmées. Nouvelle rotation automatique.";updateSmartBar(validHomePlans(),_homeDiagnostic);}
  finally{_oppBusy=false;const current=validHomePlans();const actionable=qualityOpportunityOrder(current);const delay=actionable.length?Math.max(10000,30000-(Date.now()-oppBandLastLoad)):Math.max(8000,20000-(Date.now()-oppBandLastLoad));_oppTimer=setTimeout(()=>loadOppBand(true),delay);updateSmartBar(current,_homeDiagnostic);}
 }
@@ -2857,7 +2853,8 @@ function renderAutoScanner(){
  const plans=qualityOpportunityOrder([...combined.values()]);
  const mem=_scannerMemory;
  const benter=document.getElementById("scanHorizon")?.value==="moyen"?[]:plans.map(o=>benterCard(o,mem.get(o.symbol),Math.max(75,threshold))).filter(Boolean);
- const benterSymbols=new Set(benter.map(o=>o.symbol)),classic=qualityOpportunityOrder(plans.filter(o=>!benterSymbols.has(o.symbol)));
+ // Benter is an independent analytical confirmation, not a gate or replacement for classic.
+ const classic=qualityOpportunityOrder(plans);
  const featured=balancedLiveSelection(classic),featuredSymbols=new Set(featured.map(o=>o.symbol)),additional=classic.filter(o=>!featuredSymbols.has(o.symbol));
  const watch=scannerWatchHTML(plans);
  const signature=JSON.stringify([_scanFilter,_scanMode,_scannerBusy,_scannerDiagnostic,watch,featured.map(o=>o.symbol),_performance?.asOf||0,plans.map(o=>[o.symbol,tradingPlan(o)?.quoteAt,tradingPlan(o)?.entryUntil,o.prob]),benter.map(o=>[o.symbol,o.benterP])]);
@@ -2865,7 +2862,7 @@ function renderAutoScanner(){
  const heading=(t,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+t+'</div>';
  const empty=t=>'<div class="card small">'+esc(t)+'</div>';
  const watchOpen=el.querySelector?.("#scanWatchDetails")?.open??false,perfOpen=el.querySelector?.("#scanPerfDetails")?.open===true,extraOpen=el.querySelector?.("#scanAdditionalPlans")?.open===true;
- el.innerHTML=heading("SCAN LIVE BENTER","#ff806d")+(benter.length?'<div class="scan-card-section">'+qualityOpportunityOrder(benter).map(renderOppPro).join("")+'</div>':empty("Aucune carte Benter validée disponible."))+
+ el.innerHTML=heading("SCAN LIVE BENTER","#ff806d")+(benter.length?'<div class="scan-card-section">'+qualityOpportunityOrder(benter).map(renderOppPro).join("")+'</div>':empty(mem.size?("Benter indépendant · "+mem.size+" modèles recensés · "+[...mem.values()].filter(m=>m.validated&&m.prospective?.qualified).length+" qualifiés prospectivement · aucun signal compatible actuellement."):"Benter indépendant · mémoire en cours de collecte ou de synchronisation."))+
  heading("SCAN LIVE CLASSIQUE","#00ff88")+(featured.length?'<div class="scan-card-section">'+featured.map(renderOppPro).join("")+'</div>':empty("Aucune entrée classique confirmée · analyse automatique en cours."))+
  (additional.length?'<details id="scanAdditionalPlans" class="card" '+(extraOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Autres signaux validés ('+additional.length+')</summary><div class="scan-card-section">'+additional.map(renderOppPro).join("")+'</div></details>':"")+
  (watch?'<details id="scanWatchDetails" class="card" '+(watchOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">MARCHÉS À SURVEILLER · Aucun signal d’entrée</summary>'+watch+'</details>':"")+
@@ -4285,7 +4282,7 @@ async function initNotes(){
 
 // Boot des signaux indépendant des widgets, des news et des horloges.
 function safeHomeRender(plans,diagnostic){try{updateSmartBar(plans,diagnostic);}catch(e){console.warn("Affichage accueil",e.message);}}
-function startHomeSignals(){safeHomeRender([],"Démarrage du flux autonome");const sync=Promise.resolve().then(syncServerHomePlans).catch(()=>{});Promise.race([sync,new Promise(resolve=>setTimeout(resolve,1500))]).then(()=>loadOppBand(true)).catch(e=>console.warn("Scan accueil",e.message));}
+function startHomeSignals(){safeHomeRender([],"Démarrage du flux autonome classique");syncServerHomePlans().catch(()=>{});loadOppBand(true).catch(e=>console.warn("Scan accueil",e.message));}
 try{init();}catch(e){console.warn("Initialisation interface",e.message);}
 startHomeSignals();
 // News loading is independent of the other initialisation widgets.
