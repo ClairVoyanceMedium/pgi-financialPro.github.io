@@ -2798,19 +2798,19 @@ async function loadOppBand(force=false){
    const [quotes,term]=await Promise.all([getScanQuotes(markets),getRiskContext()]);
    const initial=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return {symbol:m.s,name:m.n,bias:"INDISPONIBLE",direction:"ATTENTE",prob:null,quality:{ok:false},raisons:["Aucun cours reçu"]};return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};});
    for(const o of initial)rememberHomeObservation(o);
-   _homeDiagnostic=quotes.length+"/"+markets.length+" cours reçus · "+initial.filter(candidateEligible).length+" admissibles · confirmations en cours";updateSmartBar(validHomePlans(),_homeDiagnostic);
-   const checked=await confirmExpertCandidates(initial,HOME_SIGNAL_THRESHOLD,x=>{rememberHomePlan(x);updateSmartBar(validHomePlans(),_homeDiagnostic+" · confirmation en cours");},"home");
+   _homeDiagnostic=quotes.length+"/"+markets.length+" cours reçus · "+initial.filter(candidateEligible).length+" admissibles · confirmations en cours";safeHomeRender(validHomePlans(),_homeDiagnostic);
+   const checked=await confirmExpertCandidates(initial,HOME_SIGNAL_THRESHOLD,x=>{rememberHomePlan(x);safeHomeRender(validHomePlans(),_homeDiagnostic+" · confirmation en cours");},"home");
    for(const o of checked)rememberHomeObservation(o);
    for(const o of checked){if(o.expert?.examined){if(tradingPlan(o)&&o.prob>=HOME_SIGNAL_THRESHOLD)rememberHomePlan(o);else {_liveHomePlans.delete(o.symbol);}}}
    // Only the central feed may withdraw centrally journaled plans. Refresh immediately after confirmations.
    syncServerHomePlans().catch(()=>{});
    const signals=validHomePlans().sort((a,b)=>b.prob-a.prob);
    _homeDiagnostic=scanCoverageLabel(universe,markets,quotes,checked)+" · "+signals.length+" plans admissibles";
-   updateSmartBar(signals,_homeDiagnostic);
+   safeHomeRender(signals,_homeDiagnostic);
    // The home and its flash are exclusively classic; Benter is never called here.
    showOpportunityFlash(qualityOpportunityOrder(validHomePlans().filter(o=>flashDetails(o))).find(Boolean));
- }catch(e){console.warn("Smart Bar",e.message);_homeDiagnostic="Échec du cycle : données non confirmées. Nouvelle rotation automatique.";updateSmartBar(validHomePlans(),_homeDiagnostic);}
- finally{_oppBusy=false;const current=validHomePlans();const actionable=qualityOpportunityOrder(current);const delay=actionable.length?Math.max(10000,30000-(Date.now()-oppBandLastLoad)):Math.max(8000,20000-(Date.now()-oppBandLastLoad));_oppTimer=setTimeout(()=>loadOppBand(true),delay);updateSmartBar(current,_homeDiagnostic);}
+ }catch(e){console.warn("Smart Bar",e.message);_homeDiagnostic="Échec du cycle : données non confirmées. Nouvelle rotation automatique.";safeHomeRender(validHomePlans(),_homeDiagnostic);}
+ finally{_oppBusy=false;const current=validHomePlans();const actionable=qualityOpportunityOrder(current);const delay=actionable.length?Math.max(10000,30000-(Date.now()-oppBandLastLoad)):Math.max(8000,20000-(Date.now()-oppBandLastLoad));_oppTimer=setTimeout(()=>loadOppBand(true),delay);safeHomeRender(current,_homeDiagnostic);}
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-oppBandLastLoad>=60000)loadOppBand(true);});
 
@@ -3038,7 +3038,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
  if(!unchanged){
  bar._pgiSignalSignature=signature;
  bar.innerHTML="";
- if(!pool.length){const status=document.createElement("div");status.className="small";status.dataset.pgiEmpty="1";status.style.cssText="grid-column:1/-1;width:100%;text-align:center;padding:12px 4px;color:#a8b8d8";status.textContent="Aucun signal d’entrée validé · analyse automatique en cours";bar.appendChild(status);}
+ if(!pool.length){const status=document.createElement("div");status.className="small";status.dataset.pgiEmpty="1";status.style.cssText="grid-column:1/-1;width:100%;text-align:center;padding:12px 4px;color:#a8b8d8";status.textContent="Aucun signal d’entrée validé actuellement · recherche classique automatique";bar.appendChild(status);}
  for(const x of pool){
   const fresh=x.sharedPlan?!!tradingPlan(x):x.q&&quoteQuality(x.q).ok,active=!!tradingPlan(x)&&x.direction!=="ATTENTE"&&x.prob>=HOME_SIGNAL_THRESHOLD;
   const bias=x.bias||"NEUTRE",up=x.direction==="ACHAT",down=x.direction==="VENTE",color=up?"#00ff88":down?"#ff3b6b":"#a8b8d8";
@@ -3053,13 +3053,13 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   const variation=document.createElement("span");if(dayChange>0)variation.classList.add("opportunity-metallic-chrome");else variation.style.color=opportunityChangeColor(dayChange);variation.textContent=opportunityChangeLabel(dayChange);variation.title="Variation par rapport à la clôture précédente";quoteLine.appendChild(variation);
   btn.insertBefore(quoteLine,btn.children[2]||null);
   const why=opportunityReason(x,plan);if(why){const line=document.createElement("span");line.style.cssText="font-size:9.5px;line-height:1.35;color:#c3d1e8;text-align:center;max-width:100%;overflow-wrap:anywhere";line.textContent="Pourquoi ? "+why;btn.appendChild(line);}
-  btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
+  btn.title=(x.raisons||[]).slice(0,6).join(" · ");const clock=document.createElement("span");clock.style.cssText="font-size:9px;color:#a8b8d8;text-align:center";clock.textContent="Classique · cotation "+planTime(plan.quoteAt)+" · Paris";btn.appendChild(clock);btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
  }
- renderHomeMarketWatch(ranked);
+ try{renderHomeMarketWatch(ranked);}catch(e){console.warn("Surveillance indépendante",e.message);}
  const buys=pool.filter(o=>o.direction==="ACHAT").length,sells=pool.filter(o=>o.direction==="VENTE").length;
  const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" signaux affichés · "+buys+" achat(s) / "+sells+" vente(s) · "+ranked.length+" validés au total"+(buys===0?" · Recherche haussière en cours":sells===0?" · Recherche baissière en cours":"")+" · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Aucun signal confirmé actuellement · "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;}
- renderAutoScanner();
+ if(document.getElementById("scannerScreen")?.classList.contains("active")){try{renderAutoScanner();}catch(e){console.warn("Rendu scanner indépendant",e.message);}}
 }
 
 // ═══════════════════════════════════════════════════════════
