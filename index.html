@@ -2859,7 +2859,7 @@ function renderAutoScanner(){
  const benter=document.getElementById("scanHorizon")?.value==="moyen"?[]:plans.map(o=>benterCard(o,mem.get(o.symbol),Math.max(75,threshold))).filter(Boolean);
  const benterSymbols=new Set(benter.map(o=>o.symbol)),classic=qualityOpportunityOrder(plans.filter(o=>!benterSymbols.has(o.symbol)));
  const featured=balancedLiveSelection(classic),featuredSymbols=new Set(featured.map(o=>o.symbol)),additional=classic.filter(o=>!featuredSymbols.has(o.symbol));
- const watch=scannerWatchHTML(plans),continuity=continuityCards(featured,6,"scanner",Date.now(),true);
+ const watch=scannerWatchHTML(plans),continuity=continuityCards(featured,6,"scanner",Date.now(),true,plans);
  const signature=JSON.stringify([_scanFilter,_scanMode,_scannerBusy,_scannerDiagnostic,watch,continuity,featured.map(o=>o.symbol),_performance?.asOf||0,plans.map(o=>[o.symbol,tradingPlan(o)?.quoteAt,tradingPlan(o)?.entryUntil,o.prob]),benter.map(o=>[o.symbol,o.benterP])]);
  if(signature===_autoScannerSignature)return;_autoScannerSignature=signature;
  const heading=(t,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+t+'</div>';
@@ -2978,8 +2978,8 @@ function rotateHomeOpportunities(ranked,now=Date.now()){
  return result;
 }
 // Continuity cards are market observations, never orders or extended trading plans.
-function continuityCards(active,limit=6,lane="home",now=Date.now(),balanced=false){
- const used=new Set(active.map(o=>o.symbol)),target=Math.max(0,limit-active.length);
+function continuityCards(active,limit=6,lane="home",now=Date.now(),balanced=false,exclude=[]){
+ const used=new Set([...active,...exclude].map(o=>o.symbol)),target=Math.max(0,limit-active.length);
  if(!target)return "";
  const universe=lane==="scanner"?(_scanMode==="custom"?SCAN_UNIVERSES.all:(SCAN_UNIVERSES[_scanFilter]||SCAN_UNIVERSES.all)):SCAN_UNIVERSES.all;
  const allowed=s=>lane!=="scanner"||(_scannerAllowed?_scannerAllowed.has(s):_scanMode!=="custom"&&universe.some(m=>m.s===s));
@@ -3059,7 +3059,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
  }
  }
- const fallback=continuityCards(pool,6,"home",Date.now(),true);
+ const fallback=continuityCards(pool,6,"home",Date.now(),true,ranked);
  if(bar._pgiContinuity!==fallback||!unchanged){bar.querySelectorAll(".pgi-continuity-card,[data-pgi-empty]").forEach(n=>n.remove());bar.insertAdjacentHTML("beforeend",fallback);bar._pgiContinuity=fallback;}
  renderHomeMarketWatch(ranked);
  const buys=pool.filter(o=>o.direction==="ACHAT").length,sells=pool.filter(o=>o.direction==="VENTE").length;
