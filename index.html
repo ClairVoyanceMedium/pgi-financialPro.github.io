@@ -2787,7 +2787,7 @@ async function syncServerHomePlans(){
   const dialog=document.getElementById("pgiPlanDetail");if(dialog?.dataset.pgiShared==="1"&&dialog.dataset.pgiScope==="home"){const latest=next.get(dialog.dataset.pgiSymbol);if(!latest||String(latest.sharedPlan.quoteAt)!==dialog.dataset.pgiQuote){dialog.removeAttribute("data-pgi-expiry");dialog.innerHTML='<div style="color:#fff200">Signal retiré ou remplacé. Nouvelle validation nécessaire.</div><button class="btn" data-close>Fermer</button>';dialog.querySelector("[data-close]").onclick=()=>dialog.remove();}}
   _serverSignalErrors=0;_homeJournalUnavailable=d.journalAvailable===false;_serverSignalStatus=(_homeJournalUnavailable?"Quota D1 atteint · analyses non journalisées : ":"Accueil autonome : ")+next.size+" signal(aux) serveur · "+planTime(d.asOf);
  }catch(e){_serverSignalErrors++;_serverSignalStatus="Journal central : synchronisation indisponible";}
- finally{_serverSignalFlight=null;const plans=validHomePlans();const interval=_serverSignalErrors?Math.min(120000,10000*_serverSignalErrors):qualityOpportunityOrder(plans).length<3?5000:10000;_serverSignalTimer=setTimeout(syncServerHomePlans,interval);safeHomeRender(plans,_homeDiagnostic);}})();
+ finally{_serverSignalFlight=null;const plans=validHomePlans();const interval=_serverSignalErrors?Math.min(120000,10000*_serverSignalErrors):qualityOpportunityOrder(plans).length<3?10000:15000;_serverSignalTimer=setTimeout(syncServerHomePlans,interval);safeHomeRender(plans,_homeDiagnostic);}})();
  return _serverSignalFlight;
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncServerHomePlans();});
@@ -2825,7 +2825,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now(
 let _smartCandidates=[],_autoScannerSignature="";
 let _performance=null,_performanceLast=0,_performanceBusy=false;
 async function refreshSignalPerformance(){
- if(document.hidden||W()!==DEFAULT_WORKER||_performanceBusy||Date.now()-_performanceLast<300000)return;
+ if(document.hidden||W()!==DEFAULT_WORKER||_performanceBusy||Date.now()-_performanceLast<1800000)return;
  _performanceLast=Date.now();_performanceBusy=true;
  try{const d=await api("/signals/performance",{cache:"no-store",signal:AbortSignal.timeout(10000)});if(!Array.isArray(d.strategies)||!Number.isFinite(d.asOf))throw Error("Statistiques invalides");_performance=d;}catch{_performance=null;}finally{_performanceBusy=false;renderAutoScanner();}
 }
@@ -4131,7 +4131,7 @@ function init(){
   setInterval(loadClockIndexes, 120000);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden){renderClocks();loadClockIndexes();loadCoursBand(true);loadNewsPanel();}});
   // v9.1: Smart Bar (opportunités) + bande COURS (Forex/Matières) — independants
-  setTimeout(refreshSignalPerformance,1500);setInterval(refreshSignalPerformance,300000);
+  setTimeout(refreshSignalPerformance,1500);setInterval(refreshSignalPerformance,1800000);
   setTimeout(loadCoursBand, 3500);
 }
 
