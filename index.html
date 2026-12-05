@@ -2761,7 +2761,7 @@ function resetSignauxConfig(){
 }
 
 let oppBandLastLoad=0,_oppTimer=null,_oppBusy=false,_homeDiagnostic="Recherche des cotations";
-const HOME_CORE_MARKETS=["EURUSD=X","GBPUSD=X","USDJPY=X","NG=F","CL=F","BZ=F","GC=F","SI=F"];
+const HOME_CORE_MARKETS=["EURUSD=X","GBPUSD=X","USDJPY=X","NG=F","CL=F","BZ=F","PA=F","SI=F"];
 const _liveHomePlans=new Map(),_serverHomePlans=new Map(),_homeObservations=new Map();let _homeLastServerSync=0;let _homeRecent=[],_homeHistoryAvailable=false,_homeWatchSignature="";
 let _serverSignalFlight=null,_serverSignalTimer=null,_serverSignalErrors=0,_serverSignalStatus="Accueil : synchronisation",_homeSeeds=[];
 function rememberHomePlan(x){const p=tradingPlan(x);if(!p||x.prob<HOME_SIGNAL_THRESHOLD)return;const old=_liveHomePlans.get(x.symbol),prior=old&&tradingPlan(old);if(!prior||p.quoteAt>=prior.quoteAt)_liveHomePlans.set(x.symbol,x);}
