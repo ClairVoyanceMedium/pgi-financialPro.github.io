@@ -2400,44 +2400,7 @@ function expireOpportunityFlash(box){
  const live=box.querySelector("[data-flash-timeleft]");if(live)live.textContent="Cotation à renouveler";
  clearInterval(_flashClock);_flashClock=null;
 }
-function showOpportunityFlash(o){
- if(document.hidden)return;
- const current=document.getElementById("pgiOpportunityFlash");if(current&&current.dataset.expired!=="1")return;
- const now=Date.now(),d=flashDetails(o,now);if(!d||!d.plan||!opportunityEconomics(o,now))return;
- const key=o.symbol+"|"+o.direction+"|"+(o.benter?"benter":"classic");
- if(now-_flashLast<300000||now-(_flashKeys.get(key)||0)<1800000)return;
- if(current)dismissOpportunityFlash();
- for(const [k,v] of _flashKeys)if(now-v>86400000)_flashKeys.delete(k);
- _flashLast=now;_flashKeys.set(key,now);
- const box=document.createElement("aside"),dc=d.buy?"#00ff88":"#ff3b6b";
- box.id="pgiOpportunityFlash";box.dataset.pgiExpiry=String(d.expiry);box.setAttribute("role","dialog");box.setAttribute("aria-label","Flash marché : "+d.direction);box.setAttribute("aria-live","polite");
- box.style.cssText="position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:10001;width:calc(100% - 24px);max-width:500px;max-height:calc(100dvh - 28px);overflow-y:auto;overscroll-behavior:contain;background:#0a1020;border:2px solid "+dc+";border-radius:14px;padding:14px;box-shadow:0 0 24px "+dc+"38;color:#e8eefc;box-sizing:border-box";
- const line=(k,v,c="#e8eefc")=>'<div style="display:flex;justify-content:space-between;gap:8px;margin:4px 0;font-size:12px"><span style="color:#a8b8d8">'+esc(k)+'</span><b style="color:'+c+';text-align:right">'+esc(v)+'</b></div>';
- const heading=t=>'<div style="font-size:11px;letter-spacing:.7px;font-weight:800;color:#a8b8d8;border-top:1px solid #26344c;margin-top:10px;padding-top:8px">'+esc(t)+'</div>';
- const list=arr=>'<ul style="padding-left:17px;margin:6px 0;font-size:12px;line-height:1.55">'+arr.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>';
- const m=o.macro, q=o.q,bs=o.benterStats;
- const risk=m.risk==null?"Non quantifié":m.risk+"/100 (score heuristique)";
- const news=(m.related||[]).map((x,i)=>'<div style="margin:5px 0;font-size:11px"><span data-flash-news="'+i+'" style="color:#a8b8d8;text-decoration:underline;cursor:pointer">'+esc(x.title)+'</span><div style="font-size:10px;color:#6b7a99">'+esc(x.source)+' · '+esc(flashDate(Date.parse(x.pub)))+'</div></div>').join("");
- box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div style="font-size:11px;font-weight:800;color:'+dc+';letter-spacing:.7px">FLASH MARCHÉ · '+(o.benter?"BENTER":"CLASSIQUE")+'</div><button class="btn" type="button" data-close aria-label="Fermer">×</button></div>'+
- '<div style="font-size:19px;font-weight:800;margin:5px 0">'+esc(o.name)+' <span style="font-size:11px;color:#a8b8d8">'+esc(o.symbol)+'</span></div>'+
- '<div style="font-size:16px;font-weight:800;color:'+dc+'">'+esc(d.direction)+'</div>'+
- '<div data-flash-status style="font-size:11px;color:'+dc+';margin-top:5px">SIGNAL TECHNIQUE · rentabilité non démontrée</div>'+
- line("Affiché le",flashDate(d.detectedAt))+line("Cotation du",flashDate(d.quoteAt))+line("Source",d.quality.source)+line("Âge de la cotation",Math.max(0,Math.floor(d.quality.age))+" s à la détection")+
- line("Validité maximale",flashDate(d.expiry))+ '<div data-flash-timeleft style="font-size:11px;color:#fff200"></div>'+
- heading("NIVEAUX INDICATIFS · "+d.currency)+line("Cours / entrée de référence",planPrice(d.e,d.plan))+line("Objectif théorique",planPrice(d.t,d.plan),"#00ff88")+line("Stop indicatif",planPrice(d.s,d.plan),"#ff3b6b")+line("Potentiel brut","+"+d.gainPct.toFixed(2)+" %","#00ff88")+line("Distance au stop","−"+d.lossPct.toFixed(2)+" %","#ff3b6b")+line("Gain / risque brut",d.rr.toFixed(2)+":1")+line("Confiance",opportunityConfidence().replace(/^Confiance : /,""))+
- tradingPlanHTML(d.plan)+heading("POURQUOI CE SIGNAL ?")+list([...d.why,...o.raisons.slice(0,6)])+line("Plus bas / plus haut",planPrice(d.lo,d.plan)+" / "+planPrice(d.hi,d.plan))+
- heading("MACROÉCONOMIE ET ACTUALITÉS")+line("Risque lié aux titres",risk)+line("Titres récents analysés",String(m.newsCount??"—"))+line("Calendrier",m.calendarSource||"Non précisé")+line("Dernier contrôle macro",flashDate(Date.parse(m.calendarCheckedAt||"")))+line("Dernier contrôle news",flashDate(Date.parse(m.newsCheckedAt||"")))+list(m.reasons||[])+(news||'<div style="font-size:11px;color:#a8b8d8">Aucun titre directement associé identifié ; cela ne prouve pas l’absence de risque.</div>')+
- (o.benter&&bs?heading("VALIDATION BENTER · HORIZON J+1")+line("Estimation directionnelle",Math.round(o.benterP*100)+" %")+line("Observations hors échantillon",String(bs.holdoutCount))+line("Prévisions prospectives résolues",String(bs.prospectiveCount))+line("Précision passée",Number.isFinite(bs.accuracy)?(bs.accuracy*100).toFixed(1)+" %":"—")+line("Clôture de référence",money(bs.referenceClose))+line("Prévision émise",flashDate(Number(bs.issuedAt)*1000)):"")+
- heading("INVALIDATION ET RISQUES")+list(["Signal annulé à expiration de la cotation, changement de direction, franchissement du stop ou contexte macro non confirmé.","Niveaux calculés à partir des bougies intrajournalières, sans garantie d’exécution ni de rendement. Frais, spread, glissement et gaps non inclus.",d.buy?"Vérifier liquidité, prix exécutable et risque avant tout achat.":"Vérifier disponibilité de l’emprunt ou de l’instrument vendeur, marge, frais et règles du courtier. Une vente à découvert peut entraîner des pertes supérieures au capital engagé."])+
- '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><button class="btn btn-cyan" type="button" data-chart>Graphique</button><button class="btn btn-purple" type="button" data-recheck>Actualiser le scanner</button><button class="btn" type="button" data-close2>Fermer</button></div>';
- for(const el of box.querySelectorAll("[data-flash-news]")){const item=m.related[Number(el.dataset.flashNews)];try{const u=new URL(item.link);if(["https:","http:"].includes(u.protocol))el.onclick=()=>window.open(u.href,"_blank","noopener,noreferrer");}catch{}}
- box.querySelector("[data-close]").onclick=dismissOpportunityFlash;box.querySelector("[data-close2]").onclick=dismissOpportunityFlash;
- box.querySelector("[data-chart]").onclick=()=>{dismissOpportunityFlash();const inp=document.getElementById("chartSymbolInput");if(inp)inp.value=o.symbol;showScreen("charts");};
- box.querySelector("[data-recheck]").onclick=()=>{dismissOpportunityFlash();showScreen("scanner");runScanPro();};
- document.body.appendChild(box);
- const tick=()=>{const left=Math.max(0,Math.ceil((d.expiry-Date.now())/1000));if(!left){expireOpportunityFlash(box);return;}const el=box.querySelector("[data-flash-timeleft]");if(el)el.textContent="Cotation valide au maximum encore "+left+" s";};
- tick();_flashClock=setInterval(tick,1000);
-}
+function showOpportunityFlash(o){return pgiImmediateOpportunity(o);}
 
 function quantScorePro(q, newsRisk, yieldSpread){
   // Technical ranking, not a calibrated probability or a validated trading strategy.
@@ -4610,6 +4573,25 @@ async function initNotes(){
 /* PGI immediate opportunity radar v1: observations are not orders. */
 const _pgiMomentumSamples=new Map(),_pgiMomentumFlags=new Map(),_pgiMomentumResearchAt=new Map();
 const _pgiImmediateSeen=new Map();
+const PGI_FLASH_PRESENCE_MS=8000,PGI_FLASH_MIN_REMAINING_MS=15000,PGI_FLASH_MAX_QUOTE_AGE_S=45;
+let _pgiFlashVisibleSince=document.hidden?null:performance.now(),_pgiFlashPresenceTimer=null,_pgiFlashCheckBusy=false,_pgiFlashVisibilityEpoch=0;
+const _pgiFlashRetryAt=new Map();
+function pgiFlashPresenceReady(){
+ return !document.hidden&&_pgiFlashVisibleSince!==null&&performance.now()-_pgiFlashVisibleSince>=PGI_FLASH_PRESENCE_MS;
+}
+function pgiScheduleFlashPresence(){
+ clearTimeout(_pgiFlashPresenceTimer);
+ if(document.hidden||_pgiFlashVisibleSince===null)return;
+ _pgiFlashPresenceTimer=setTimeout(()=>pgiFlushImmediateOpportunities(),Math.max(0,PGI_FLASH_PRESENCE_MS-(performance.now()-_pgiFlashVisibleSince)));
+}
+document.addEventListener("visibilitychange",()=>{
+ _pgiFlashVisibilityEpoch++;
+ _pgiFlashVisibleSince=document.hidden?null:performance.now();
+ if(document.hidden){clearTimeout(_pgiFlashPresenceTimer);dismissOpportunityFlash();}
+ else pgiScheduleFlashPresence();
+});
+window.addEventListener("pagehide",()=>{_pgiFlashVisibilityEpoch++;_pgiFlashVisibleSince=null;clearTimeout(_pgiFlashPresenceTimer);dismissOpportunityFlash();});
+window.addEventListener("pageshow",event=>{if(event.persisted){_pgiFlashVisibilityEpoch++;_pgiFlashVisibleSince=document.hidden?null:performance.now();pgiScheduleFlashPresence();}});
 let _pgiRadarTimer=null,_pgiRadarBusy=false;
 const PGI_RADAR_BATCH=14, PGI_RADAR_CHART_BUDGET=2;
 const _pgiRadarHistory=new Map(),_pgiRadarQuotes=new Map(),_pgiRadarChartAt=new Map();
@@ -4707,41 +4689,69 @@ async function pgiRadarCycle(){
 }
 function pgiImmediateEligible(o,now=Date.now()){
  const p=tradingPlan(o,now),economics=p&&opportunityEconomics(o,now);
- if(!p||!economics||p.score<85||o.journalUnavailable||p.journalUnavailable||p.entryUntil-now<5000)return null;
+ if(!p||!economics||p.score<85||o.journalUnavailable||p.journalUnavailable||p.entryUntil-now<PGI_FLASH_MIN_REMAINING_MS)return null;
  if(!o.sharedPlan&&(!o.expert?.ok||!o.macro?.ok||!quoteQuality(o.q,now/1000).ok))return null;
  return {p,economics};
 }
-function pgiImmediateOpportunity(o){
- if(document.hidden||!o)return;
+function pgiFlashQuoteValid(q,p,now=Date.now()){
+ if(!q||String(q.symbol||"").toUpperCase()!==String(p.symbol).toUpperCase())return false;
+ const quality=quoteQuality(q,now/1000),price=Number(q.regularMarketPrice);
+ return quality.ok&&quality.age<=PGI_FLASH_MAX_QUOTE_AGE_S&&!!q.quoteSource&&q.quoteSource!=="Source non vérifiée"&&Number.isFinite(price)&&price>=p.entryMin&&price<=p.entryMax;
+}
+function pgiFlashPlanCurrent(o,p,now=Date.now()){
+ const matching=[...validHomePlans(),...validScannerPlans()].filter(x=>x.symbol===p.symbol);
+ return matching.some(x=>{const v=pgiImmediateEligible(x,now);return v&&v.p.direction===p.direction&&v.p.quoteAt===p.quoteAt&&v.p.entryMin===p.entryMin&&v.p.entryMax===p.entryMax&&v.p.target===p.target&&v.p.stop===p.stop;});
+}
+async function pgiImmediateOpportunity(o){
+ if(!o||!pgiFlashPresenceReady()||_pgiFlashCheckBusy)return;
  const now=Date.now(),v=pgiImmediateEligible(o,now);if(!v)return;
- const {p,economics}=v,key=p.symbol+"|"+p.direction;
- if(now-(_pgiImmediateSeen.get(key)||0)<600000)return;
- const prior=document.getElementById("pgiOpportunityFlash");if(prior&&prior.dataset.expired!=="1")return;
- if(prior)dismissOpportunityFlash();
- _pgiImmediateSeen.set(key,now);for(const [k,t] of _pgiImmediateSeen)if(now-t>86400000)_pgiImmediateSeen.delete(k);
+ const {p}=v,key=p.symbol+"|"+p.direction;
+ if(now-(_pgiImmediateSeen.get(key)||0)<600000||now-(_pgiFlashRetryAt.get(key)||0)<30000)return;
+ if(document.getElementById("pgiOpportunityFlash")?.dataset.expired!=="1"&&document.getElementById("pgiOpportunityFlash"))return;
+ if(!pgiFlashPlanCurrent(o,p,now))return;
+ _pgiFlashCheckBusy=true;_pgiFlashRetryAt.set(key,now);
+ const epoch=_pgiFlashVisibilityEpoch;
+ try{
+  // Recheck the live quote independently of the card, without loosening the signal gates.
+  invalidateQuotes([p.symbol]);
+  const quotes=await getQuotes([p.symbol]),q=quotes.find(x=>String(x.symbol||"").toUpperCase()===String(p.symbol).toUpperCase());
+  const stamp=Date.now(),checked=pgiImmediateEligible(o,stamp);
+  if(epoch!==_pgiFlashVisibilityEpoch||!pgiFlashPresenceReady()||!checked||!pgiFlashPlanCurrent(o,p,stamp)||!pgiFlashQuoteValid(q,p,stamp))return;
+  if(document.getElementById("pgiOpportunityFlash")?.dataset.expired!=="1"&&document.getElementById("pgiOpportunityFlash"))return;
+  pgiRenderCompactFlash(o,checked.p,q,stamp,key);
+ }catch(e){console.warn("Contrôle flash",e.message);}
+ finally{_pgiFlashCheckBusy=false;}
+}
+function pgiRenderCompactFlash(o,p,q,now,key){
+ if(!pgiFlashPresenceReady())return;
+ dismissOpportunityFlash();
+ _pgiImmediateSeen.set(key,now);
+ for(const map of [_pgiImmediateSeen,_pgiFlashRetryAt])for(const [k,t] of map)if(now-t>86400000)map.delete(k);
  const buy=p.direction==="ACHAT",dc=buy?"#00ff88":"#ff3b6b",box=document.createElement("aside");
- box.id="pgiOpportunityFlash";box.dataset.pgiExpiry=String(p.entryUntil);box.setAttribute("role","dialog");box.setAttribute("aria-label","Opportunité immédiate "+p.name);box.setAttribute("aria-live","polite");
- box.style.cssText="position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:10001;width:calc(100% - 24px);max-width:500px;max-height:calc(100dvh - 28px);overflow-y:auto;overscroll-behavior:contain;background:linear-gradient(145deg,#22262e,#10141b 75%);border:1.75px solid "+dc+";border-radius:16px;padding:18px;box-shadow:0 12px 40px #000b,0 0 18px "+dc+"22;color:#e8eefc;box-sizing:border-box";
- const line=(k,v,c="#e8eefc")=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #343c48;font-size:12px"><span style="color:#b6c0d0">'+esc(k)+'</span><b style="color:'+c+';text-align:right;font-family:JetBrains Mono,monospace">'+esc(v)+'</b></div>';
+ box.id="pgiOpportunityFlash";box.dataset.pgiExpiry=String(p.entryUntil);box.setAttribute("role","status");box.setAttribute("aria-label","Opportunité immédiate "+p.name);box.setAttribute("aria-live","polite");
+ box.style.cssText="position:fixed;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:10001;width:calc(100% - 24px);max-width:320px;max-height:min(310px,55dvh);overflow-y:auto;overscroll-behavior:contain;background:linear-gradient(145deg,#22262e,#10141b 75%);border:1px solid "+dc+";border-radius:12px;padding:10px 12px;box-shadow:0 6px 22px #0009;color:#e8eefc;box-sizing:border-box";
+ const line=(k,v,c="#e8eefc")=>'<div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:2px 0;font-size:11px"><span style="color:#b6c0d0">'+esc(k)+'</span><b style="color:'+c+';text-align:right;overflow-wrap:anywhere">'+esc(v)+'</b></div>';
  const format=v=>planPrice(v,p)+(p.currency?" "+p.currency:"");
- const change=opportunityDayChange(o),reason=opportunityReason(o,p),move=_pgiMomentumFlags.get(p.symbol);
- box.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><div style="color:#d4b68a;font-weight:800;font-size:11px;letter-spacing:1.3px">PGI FINANCIAL PRO · FLASH MARCHÉ</div><button class="btn" type="button" data-close aria-label="Fermer">×</button></div>'+
- '<div style="font-size:11px;color:'+dc+';font-weight:800;letter-spacing:.8px;margin-top:12px">OPPORTUNITÉ IMMÉDIATE</div><div style="font-size:23px;font-weight:800;margin:7px 0">'+esc(p.name||p.symbol)+'</div><div style="font-weight:800;font-size:17px;color:'+dc+'">'+(buy?"ACHAT":"VENTE À DÉCOUVERT")+'</div><div data-flash-status style="margin-top:7px;font-size:11px;color:'+dc+'">Plan technique validé · score '+esc(p.score)+'/100 (non probabiliste)</div>'+
- line("Cours de référence",format(p.entry))+line("Variation de séance",opportunityChangeLabel(change),opportunityChangeColor(change))+line("Zone d’entrée",format(p.entryMin)+" – "+format(p.entryMax),"#d4b68a")+line("Objectif",format(p.target),"#d8dee8")+line("Stop de protection",format(p.stop),"#ff3b6b")+line("Ratio net indicatif",economics.risk.netRR.toFixed(2)+":1")+line("Entrée avant",planTime(p.entryUntil)+" (Paris)")+line("Cotation",planTime(p.quoteAt)+" · "+p.source)+
- '<div data-flash-timeleft style="font-size:11px;color:#d4b68a;margin:9px 0"></div><div style="margin:12px 0;font-size:12px;line-height:1.55"><b style="color:#d4b68a">Pourquoi ?</b> '+esc(reason||"Confirmation technique et contrôle du risque.")+(move&&now-move.at<=180000?'<div style="margin-top:6px;color:#b6c0d0">Mouvement observé : '+esc(cpct(move.pct))+' sur '+move.minutes+' min · '+esc(move.source)+'</div>':"")+'</div>'+
- '<div style="font-size:11px;line-height:1.45;color:#b6c0d0">Entrée uniquement dans la zone indiquée, avant expiration. Aucun ordre transmis. Rendement non garanti ; vérifier frais, liquidité'+(buy?"":", disponibilité et risque de vente à découvert")+'.</div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px"><button type="button" class="btn btn-cyan" data-detail>Plan complet</button><button type="button" class="btn" data-chart>Graphique</button><button type="button" class="btn" data-close2>Fermer</button></div>';
- const close=()=>{dismissOpportunityFlash();setTimeout(()=>pgiFlushImmediateOpportunities(),0);};
- box.querySelector("[data-close]").onclick=close;box.querySelector("[data-close2]").onclick=close;
- box.querySelector("[data-detail]").onclick=()=>{dismissOpportunityFlash();if(pgiImmediateEligible(o))openTradingPlan(o);};
- box.querySelector("[data-chart]").onclick=()=>{dismissOpportunityFlash();document.getElementById("chartSymbolInput").value=p.symbol;showScreen("charts");};
+ box.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><div style="color:#d4b68a;font-weight:800;font-size:10px;letter-spacing:.5px">OPPORTUNITÉ IMMÉDIATE</div><button class="btn" type="button" data-close aria-label="Fermer" style="padding:3px 8px;min-height:28px">×</button></div>'+
+ '<div style="font-size:15px;font-weight:800;margin:3px 0;overflow-wrap:anywhere">'+esc(p.name||p.symbol)+'</div><div style="font-weight:800;font-size:12px;color:'+dc+'">'+(buy?"ACHAT":"VENTE À DÉCOUVERT")+'</div><div data-flash-status style="margin:3px 0;font-size:10px;color:#b6c0d0">Cotation contrôlée à '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div>'+
+ line("Cours",format(Number(q.regularMarketPrice)))+line("Entrée",format(p.entryMin)+" – "+format(p.entryMax),"#d4b68a")+line("Objectif",format(p.target))+line("Stop",format(p.stop),"#ff3b6b")+
+ '<div data-flash-timeleft style="font-size:10px;color:#d4b68a;margin:4px 0"></div><div style="font-size:9px;color:#b6c0d0">Signal technique, rendement non garanti.</div><button type="button" class="btn" data-detail style="width:100%;margin-top:5px;padding:6px 8px;font-size:11px;border-color:#bca27b;color:#e0c49c">Voir le plan complet</button>';
+ box.querySelector("[data-close]").onclick=dismissOpportunityFlash;
+ box.querySelector("[data-detail]").onclick=()=>{dismissOpportunityFlash();if(pgiImmediateEligible(o)&&pgiFlashPlanCurrent(o,p))openTradingPlan(o);};
  document.body.appendChild(box);
- const tick=()=>{const left=Math.max(0,Math.ceil((p.entryUntil-Date.now())/1000));if(!left){expireOpportunityFlash(box);return;}const el=box.querySelector("[data-flash-timeleft]");if(el)el.textContent="Fenêtre d’entrée : "+left+" s maximum";};tick();_flashClock=setInterval(tick,1000);
+ const tick=()=>{
+  const stamp=Date.now(),left=Math.max(0,Math.ceil((p.entryUntil-stamp)/1000));
+  const recent=_pgiRadarQuotes.get(p.symbol);
+  if(!left||!pgiFlashPresenceReady()||!pgiFlashPlanCurrent(o,p,stamp)||(recent&&Number(recent.regularMarketTime)>=Number(q.regularMarketTime)&&!pgiFlashQuoteValid(recent,p,stamp))||(!recent&&!pgiFlashQuoteValid(q,p,stamp))){dismissOpportunityFlash();return;}
+  const el=box.querySelector("[data-flash-timeleft]");if(el)el.textContent="Entrée possible encore "+left+" s maximum";
+ };
+ _flashClock=setInterval(tick,1000);tick();
 }
 function pgiFlushImmediateOpportunities(extra=[]){
- if(document.hidden)return;
+ if(!pgiFlashPresenceReady()||_pgiFlashCheckBusy)return;
  const pool=[...validHomePlans(),...validScannerPlans(),...extra];
  const ordered=qualityOpportunityOrder(pool.filter(o=>pgiImmediateEligible(o)));
- for(const o of ordered){pgiImmediateOpportunity(o);if(document.getElementById("pgiOpportunityFlash")?.dataset.expired!=="1"&&document.getElementById("pgiOpportunityFlash"))break;}
+ for(const o of ordered){void pgiImmediateOpportunity(o);if(_pgiFlashCheckBusy||document.getElementById("pgiOpportunityFlash"))break;}
 }
 
 // Boot des signaux indépendant des widgets, des news et des horloges.
@@ -4750,6 +4760,7 @@ function startHomeSignals(){safeHomeRender([],"Démarrage du flux autonome class
 try{init();}catch(e){console.warn("Initialisation interface",e.message);}
 startHomeSignals();
 pgiRadarCycle();
+pgiScheduleFlashPresence();
 setInterval(pgiFlushImmediateOpportunities,5000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){pgiRadarCycle();pgiFlushImmediateOpportunities();}});
 // News loading is independent of the other initialisation widgets.
