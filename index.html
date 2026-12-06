@@ -546,7 +546,7 @@ html{scrollbar-gutter:auto}
 }
 
 
-/* pgi-ticker-platinum-v2: distinct market terminal, presentation only. */
+/* pgi-ticker-platinum-v3: graphite terminal with live status. */
 #homeScreen .opp-band-wrap{
   border:1px solid #48515e;border-radius:7px;
   background:linear-gradient(180deg,#202630 0%,#151a22 48%,#10141b 100%);
@@ -558,7 +558,11 @@ html{scrollbar-gutter:auto}
   background:linear-gradient(180deg,#353e49,#222933);
   border:0;border-right:1px solid #4b5563;text-shadow:none;flex-shrink:0;
 }
-#homeScreen .opp-band-label{gap:7px;padding-inline:12px;font-size:10px;font-weight:700;letter-spacing:.11em}
+#homeScreen .opp-band-label{gap:7px;padding-inline:12px;font-size:10px;font-weight:700;letter-spacing:.08em}
+#homeScreen .pgi-live-indicator{display:block;width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#697481;box-shadow:0 0 0 2px rgba(151,164,180,.12)}
+#homeScreen .opp-band-wrap[data-cours-live="true"] .pgi-live-indicator{background:#ff344d;box-shadow:0 0 5px rgba(255,52,77,.75);animation:pgiCoursLivePulse 1.7s ease-in-out infinite}
+@keyframes pgiCoursLivePulse{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(255,52,77,.45),0 0 6px rgba(255,52,77,.65)}50%{opacity:.65;box-shadow:0 0 0 4px rgba(255,52,77,0),0 0 2px rgba(255,52,77,.35)}}
+@media(prefers-reduced-motion:reduce){#homeScreen .opp-band-wrap[data-cours-live="true"] .pgi-live-indicator{animation:none}}
 #homeScreen .opp-band-label svg{width:16px;height:16px;flex-shrink:0;color:#d4dce6}
 #homeScreen .opp-band-label .pgi-ticker-settings{width:13px;height:13px;opacity:.85}
 #homeScreen .opp-band-pause{width:38px;padding:0}
@@ -629,8 +633,8 @@ html{scrollbar-gutter:auto}
 
   <!-- COURS BAND (v9.4 — pause + defilement manuel gauche/droite) -->
   <div class="pgi-home-heading pgi-heading-outer"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Cotations des marchés</h2><p class="pgi-heading-subtitle">Suivi des instruments financiers</p></div></div>
-  <div class="opp-band-wrap" id="oppBandWrap">
-    <button type="button" class="opp-band-label" onclick="showCoursConfig()" title="Configurer les cours affichés" aria-label="Configurer les cotations"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19h18M5 15l5-6 4 3 6-7M15 5h5v5"/></svg><span>Cours</span><svg class="pgi-ticker-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#14171d"/><circle cx="15" cy="17" r="2.5" fill="#14171d"/></svg></button>
+  <div class="opp-band-wrap" id="oppBandWrap" data-cours-live="false">
+    <button type="button" class="opp-band-label" onclick="showCoursConfig()" title="Configurer les cours affichés" aria-label="Configurer les cotations"><span class="pgi-live-indicator" id="pgiCoursLiveIndicator" aria-hidden="true"></span><span>Cours Live</span><svg class="pgi-ticker-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#14171d"/><circle cx="15" cy="17" r="2.5" fill="#14171d"/></svg></button>
     <button type="button" class="opp-band-pause" id="coursPauseBtn" onclick="toggleCoursScroll()" title="Pause / Lecture du défilement" aria-label="Mettre en pause le défilement" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="pgi-ticker-pause-icon" d="M9 6v12M15 6v12"/><path class="pgi-ticker-play-icon" d="M9 5l11 7-11 7z"/></svg></button>
     <div class="opp-band-track" id="oppBandTrack">
       <div class="opp-band-inner" id="oppBandInner">
@@ -2935,7 +2939,19 @@ function initCoursTrackInteraction(){
   track.addEventListener("mouseleave", resumeTemp, {passive:true});
 }
 
-let _coursBusy=false,_coursTimer=null;
+let _coursBusy=false,_coursTimer=null,_coursLiveExpiry=null;
+function setCoursLiveStatus(quotes=[]){
+ clearTimeout(_coursLiveExpiry);
+ const wrap=document.getElementById("oppBandWrap");if(!wrap)return;
+ const now=Date.now()/1000;
+ const valid=quotes.filter(q=>Number(q?.regularMarketPrice)>0&&quoteQuality(q,now).ok);
+ const live=valid.length>0;
+ wrap.dataset.coursLive=String(live);
+ const button=wrap.querySelector(".opp-band-label");
+ const status=live?"Au moins une cotation récente vérifiée":"Aucune cotation récente confirmée";
+ if(button){button.title=status+" · Configurer les cours affichés";button.setAttribute("aria-label","Cours Live : "+status+". Configurer les cotations");}
+ if(live){const expires=Math.max(...valid.map(q=>Number(q.regularMarketTime)))+120;_coursLiveExpiry=setTimeout(()=>setCoursLiveStatus(),Math.max(1,(expires-now)*1000+5));}
+}
 async function loadCoursBand(force=false){
  clearTimeout(_coursTimer);
  if(_coursBusy)return;
@@ -2944,6 +2960,7 @@ async function loadCoursBand(force=false){
  _coursBusy=true;_coursLastLoad=Date.now();
  try{
   const markets=getCoursSymbols(),quotes=await getQuotes(markets.map(m=>m.s));
+  setCoursLiveStatus(quotes);
   const map=new Map(quotes.map(q=>[q.symbol.toUpperCase(),q]));
   const items=markets.map(m=>{
    const q=map.get(m.s.toUpperCase()),price=Number(q?.regularMarketPrice),pct=q?.regularMarketChangePercent==null?null:Number(q.regularMarketChangePercent),has=Number.isFinite(price)&&price>0;
@@ -2958,7 +2975,7 @@ async function loadCoursBand(force=false){
   const html=items.join("");inner.innerHTML=html?html+html:'<div class="opp-loading">Cours indisponibles</div>';
   for(const el of inner.querySelectorAll("[data-cours-symbol]"))el.onclick=()=>{document.getElementById("chartSymbolInput").value=el.dataset.coursSymbol;showScreen("charts");};
   if(track)track.scrollLeft=left;initCoursTrackInteraction();startCoursAutoScroll();
- }catch(e){console.warn("loadCoursBand",e.message);inner.innerHTML='<div class="opp-loading">Cours indisponibles — nouvelle tentative automatique</div>';}
+ }catch(e){setCoursLiveStatus();console.warn("loadCoursBand",e.message);inner.innerHTML='<div class="opp-loading">Cours indisponibles — nouvelle tentative automatique</div>';}
  finally{_coursBusy=false;_coursTimer=setTimeout(()=>loadCoursBand(true),120000);}
 }
 
