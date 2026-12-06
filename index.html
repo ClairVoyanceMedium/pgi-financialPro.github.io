@@ -458,6 +458,33 @@ html{scrollbar-gutter:auto}
   #homeScreen .pgi-heading-title,
   #homeScreen .pgi-news-title{background:none;color:CanvasText;-webkit-text-fill-color:CanvasText}
 }
+
+/* Subtle entry-level emphasis, independent of price or signal validity. */
+.entry-metallic-gold{color:#c8a576}
+@supports ((background-clip:text) or (-webkit-background-clip:text)){
+  .entry-metallic-gold{
+    background-image:linear-gradient(180deg,#eee0cd 0%,#d1b28b 34%,#b58f60 55%,#d6b890 79%,#c3a074 100%);
+    background-clip:text;-webkit-background-clip:text;color:transparent;-webkit-text-fill-color:transparent;
+    filter:none;
+  }
+}
+@keyframes pgiEntrySoftPulse{
+  0%,100%{opacity:1;text-shadow:0 0 2px rgba(197,162,116,.15)}
+  50%{opacity:.82;text-shadow:0 0 6px rgba(214,184,144,.36)}
+}
+@media(prefers-reduced-motion:no-preference){
+  #homeScreen #smartBar [data-pgi-expiry] .entry-metallic-gold,
+  #scannerScreen .opp-pro-card[data-pgi-expiry] .entry-metallic-gold{
+    animation:pgiEntrySoftPulse 2.8s ease-in-out infinite;
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  .entry-metallic-gold{animation:none!important}
+}
+@media(forced-colors:active){
+  .entry-metallic-gold{background:none;color:CanvasText;-webkit-text-fill-color:CanvasText;animation:none}
+}
+
 </style>
 </head>
 <body>
@@ -3072,7 +3099,7 @@ function renderHomeCoreCoverage(active,watch,now=Date.now()){
  el.innerHTML=rows.map(o=>{
   const q=o.q,pct=q&&typeof q.regularMarketChangePercent==="number"?q.regularMarketChangePercent:null;
   const color=pct==null?"#a8b8d8":opportunityChangeColor(pct);
-  return '<div style="border:1px solid #26344c;border-radius:10px;padding:8px;text-align:center;min-width:0;overflow-wrap:anywhere"><div style="font-size:11px;font-weight:800;color:#e8eefc">'+esc(o.name)+(o.symbol.endsWith("=F")?' · futures':'')+'</div><div style="font-size:11px;color:#e8eefc">'+(q?esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+color+'">'+esc(opportunityChangeLabel(pct))+'</span>':"—")+'</div><div style="font-size:9px;color:'+(o.recent?"#a8b8d8":"#fff200")+'">'+esc(o.state)+'</div><div style="font-size:9px;color:#a8b8d8">'+(q?esc(flashDate(o.ts*1000))+' · '+esc(q.quoteSource||"Source inconnue"):'Nouvelle interrogation automatique')+'</div><div style="font-size:9px;color:#a8b8d8">'+(o.visible?"Voir carte correspondante":"Suivi uniquement · pas d’entrée validée")+'</div></div>';
+  return '<div style="border:1px solid #26344c;border-radius:10px;padding:8px;text-align:center;min-width:0;overflow-wrap:anywhere"><div style="font-size:11px;font-weight:800;color:#e8eefc">'+esc(o.name)+(o.symbol.endsWith("=F")?' · futures':'')+'</div><div style="font-size:11px;color:#e8eefc">'+(q?esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+color+'">'+esc(opportunityChangeLabel(pct))+'</span>':"—")+'</div><div style="font-size:9px;color:'+(o.recent?"#a8b8d8":"#c8a576")+'">'+esc(o.state)+'</div><div style="font-size:9px;color:#a8b8d8">'+(q?esc(flashDate(o.ts*1000))+' · '+esc(q.quoteSource||"Source inconnue"):'Nouvelle interrogation automatique')+'</div><div style="font-size:9px;color:#a8b8d8">'+(o.visible?"Voir carte correspondante":"Suivi uniquement · pas d’entrée validée")+'</div></div>';
  }).join("");
 }
 function renderHomeMarketWatch(active){
