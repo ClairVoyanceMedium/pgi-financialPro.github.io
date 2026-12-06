@@ -1907,22 +1907,35 @@ function cleanTextForSpeech(text){
  // Apostrophes et ponctuation naturelle restent en place.
  return t.replace(/[ \t]+/g," ").replace(/ *\n+ */g,"\n").replace(/ +([,.;!?])/g,"$1").replace(/(?:[.!?]\s*){2,}/g,". ").trim();
 }
-function splitIntoSpeechChunks(text,maxLen=180){
+function splitIntoSpeechChunks(text,maxLen=110){
  const chunks=[];for(const part of String(text||"").split(/\n+|(?<=[.!?;])\s+/)){let buf="";for(const word of part.trim().split(/\s+/).filter(Boolean)){if(buf&&buf.length+word.length+1>maxLen){chunks.push(buf);buf="";}buf+=(buf?" ":"")+word;}if(buf)chunks.push(buf);}
  return chunks.filter(s=>/[\p{L}\p{N}]/u.test(s));
 }
-let _speechQueue=[],_speechCurrent=null,_speechSession=0;
+let _speechQueue=[],_speechCurrent=null,_speechSession=0,_speechWatchdog=null;
+function resetFinancialSpeech(){
+ _speechSession++;_speechQueue=[];_speechCurrent=null;_voiceSpeaking=false;clearTimeout(_speechWatchdog);_speechWatchdog=null;window.speechSynthesis?.cancel();
+}
 function playNextSpeech(){
  if(_speechCurrent||!_speechQueue.length||!window.speechSynthesis)return;
- const chunk=_speechQueue.shift(),voice=getBestVoice(),session=_speechSession;
- const utt=new SpeechSynthesisUtterance(chunk);if(voice)utt.voice=voice;utt.lang=voice?.lang||"fr-FR";utt.rate=.88;utt.pitch=1;utt.volume=1;_speechCurrent=utt;_voiceSpeaking=true;
- const finish=()=>{if(session!==_speechSession||_speechCurrent!==utt)return;_speechCurrent=null;_voiceSpeaking=false;setTimeout(playNextSpeech,90);};
- utt.onend=finish;utt.onerror=finish;try{window.speechSynthesis.speak(utt);}catch{finish();}
+ const item=_speechQueue.shift(),chunk=item.text,voice=getBestVoice(),session=_speechSession;
+ const utt=new SpeechSynthesisUtterance(chunk);if(voice)utt.voice=voice;utt.lang=voice?.lang||"fr-FR";utt.rate=.96;utt.pitch=1;utt.volume=1;_speechCurrent=utt;_voiceSpeaking=true;
+ const finish=(failed=false)=>{
+  if(session!==_speechSession||_speechCurrent!==utt)return;
+  clearTimeout(_speechWatchdog);_speechWatchdog=null;_speechCurrent=null;_voiceSpeaking=false;
+  if(failed&&item.retry<1){
+   window.speechSynthesis.cancel();
+   const shorter=splitIntoSpeechChunks(chunk,55);_speechQueue.unshift(...shorter.map(text=>({text,retry:1})));
+  }
+  setTimeout(()=>{if(session===_speechSession)playNextSpeech();},failed?250:130);
+ };
+ utt.onend=()=>finish(false);utt.onerror=()=>finish(true);
+ _speechWatchdog=setTimeout(()=>{if(session===_speechSession&&_speechCurrent===utt){window.speechSynthesis.cancel();finish(true);}},Math.max(18000,chunk.length*180));
+ try{window.speechSynthesis.resume();window.speechSynthesis.speak(utt);}catch{finish(true);}
 }
 function speak(text,force=false){
  if((!_voiceEnabled&&!force)||!window.speechSynthesis)return;
  const chunks=splitIntoSpeechChunks(cleanTextForSpeech(text));if(!chunks.length)return;
- _speechQueue.push(...chunks);playNextSpeech();
+ _speechQueue.push(...chunks.map(text=>({text,retry:0})));playNextSpeech();
 }
 
 function financialSpeechExcerpt(text){
@@ -1961,8 +1974,9 @@ function financialSpeechExcerpt(text){
  if(!all.length)return "";
  const segments=all.flatMap(line=>line.split(/(?<=[.!?])\s+(?=[A-ZÀ-ÖØ-Þ])/u)).map(x=>x.trim()).filter(Boolean);
  const important=segments.map((v,i)=>({v,i})).filter(x=>key.test(bare(x.v)));
- const chosen=new Set();let size=0;const limit=1500;
+ const chosen=new Set();let size=0;const limit=900;
  const take=({v,i})=>{if(chosen.has(i)||size+v.length>limit)return;chosen.add(i);size+=v.length+1;};
+ for(const x of important.filter(x=>/\b(conclusion|verdict|avis final|décision|à retenir|invalidation|rendement non garanti)\b/i.test(bare(x.v))))take(x);
  for(const x of important)take(x);
  for(let i=0;i<segments.length;i++)take({v:segments[i],i});
  return segments.filter((_,i)=>chosen.has(i)).join("\n");
@@ -1970,14 +1984,14 @@ function financialSpeechExcerpt(text){
 function speakFinancialReply(text){
  if(!_voiceEnabled||!window.speechSynthesis)return;
  const excerpt=financialSpeechExcerpt(text);if(!excerpt)return;
- _speechSession++;_speechQueue=[];_speechCurrent=null;_voiceSpeaking=false;window.speechSynthesis.cancel();
- speak(excerpt);
+ resetFinancialSpeech();const session=_speechSession;
+ setTimeout(()=>{if(session===_speechSession&&_voiceEnabled)speak(excerpt);},220);
 }
 
 function toggleVoice(){
   _voiceEnabled = !_voiceEnabled;
   localStorage.setItem("pgi_voice", _voiceEnabled?"1":"0");
-  if(!_voiceEnabled){_speechSession++;_speechQueue=[];_speechCurrent=null;_voiceSpeaking=false;window.speechSynthesis?.cancel();}
+  if(!_voiceEnabled){resetFinancialSpeech();}
   document.querySelectorAll(".voice-toggle-btn").forEach(btn=>{
     btn.textContent = _voiceEnabled ? "🔊 Voix ON" : "🔇 Voix OFF";
     btn.style.borderColor = _voiceEnabled ? "#00ff88" : "#1c2d48";
