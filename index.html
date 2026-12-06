@@ -486,48 +486,63 @@ html{scrollbar-gutter:auto}
 }
 
 
-/* pgi-home-breathing-room-v1: home spacing and ticker legibility only. */
-#homeScreen .pgi-heading-outer{margin-top:24px;margin-bottom:16px}
-#homeScreen .pgi-home-heading{margin-bottom:16px}
+/* pgi-home-breathing-room-v2: generous section rhythm, homepage only. */
+#homeScreen .app-header>.pgi-institutional-brand+div{padding-top:38px!important;padding-bottom:30px!important}
+#homeScreen .pgi-home-heading{margin-bottom:22px;padding-top:17px;padding-bottom:17px}
+#homeScreen .pgi-heading-outer{margin-top:38px;margin-bottom:24px}
 #homeScreen .pgi-heading-disclosure{margin-bottom:0}
-#homeScreen details[open]>.pgi-heading-disclosure{margin-bottom:14px}
-#homeScreen .pgi-heading-assistant{margin-bottom:12px}
-#homeScreen #smartBar{gap:12px!important}
-#homeScreen #homeMarketWatch{margin-top:24px!important}
+#homeScreen details[open]>.pgi-heading-disclosure{margin-bottom:20px}
+#homeScreen .pgi-heading-assistant{margin-bottom:18px}
+#homeScreen #smartBar{gap:18px!important;justify-content:center!important}
+#homeScreen #smartBar>button{padding:15px 9px!important;gap:6px!important}
+#homeScreen #smartBarDiagnostic{margin-top:16px!important;line-height:1.55}
+#homeScreen #homeMarketWatch{margin-top:38px!important}
 #homeScreen #homeMarketWatch>div:nth-child(2),
-#homeScreen #homeCoreCoverageRows{gap:12px!important}
-#homeScreen #homeCoreCoverage{margin-top:22px!important;padding:12px!important}
+#homeScreen #homeCoreCoverageRows{gap:18px!important}
+#homeScreen #homeMarketWatch>div:nth-child(2)>div,
+#homeScreen #homeCoreCoverageRows>div{padding:14px 8px!important;line-height:1.5}
+#homeScreen #homeCoreCoverage{margin-top:36px!important;padding:16px!important}
 #homeScreen .clocks-section,
 #homeScreen .clocks-row,
-#homeScreen .clocks-row-bottom{gap:12px}
+#homeScreen .clocks-row-bottom{gap:18px}
 #homeScreen .opp-band-wrap{
-  height:58px; min-height:58px; margin-top:0; margin-bottom:12px;
-  border-width:2.5px; border-radius:12px;
+  height:64px;min-height:64px;margin-top:0;margin-bottom:20px;
+  border-width:2.5px;border-radius:12px;
 }
-#homeScreen .opp-band-label{padding-inline:13px;font-size:11px}
-#homeScreen .opp-band-pause{padding-inline:12px;font-size:13px}
+#homeScreen .opp-band-label{padding-inline:14px;font-size:11px}
+#homeScreen .opp-band-pause{padding-inline:13px;font-size:13px}
 #homeScreen .opp-band-inner{align-items:center}
-#homeScreen .opp-item{height:54px;gap:12px;padding-inline:20px}
+#homeScreen .opp-item{height:60px;gap:15px;padding-inline:24px}
 #homeScreen .opp-item>span:nth-child(1){font-size:11px!important}
 #homeScreen .opp-item>span:nth-child(2){font-size:13px!important}
 #homeScreen .opp-item>span:nth-child(3){font-size:11px!important}
 #homeScreen .opp-item>span:nth-child(4){font-size:10px!important}
-#homeScreen .nav-grid{gap:14px;padding-top:2px;padding-bottom:12px}
-#homeScreen .nav-btn{min-height:76px;padding:14px 8px;gap:8px;
+#homeScreen .nav-grid{gap:20px;padding-top:4px;padding-bottom:20px}
+#homeScreen .nav-btn{min-height:84px;padding:17px 9px;gap:10px;
   box-shadow:0 0 5px var(--neon),0 0 11px color-mix(in srgb,var(--neon) 30%,transparent);
 }
-#homeScreen .nav-grid>button[style*="grid-column:span 4"]{min-height:50px}
-#homeScreen .assistant-widget{margin-top:18px}
+#homeScreen .nav-grid>button[style*="grid-column:span 4"]{min-height:58px}
+#homeScreen .assistant-widget{margin-top:30px}
 @media(min-width:600px){
-  #homeScreen .nav-grid{gap:18px}
-  #homeScreen .clocks-section,#homeScreen .clocks-row,#homeScreen .clocks-row-bottom{gap:16px}
-  #homeScreen .opp-band-wrap{height:64px;min-height:64px}
-  #homeScreen .opp-item{height:60px;padding-inline:24px}
+  #homeScreen .pgi-heading-outer{margin-top:44px;margin-bottom:26px}
+  #homeScreen .nav-grid{gap:24px}
+  #homeScreen .clocks-section,#homeScreen .clocks-row,#homeScreen .clocks-row-bottom{gap:22px}
+  #homeScreen .opp-band-wrap{height:70px;min-height:70px}
+  #homeScreen .opp-item{height:66px;padding-inline:28px}
+}
+@media(max-width:480px){
+  #homeScreen .nav-grid{gap:18px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #homeScreen .nav-grid>button[style*="grid-column:span 4"]{grid-column:1/-1!important}
 }
 @media(max-width:360px){
-  #homeScreen .nav-grid{gap:12px}
+  #homeScreen .nav-grid{gap:16px}
   #homeScreen .opp-band-label{padding-inline:9px}
   #homeScreen .opp-band-pause{padding-inline:9px}
+  #homeScreen #homeCoreCoverage{padding:10px!important}
+  #homeScreen #homeCoreCoverageRows{gap:14px!important}
+}
+@media(max-width:350px){
+  #homeScreen #homeCoreCoverageRows{grid-template-columns:minmax(0,1fr)!important}
 }
 
 </style>
