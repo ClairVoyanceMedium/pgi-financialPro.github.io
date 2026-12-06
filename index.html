@@ -389,6 +389,56 @@ html{scrollbar-gutter:auto}
   #homeScreen .app-title.pgi-brand-title{font-size:21px}
 }
 
+
+/* Home section hierarchy: typography and presentation only. */
+#homeScreen .pgi-home-heading{
+  box-sizing:border-box; position:relative; display:flex; align-items:center;
+  gap:12px; min-width:0; margin:0 0 12px; padding:13px 15px 13px 17px;
+  text-align:left; border:1px solid rgba(202,167,84,.42); border-radius:11px;
+  background:linear-gradient(115deg,#17191e,#0c1018 75%);
+  box-shadow:inset 0 1px 0 rgba(244,212,119,.07);
+}
+#homeScreen .pgi-home-heading::before{
+  content:""; position:absolute; left:0; top:12px; bottom:12px; width:3px;
+  border-radius:0 2px 2px 0; background:linear-gradient(180deg,#f3d37e,#97702c);
+  pointer-events:none;
+}
+#homeScreen .pgi-heading-copy{display:block; min-width:0; flex:1}
+#homeScreen .pgi-heading-title{
+  display:block; margin:0; color:#f0d484; font-size:clamp(14px,2.2vw,20px);
+  font-weight:800; letter-spacing:.015em; line-height:1.28; overflow-wrap:anywhere;
+}
+#homeScreen .pgi-heading-subtitle{
+  display:block; margin:4px 0 0; color:#b6c0d0; font-size:clamp(10px,1.35vw,12px);
+  font-weight:500; line-height:1.4; letter-spacing:.025em; overflow-wrap:anywhere;
+}
+#homeScreen .pgi-heading-outer{margin:16px 10px 9px}
+#homeScreen .pgi-heading-watch{border-color:rgba(193,162,94,.37)}
+#homeScreen .pgi-heading-disclosure{cursor:pointer; list-style:none; margin:0; padding-right:34px}
+#homeScreen .pgi-heading-disclosure::-webkit-details-marker{display:none}
+#homeScreen .pgi-heading-disclosure::after{
+  content:""; position:absolute; right:15px; top:50%; width:8px; height:8px;
+  border-right:1.5px solid #e6c46e; border-bottom:1.5px solid #e6c46e;
+  transform:translateY(-65%) rotate(-45deg);
+}
+#homeScreen details[open]>.pgi-heading-disclosure{margin-bottom:10px}
+#homeScreen details[open]>.pgi-heading-disclosure::after{transform:translateY(-65%) rotate(45deg)}
+#homeScreen .pgi-heading-disclosure:focus-visible{outline:2px solid #f0d484;outline-offset:3px}
+#homeScreen .pgi-heading-assistant{margin:0 0 8px; border-width:0 0 1px; border-radius:0; padding:13px 17px}
+#homeScreen .pgi-news-title{
+  font-size:clamp(11px,1.45vw,15px); line-height:1.25; color:#f0d484;
+  font-weight:800; margin:0; min-width:0; flex:1 1 100%; overflow-wrap:anywhere;
+}
+#homeScreen .news-header{flex-wrap:wrap; gap:5px 8px; border-bottom-color:rgba(202,167,84,.26)}
+#homeScreen .news-header .news-auto-label{margin-left:auto; color:#b6c0d0}
+#homeScreen .clock-city{color:#f0d484;font-size:clamp(10px,1.45vw,13px);letter-spacing:.07em;line-height:1.3}
+#homeScreen .opp-band-label{gap:6px;font-size:10px;color:#f0d484;background:rgba(218,175,65,.08);text-shadow:none;border-right-color:rgba(218,175,65,.3);letter-spacing:.08em}
+#homeScreen .nav-btn span:not(#notesBadge){font-weight:750;line-height:1.35;letter-spacing:.025em;text-shadow:none}
+#homeScreen .regle-ia-text b{color:#e7c56d;font-size:12px;line-height:1.3}
+#homeScreen .regle-ia-text p{color:#b6c0d0}
+@media(min-width:1000px){#homeScreen .pgi-heading-outer{margin-inline:clamp(12px,2vw,28px)}}
+@media(max-width:360px){#homeScreen .pgi-home-heading{padding:10px 12px 10px 14px}#homeScreen .pgi-heading-disclosure{padding-right:30px}}
+
 </style>
 </head>
 <body>
@@ -414,17 +464,18 @@ html{scrollbar-gutter:auto}
       </div>
     </div>
     <div style="padding:26px 10px 22px">
-      <div style="font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase;text-align:center;margin-bottom:14px;color:#d8b4fe;text-shadow:0 0 8px rgba(216,180,254,.9),0 0 20px rgba(216,180,254,.5),0 0 40px rgba(216,180,254,.2);animation:neonPulseViolet 2s ease-in-out infinite">Opportunités de Trading Immédiates</div>
+      <div class="pgi-home-heading pgi-heading-opportunities"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Opportunités de trading immédiates</h2><p class="pgi-heading-subtitle">Signaux d’achat et de vente · Entrées et objectifs</p></div></div>
       <div id="smartBar" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:stretch;width:100%">
         <span style="font-size:9px;color:#6b7a99;grid-column:1/-1">Calcul en cours…</span>
       </div>
       <div id="smartBarDiagnostic" class="small" style="text-align:center;margin-top:8px"></div>
       <div id="homeMarketWatch" hidden style="margin-top:16px"></div>
-      <details id="homeCoreCoverage" style="margin-top:12px;border:1px solid #26344c;border-radius:12px;padding:10px;text-align:left" open><summary style="cursor:pointer;font-size:11px;font-weight:800;color:#a8b8d8">FOREX &amp; MATIÈRES PREMIÈRES · SUIVI DES MARCHÉS</summary><div id="homeCoreCoverageRows" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px;margin-top:8px"><span class="small">Récupération des cotations…</span></div></details>
+      <details id="homeCoreCoverage" style="margin-top:12px;border:1px solid #26344c;border-radius:12px;padding:10px;text-align:left" open><summary class="pgi-home-heading pgi-heading-disclosure"><span class="pgi-heading-copy"><span class="pgi-heading-title">Forex &amp; matières premières</span><span class="pgi-heading-subtitle">Cours, variations et fraîcheur des données</span></span></summary><div id="homeCoreCoverageRows" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px;margin-top:8px"><span class="small">Récupération des cotations…</span></div></details>
     </div>
   </header>
 
   <!-- CLOCKS -->
+  <div class="pgi-home-heading pgi-heading-outer"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Places boursières mondiales</h2><p class="pgi-heading-subtitle">Horaires locaux · Séances et indices</p></div></div>
   <div class="clocks-section">
     <div class="clocks-row" id="clocksRow1"></div>
     <div class="clocks-row" id="clocksRow2"></div>
@@ -432,8 +483,9 @@ html{scrollbar-gutter:auto}
   </div>
 
   <!-- COURS BAND (v9.4 — pause + defilement manuel gauche/droite) -->
+  <div class="pgi-home-heading pgi-heading-outer"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Cotations des marchés</h2><p class="pgi-heading-subtitle">Suivi des instruments financiers</p></div></div>
   <div class="opp-band-wrap" id="oppBandWrap">
-    <div class="opp-band-label" style="cursor:pointer" onclick="showCoursConfig()" title="Configurer les cours affichés">📊 COURS ⚙</div>
+    <div class="opp-band-label" style="cursor:pointer" onclick="showCoursConfig()" title="Configurer les cours affichés">Cours <span aria-hidden="true">⚙</span></div>
     <button class="opp-band-pause" id="coursPauseBtn" onclick="toggleCoursScroll()" title="Pause / Lecture du défilement">⏸</button>
     <div class="opp-band-track" id="oppBandTrack">
       <div class="opp-band-inner" id="oppBandInner">
@@ -443,6 +495,7 @@ html{scrollbar-gutter:auto}
   </div>
 
   <!-- NAV GRID -->
+  <div class="pgi-home-heading pgi-heading-outer"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Outils financiers</h2><p class="pgi-heading-subtitle">Analyses, marchés et services</p></div></div>
   <div class="nav-grid">
     <button class="nav-btn nav-red" onclick="showScreen('scanner')">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><circle cx="12" cy="12" r="1.5" fill="white" stroke="none"/></svg>
@@ -458,7 +511,7 @@ html{scrollbar-gutter:auto}
     </button>
     <button class="nav-btn nav-blue" onclick="showScreen('news')">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="17" y2="13"/><line x1="7" y1="17" x2="13" y2="17"/></svg>
-      <span>News</span>
+      <span>Actualités</span>
     </button>
     <button class="nav-btn" style="--neon:#ff2d78;grid-column:span 4;padding:11px 16px" onclick="showScreen('notes')">
       <div style="display:flex;align-items:center;justify-content:center;gap:10px;width:100%">
@@ -493,7 +546,7 @@ html{scrollbar-gutter:auto}
 
   <!-- ASSISTANT WIDGET -->
   <div class="assistant-widget">
-    <div class="assistant-widget-header"><span>Conseiller Financier IA</span><span class="sparkle-icon">✦</span></div>
+    <div class="assistant-widget-header pgi-home-heading pgi-heading-assistant"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Conseiller financier IA</h2><p class="pgi-heading-subtitle">Analyse et aide à la décision</p></div><span class="sparkle-icon" aria-hidden="true">✦</span></div>
     <div class="quick-chips" id="quickChipsHome"></div>
     <div class="chat-input-row">
       <input type="text" id="chatInputHome" class="chat-input" placeholder="Pose ta question sur un marché…" onkeydown="if(event.key==='Enter')sendChatHome()">
@@ -501,7 +554,7 @@ html{scrollbar-gutter:auto}
     </div>
     <div class="regle-ia-banner" onclick="showScreen('assistant')">
       <span class="shield-icon">🛡</span>
-      <div class="regle-ia-text"><b>Règle IA</b><p>Chaque analyse conclut par ACHAT, VENTE ou ATTENTE avec objectif, stop et profil de risque.</p></div>
+      <div class="regle-ia-text"><b>Cadre d’analyse et de risque</b><p>Chaque analyse conclut par ACHAT, VENTE ou ATTENTE avec objectif, stop et profil de risque.</p></div>
       <span class="regle-arrow">›</span>
     </div>
   </div>
@@ -1306,7 +1359,7 @@ function buildClocks(){
   if(r3) r3.innerHTML = sydHTML + `
     <div class="news-panel" id="newsPanel">
       <div class="news-header">
-        <span class="news-title">À la une</span>
+        <h2 class="news-title pgi-news-title">Actualités financières</h2>
         <button class="news-refresh" onclick="loadNewsPanel()" title="Actualiser">↻</button>
         <span class="news-auto-label">DÉFILEMENT AUTO</span>
         <button class="news-pause" id="newsPauseBtn" onclick="toggleNewsScroll()" aria-label="Mettre en pause le défilement des actualités" aria-pressed="false">⏸</button>
@@ -3019,7 +3072,7 @@ function renderHomeMarketWatch(active){
  renderHomeCoreCoverage(active,chosen,now);
  if(el._signature===signature)return;el._signature=signature;el.hidden=!chosen.length;
  if(!chosen.length){el.innerHTML="";return;}
- el.innerHTML='<div style="font-size:10px;font-weight:800;letter-spacing:1px;color:#a8b8d8;text-align:center;margin-bottom:8px">MARCHÉS À SURVEILLER · PAS DE SIGNAL D’ENTRÉE</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">'+chosen.map(o=>{
+ el.innerHTML='<div class="pgi-home-heading pgi-heading-watch"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Marchés à surveiller</h2><p class="pgi-heading-subtitle">Tendances observées · Aucun signal d’entrée validé</p></div></div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">'+chosen.map(o=>{
   const color=o.bias==="HAUSSIER"?"#00ff88":"#ff3b6b",q=o.q;
   return '<div style="border:1px solid '+color+'88;border-radius:12px;padding:9px 5px;text-align:center;background:'+color+'0b;overflow-wrap:anywhere"><div style="font-weight:800;font-size:10px;color:'+color+'">'+(o.bias==="HAUSSIER"?"HAUSSIER · SURVEILLANCE":"BAISSIER · SURVEILLANCE")+'</div><div style="font-weight:700;font-size:12px;color:#e8eefc">'+esc(o.name)+'</div><div style="font-size:11px;color:#e8eefc">'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+opportunityChangeColor(q.regularMarketChangePercent)+'">'+esc(opportunityChangeLabel(q.regularMarketChangePercent))+'</span></div><div style="font-size:9px;color:#a8b8d8">Cotation '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div><div style="font-size:9px;color:#a8b8d8">Entrée non validée</div></div>';
  }).join("")+'</div>';
