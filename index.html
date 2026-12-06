@@ -3580,7 +3580,7 @@ async function sendChat(cardMessage=null){
   box.innerHTML+=`<div class="msg ai" id="${loadId}" style="opacity:.5">⏳ Analyse en cours…</div>`;
   box.scrollTop=box.scrollHeight;
   try{
-    const d=await api("/chat",{method:"POST",body:JSON.stringify({message:msg,history:chatHistory.slice(0,-1).slice(-8),provider:aiProvider(),apiKey:getAiKey()})});
+    const d=await api("/chat",{method:"POST",body:JSON.stringify({message:msg,history:chatHistory.slice(0,-1).slice(-4).map(m=>({role:m.role,content:m.content.slice(0,1000)})),provider:aiProvider(),apiKey:getAiKey()})});
     const reply=d.reply||"";
     chatHistory.push({role:"assistant",content:reply});
     const el=document.getElementById(loadId);
@@ -3588,7 +3588,7 @@ async function sendChat(cardMessage=null){
     speak(reply);
   }catch(e){
     const el=document.getElementById(loadId);
-    if(el) el.outerHTML=`<div class="msg ai" style="color:#ff3b6b">${esc(e.message)}</div>`;
+    if(el){const err=String(e.message||"");const friendly=/HTTP 413|request too large|tokens per minute/i.test(err)?"Le service IA a atteint sa limite de capacité. Réessayez dans un instant.":/HTTP 429|rate limit/i.test(err)?"Le quota IA temporaire est atteint. Réessayez dans une minute.":err;el.outerHTML=`<div class="msg ai" style="color:#ff3b6b">${esc(friendly)}</div>`;}
   }finally{_chatBusy=false;}
   box.scrollTop=box.scrollHeight;
   if(_pgiPendingCardChat){const next=_pgiPendingCardChat;_pgiPendingCardChat=null;void sendChat(next);}
@@ -4573,15 +4573,16 @@ async function initNotes(){
 /* PGI immediate opportunity radar v1: observations are not orders. */
 const _pgiMomentumSamples=new Map(),_pgiMomentumFlags=new Map(),_pgiMomentumResearchAt=new Map();
 const _pgiImmediateSeen=new Map();
+const PGI_FLASH_ENABLED=false; // Temporarily disabled at owner request; keep implementation intact.
 const PGI_FLASH_PRESENCE_MS=8000,PGI_FLASH_MIN_REMAINING_MS=15000,PGI_FLASH_MAX_QUOTE_AGE_S=45;
 let _pgiFlashVisibleSince=document.hidden?null:performance.now(),_pgiFlashPresenceTimer=null,_pgiFlashCheckBusy=false,_pgiFlashVisibilityEpoch=0;
 const _pgiFlashRetryAt=new Map();
 function pgiFlashPresenceReady(){
- return !document.hidden&&_pgiFlashVisibleSince!==null&&performance.now()-_pgiFlashVisibleSince>=PGI_FLASH_PRESENCE_MS;
+ return PGI_FLASH_ENABLED&&!document.hidden&&_pgiFlashVisibleSince!==null&&performance.now()-_pgiFlashVisibleSince>=PGI_FLASH_PRESENCE_MS;
 }
 function pgiScheduleFlashPresence(){
  clearTimeout(_pgiFlashPresenceTimer);
- if(document.hidden||_pgiFlashVisibleSince===null)return;
+ if(!PGI_FLASH_ENABLED||document.hidden||_pgiFlashVisibleSince===null)return;
  _pgiFlashPresenceTimer=setTimeout(()=>pgiFlushImmediateOpportunities(),Math.max(0,PGI_FLASH_PRESENCE_MS-(performance.now()-_pgiFlashVisibleSince)));
 }
 document.addEventListener("visibilitychange",()=>{
