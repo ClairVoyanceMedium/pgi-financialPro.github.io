@@ -4568,8 +4568,14 @@ async function initNotes(){
 /* PGI immediate opportunity radar v1: observations are not orders. */
 const _pgiMomentumSamples=new Map(),_pgiMomentumFlags=new Map(),_pgiMomentumResearchAt=new Map();
 const _pgiImmediateSeen=new Map();
-let _pgiRadarTimer=null,_pgiRadarBusy=false,_pgiRadarIndex=0;
-const PGI_RADAR_CORE=["BTC-USD","XLM-USD","ETH-USD","SOL-USD","XRP-USD"];
+let _pgiRadarTimer=null,_pgiRadarBusy=false;
+const PGI_RADAR_BATCH=14, PGI_RADAR_CHART_BUDGET=2;
+const _pgiRadarHistory=new Map(),_pgiRadarQuotes=new Map(),_pgiRadarChartAt=new Map();
+const PGI_RADAR_UNIVERSE=[...new Map(SCAN_UNIVERSES.all.map(m=>[m.s,m])).values()];
+function pgiMomentumFloors(symbol){
+ const crypto=symbol.endsWith("-USD"),fx=symbol.endsWith("=X");
+ return [[1,crypto?.45:fx?.10:.20],[5,crypto?.85:fx?.20:.45],[15,crypto?1.5:fx?.35:.80]];
+}
 function pgiMomentumPriority(symbol,now=Date.now()){
  const f=_pgiMomentumFlags.get(symbol);return f&&now-f.at<=180000?f.strength:0;
 }
@@ -4584,14 +4590,16 @@ function pgiObserveMarketQuotes(quotes){
  const now=Date.now();
  for(const q of quotes||[]){
   const symbol=String(q?.symbol||"").toUpperCase(),at=Number(q?.regularMarketTime)*1000,price=Number(q?.regularMarketPrice);
-  if(!symbol||!quoteQuality(q,now/1000).ok||!Number.isFinite(price)||price<=0)continue;
+  if(!symbol)continue;
+  const previous=_pgiRadarQuotes.get(symbol);
+  if(!previous||!Number.isFinite(Number(previous.regularMarketTime))||at>=Number(previous.regularMarketTime)*1000||!quoteQuality(q,now/1000).open)_pgiRadarQuotes.set(symbol,q);
+  if(!quoteQuality(q,now/1000).ok||!Number.isFinite(price)||price<=0)continue;
   const source=String(q.quoteSource||"");if(!source||source==="Source non vérifiée")continue;
   let points=_pgiMomentumSamples.get(symbol)||[];
   if(points.length&&points.at(-1).source!==source)points=[];
   if(points.length&&at<=points.at(-1).at)continue;
   points=points.filter(p=>at-p.at<=1200000);points.push({at,price,source});_pgiMomentumSamples.set(symbol,points);
-  const crypto=symbol.endsWith("-USD"),fx=symbol.endsWith("=X");
-  for(const [minutes,base] of [[1,crypto?.45:fx?.10:.20],[5,crypto?.85:fx?.20:.45],[15,crypto?1.5:fx?.35:.80]]){
+  for(const [minutes,base] of pgiMomentumFloors(symbol)){
    const cutoff=at-minutes*60000,tolerance=minutes===1?30000:Math.min(90000,minutes*15000);
    const ref=points.slice(0,-1).reduce((best,p)=>Math.abs(p.at-cutoff)<Math.abs((best?.at??Infinity)-cutoff)?p:best,null);
    if(!ref||Math.abs(ref.at-cutoff)>tolerance)continue;
@@ -4608,7 +4616,7 @@ function pgiObserveClosedBars(symbol,d){
  const last=bars.at(-1),at=last.time*1000+60000;if(now-at>180000)return;
  const returns=bars.slice(1).map((b,i)=>b.time-bars[i].time===60?Math.abs((b.close/bars[i].close-1)*100):null).slice(0,-1).filter(Number.isFinite).sort((a,b)=>a-b);
  const baseline=returns.length>=10?returns[Math.floor(returns.length/2)]:0;
- for(const [minutes,floor] of [[1,.45],[5,.85],[15,1.5]]){
+ for(const [minutes,floor] of pgiMomentumFloors(symbol)){
   const window=bars.slice(-(minutes+1));if(window.length!==minutes+1||window.some((b,i)=>i&&b.time-window[i-1].time!==60))continue;
   const pct=(last.close/window[0].close-1)*100,threshold=Math.max(floor,3*baseline*Math.sqrt(minutes));
   if(Math.abs(pct)>=threshold)pgiFlagMomentum(symbol,pct,minutes,at,d.source,Math.abs(pct)/threshold);
@@ -4619,25 +4627,40 @@ async function pgiRadarCycle(){
  if(document.hidden){_pgiRadarTimer=setTimeout(pgiRadarCycle,30000);return;}
  _pgiRadarBusy=true;
  try{
-  // Existing shared quote cache/in-flight de-duplication, no unbounded requests.
-  const quotes=await getQuotes(PGI_RADAR_CORE);
-  const pair=[PGI_RADAR_CORE[0],PGI_RADAR_CORE[1+(_pgiRadarIndex++%(PGI_RADAR_CORE.length-1))]];
-  const results=await Promise.allSettled(pair.map(symbol=>api("/chart?symbol="+encodeURIComponent(symbol)+"&interval=1min&limit=40",{signal:AbortSignal.timeout(12000)}).then(d=>pgiObserveClosedBars(symbol,d))));
-  const now=Date.now(),moves=[..._pgiMomentumFlags.values()].filter(f=>now-f.at<=180000).sort((a,b)=>b.strength-a.strength);
-  const el=document.getElementById("pgiMomentumStatus");if(el)el.textContent="Radar · "+quotes.filter(q=>quoteQuality(q).ok).length+"/"+PGI_RADAR_CORE.length+" cryptos à cotation récente · "+(moves.length?"Mouvement à analyser : "+moves[0].symbol+" "+cpct(moves[0].pct)+" / "+moves[0].minutes+" min":"Recherche haussière et baissière")+" · "+planTime(now)+(results.every(x=>x.status==="rejected")?" · Historique 1 min indisponible":"");
-  // Prioritize at most one exceptional movement per radar cycle. Server rules remain authoritative.
-  const f=moves.find(x=>now-(_pgiMomentumResearchAt.get(x.symbol)||0)>=120000);
+  // Fair rotation across the same global catalogue as the classic scanner.
+  // Shared cache and bounded requests preserve the existing provider budget.
+  const markets=boundedMarketBatch(PGI_RADAR_UNIVERSE,PGI_RADAR_BATCH,_pgiRadarHistory);
+  const quotes=await getQuotes(markets.map(m=>m.s));
+  const now=Date.now();
+  const fresh=PGI_RADAR_UNIVERSE.filter(m=>quoteQuality(_pgiRadarQuotes.get(m.s),now/1000).ok);
+  const chartOrder=fresh.slice().sort((a,b)=>(_pgiRadarChartAt.get(a.s)||0)-(_pgiRadarChartAt.get(b.s)||0));
+  const priority=chartOrder.filter(m=>now-(_pgiRadarChartAt.get(m.s)||0)>=120000&&pgiMomentumPriority(m.s,now)>0).sort((a,b)=>pgiMomentumPriority(b.s,now)-pgiMomentumPriority(a.s,now))[0];
+  const chartMarkets=[...new Map([...(priority?[priority]:[]),...chartOrder].map(m=>[m.s,m])).values()].slice(0,PGI_RADAR_CHART_BUDGET);
+  for(const m of chartMarkets)_pgiRadarChartAt.set(m.s,now);
+  const results=await Promise.allSettled(chartMarkets.map(m=>api("/chart?symbol="+encodeURIComponent(m.s)+"&interval=1min&limit=40",{signal:AbortSignal.timeout(12000)}).then(d=>pgiObserveClosedBars(m.s,d))));
+  const stamp=Date.now();
+  const active=PGI_RADAR_UNIVERSE.filter(m=>quoteQuality(_pgiRadarQuotes.get(m.s),stamp/1000).ok);
+  const activeSymbols=new Set(active.map(m=>m.s));
+  const moves=[..._pgiMomentumFlags.values()].filter(f=>stamp-f.at<=180000&&activeSymbols.has(f.symbol)).sort((a,b)=>b.strength-a.strength);
+  const labels={forex:"Forex",commodities:"Matières premières",indices:"Indices",stocks:"Actions",etfs:"ETF",crypto:"Cryptos"};
+  const coverage=Object.keys(labels).map(k=>labels[k]+" "+active.filter(m=>scanGroup(m)===k).length).join(" · ");
+  const scanned=PGI_RADAR_UNIVERSE.filter(m=>stamp-(_pgiRadarHistory.get(m.s)||0)<=3600000).length;
+  const el=document.getElementById("pgiMomentumStatus");
+  if(el)el.textContent="Radar mondial · "+scanned+"/"+PGI_RADAR_UNIVERSE.length+" instruments interrogés sur 60 min · "+quotes.length+"/"+markets.length+" cours reçus sur ce cycle · "+active.length+" cotations récentes admissibles (marchés ouverts) · "+coverage+" · "+(moves.length?"Mouvement à analyser : "+moves[0].symbol+" "+cpct(moves[0].pct)+" / "+moves[0].minutes+" min":"Recherche haussière et baissière multiactifs")+" · "+planTime(stamp)+(results.length&&results.every(x=>x.status==="rejected")?" · Historique 1 min indisponible":"");
+  // Only rank by observed strength, not by symbol or asset class.
+  // The independent classic scanner continues to examine non-momentum opportunities.
+  const f=moves.find(x=>stamp-(_pgiMomentumResearchAt.get(x.symbol)||0)>=120000);
   if(f&&!document.hidden){
-   _pgiMomentumResearchAt.set(f.symbol,now);
+   _pgiMomentumResearchAt.set(f.symbol,stamp);
    sharedExpertEvidence(f.symbol,"home").then(e=>{
     const x=e.confirmedSignal;
     if(!x||!e.journaled||x.journalUnavailable||!tradingPlan(x))return;
-    const m=SCAN_UNIVERSES.all.find(m=>m.s===f.symbol);
+    const m=PGI_RADAR_UNIVERSE.find(m=>m.s===f.symbol);
     const o={...x,symbol:f.symbol,name:m?.n||x.name||f.symbol,category:m?.c||"",expert:{...x.expert,examined:true}};
     rememberHomePlan(o);safeHomeRender(validHomePlans(),_homeDiagnostic);pgiImmediateOpportunity(o);
    }).catch(()=>{});
   }
- }catch(e){const el=document.getElementById("pgiMomentumStatus");if(el)el.textContent="Radar · données non confirmées · nouvelle interrogation automatique";}
+ }catch(e){const el=document.getElementById("pgiMomentumStatus");if(el)el.textContent="Radar mondial · données non confirmées · nouvelle interrogation automatique";}
  finally{_pgiRadarBusy=false;_pgiRadarTimer=setTimeout(pgiRadarCycle,30000);}
 }
 function pgiImmediateEligible(o,now=Date.now()){
