@@ -1925,6 +1925,55 @@ function speak(text,force=false){
  _speechQueue.push(...chunks);playNextSpeech();
 }
 
+function financialSpeechExcerpt(text){
+ let raw=String(text||"").replace(/\r\n?/g,"\n").replace(/```[\s\S]*?(?:```|$)/g,"\n").replace(/!\[[^\]]*\]\([^)]*\)/g," ").replace(/<https?:\/\/[^>]+>/gi," ");
+ const prose=[],table=[],seen=new Set();let sourceSection=false,tableHeaders=null;
+ const bare=v=>v.replace(/^[\s#>*+•\-–—]+/,"").replace(/[*_~`]/g,"").trim();
+ const sourceHeading=/^(?:sources?(?:\s+(?:consultées?|utilisées?|vérifiées?|documentaires?|et références))?|références?(?:\s+bibliographiques?)?|bibliographie|liens?(?:\s+utiles?)?|citations?|articles?\s+consultés?)(?:\s*[:.]?\s*)$/i;
+ const key=/\b(conclusion|verdict|avis final|décision|recommandation|synthèse|à retenir|achat|vente à découvert|attente|invalidé|invalidation|risque|stop|objectif|zone d['’]entrée|cours actuel|prix actuel|rendement non garanti)\b/i;
+ function push(list,line){const v=line.trim(),k=v.toLowerCase().replace(/\s+/g," ");if(!v||seen.has(k)||!/[\p{L}\p{N}]/u.test(v))return;seen.add(k);list.push(v);}
+ for(let line of raw.split("\n")){
+  line=line.trim();if(!line){tableHeaders=null;continue;}
+  const heading=bare(line);
+  if(sourceHeading.test(heading)||/^(?:sources?|références?|bibliographie|liens utiles)\s*:/i.test(heading)){sourceSection=true;continue;}
+  if(sourceSection){if(/^#{1,6}\s/.test(line)||/^\*\*[^*]+\*\*\s*:?\s*$/.test(line)&&!sourceHeading.test(heading))sourceSection=false;else if(/^(?:conclusion|verdict|décision|risques?|synthèse|à retenir|recommandation)\s*[:.!]/i.test(heading))sourceSection=false;else continue;}
+  if(/^(?:[-–—_*=\s]{3,}|[│┌┐└┘├┤┬┴┼─]+)$/.test(line))continue;
+  if(/^(?:[-*]\s*|\d+[.)]\s*)?(?:https?:\/\/\S+|www\.\S+|\[[^\]]+\]\(https?:\/\/[^)]+\))\s*$/i.test(line))continue;
+  if(/^\|.*\|$/.test(line)){
+   const cells=line.slice(1,-1).split("|").map(x=>x.trim());
+   if(cells.every(x=>/^:?-{2,}:?$/.test(x)))continue;
+   if(!tableHeaders){tableHeaders=cells;continue;}
+   if(cells.length===2&&key.test(bare(cells[0])))push(table,cells[0]+": "+cells[1]+".");
+   else if(cells.length>2){const fields=cells.map((v,i)=>key.test(bare(tableHeaders[i]||""))?(tableHeaders[i]+": "+v):"").filter(Boolean);if(fields.length)push(table,(cells[0]&&!key.test(bare(tableHeaders[0]||""))?cells[0]+". ":"")+fields.join(". ")+".");}
+   continue;
+  }
+  tableHeaders=null;
+  if(/^[{[]\s*["']/.test(line)||/^[}\],]+$/.test(line)||/^(?:\w+=[^ ]+\s*[|;]\s*){2,}/.test(line)||/^(?:HTTP\s+\d+|Traceback|stack trace|request_id|org_[\w]+)\b/i.test(heading))continue;
+  line=line.replace(/\[(?:\d+(?:\s*[,–-]\s*\d+)*|source\s*\d+)\]/gi," ").replace(/【[^】]*】/g," ").replace(/\[\^[^\]]+\]/g," ").replace(/^\s*\[\d+\]\s*/,"");
+  line=line.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\n]*\)/gi,"$1").replace(/https?:\/\/[^\s<>]+|www\.[^\s<>]+/gi," ");
+  if(!/[\p{L}]{2,}/u.test(line))continue;
+  const cleaned=bare(line);
+  if(!cleaned)continue;
+  if(/^(?:#{1,6}\s|[*_]{2})/.test(line)&&/^[^.!?]{1,70}$/.test(cleaned)&&!/\d/.test(cleaned)&&!key.test(cleaned)&&!/:.+/.test(cleaned))continue;
+  push(prose,line);
+ }
+ const all=[...prose,...table];
+ if(!all.length)return "";
+ const segments=all.flatMap(line=>line.split(/(?<=[.!?])\s+(?=[A-ZÀ-ÖØ-Þ])/u)).map(x=>x.trim()).filter(Boolean);
+ const important=segments.map((v,i)=>({v,i})).filter(x=>key.test(bare(x.v)));
+ const chosen=new Set();let size=0;const limit=1500;
+ const take=({v,i})=>{if(chosen.has(i)||size+v.length>limit)return;chosen.add(i);size+=v.length+1;};
+ for(const x of important)take(x);
+ for(let i=0;i<segments.length;i++)take({v:segments[i],i});
+ return segments.filter((_,i)=>chosen.has(i)).join("\n");
+}
+function speakFinancialReply(text){
+ if(!_voiceEnabled||!window.speechSynthesis)return;
+ const excerpt=financialSpeechExcerpt(text);if(!excerpt)return;
+ _speechSession++;_speechQueue=[];_speechCurrent=null;_voiceSpeaking=false;window.speechSynthesis.cancel();
+ speak(excerpt);
+}
+
 function toggleVoice(){
   _voiceEnabled = !_voiceEnabled;
   localStorage.setItem("pgi_voice", _voiceEnabled?"1":"0");
@@ -1936,7 +1985,7 @@ function toggleVoice(){
     btn.style.boxShadow = _voiceEnabled ? "0 0 10px rgba(0,255,136,.3)" : "none";
   });
   if(_voiceEnabled){
-    speak("Option vocale activée. Je vais maintenant lire mes réponses à voix haute.", true);
+    speak("Option vocale activée. Je vais lire les informations essentielles de mes réponses.", true);
   }
 }
 
@@ -3585,7 +3634,7 @@ async function sendChat(cardMessage=null){
     chatHistory.push({role:"assistant",content:reply});
     const el=document.getElementById(loadId);
     if(el) el.outerHTML=`<div class="msg ai">${esc(reply).replace(/\n/g,"<br>")}${d.research?`<div class="small" style="border-top:1px solid #26344c;margin-top:8px;padding-top:6px">Recherche ciblée : ${Number(d.research.newsCount)||0} articles · ${Number(d.research.forumCount)||0} titres de forums non vérifiés · ${esc(flashDate(Date.parse(d.research.checkedAt||"")))}</div>`:""}</div>`;
-    speak(reply);
+    speakFinancialReply(reply);
   }catch(e){
     const el=document.getElementById(loadId);
     if(el){const err=String(e.message||"");const friendly=/HTTP 413|request too large|tokens per minute/i.test(err)?"Le service IA a atteint sa limite de capacité. Réessayez dans un instant.":/HTTP 429|rate limit/i.test(err)?"Le quota IA temporaire est atteint. Réessayez dans une minute.":err;el.outerHTML=`<div class="msg ai" style="color:#ff3b6b">${esc(friendly)}</div>`;}
@@ -4291,7 +4340,7 @@ async function sendChartChat(){
     _chartChatHistory.push({role:"assistant",content:reply});
     const el = document.getElementById(loadId);
     if(el) el.outerHTML = `<div class="msg ai" style="align-self:flex-start;border-left:2px solid #00d4ff">${esc(reply).replace(/\n/g,"<br>")}</div>`;
-    speak(reply);
+    speakFinancialReply(reply);
   }catch(e){
     const el = document.getElementById(loadId);
     if(el) el.outerHTML = `<div class="msg ai" style="color:#ff3b6b;align-self:flex-start">${esc(e.message)}</div>`;
@@ -4375,7 +4424,7 @@ Conclus par ACHAT, VENTE ou ATTENTE avec entrée exacte, objectif, stop-loss, fo
     const d=await api("/chat",{method:"POST",body:JSON.stringify({message:msg,provider:aiProvider(),apiKey:getAiKey()})});
     const chartReply = d.reply||"Aucune réponse";
     el.innerHTML=esc(chartReply).replace(/\n/g,"<br>");el.style.color="#e8eefc";
-    speak(chartReply);
+    speakFinancialReply(chartReply);
     initChartChat(chartCurrentSymbol, chartReply);
   }catch(e){el.textContent="Erreur : "+e.message;el.style.color="#ff3b6b";}
 }
