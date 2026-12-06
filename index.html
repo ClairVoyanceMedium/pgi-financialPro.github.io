@@ -263,7 +263,7 @@ body{min-width:0;min-height:100vh;min-height:100dvh}
 .section-header-bar{top:env(safe-area-inset-top,0px)}
 .table-wrap{max-width:100%;overscroll-behavior-x:contain}
 #smartBar{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));align-items:stretch}
-#smartBar>button{min-width:0!important;width:100%;max-width:100%}
+#smartBar>.pgi-home-opportunity-card{min-width:0!important;width:100%;max-width:100%}
 #smartBar>span{grid-column:1/-1}
 input,select,textarea{max-width:100%}
 @media(max-width:480px){
@@ -325,7 +325,7 @@ html{scrollbar-gutter:auto}
 #app>.screen{width:100%;min-width:0;max-width:100%}
 #homeScreen .app-header{width:100%}
 #smartBar{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
-#smartBar>button,#homeMarketWatch>div:nth-child(2)>div{min-width:0;overflow-wrap:anywhere}
+#smartBar>.pgi-home-opportunity-card,#homeMarketWatch>div:nth-child(2)>div{min-width:0;overflow-wrap:anywhere}
 #homeMarketWatch>div:nth-child(2){grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))!important}
 .clocks-row,.clocks-row-bottom,.clocks-section,.nav-grid{min-width:0;width:100%}
 .clock-card svg{flex-shrink:0;max-width:100%;height:auto}
@@ -494,7 +494,7 @@ html{scrollbar-gutter:auto}
 #homeScreen details[open]>.pgi-heading-disclosure{margin-bottom:20px}
 #homeScreen .pgi-heading-assistant{margin-bottom:18px}
 #homeScreen #smartBar{gap:18px!important;justify-content:center!important}
-#homeScreen #smartBar>button{padding:15px 9px!important;gap:6px!important}
+#homeScreen #smartBar>.pgi-home-opportunity-card{padding:15px 9px!important;gap:6px!important}
 #homeScreen #smartBarDiagnostic{margin-top:16px!important;line-height:1.55}
 #homeScreen #homeMarketWatch{margin-top:38px!important}
 #homeScreen #homeMarketWatch>div:nth-child(2),
@@ -587,6 +587,12 @@ html{scrollbar-gutter:auto}
 @media(max-width:360px){#homeScreen .opp-band-label{padding-inline:8px;gap:5px}#homeScreen .opp-band-label>svg:first-child{display:none}#homeScreen .opp-band-pause{width:32px}#homeScreen .opp-item{padding-inline:13px;column-gap:12px}}
 @media(forced-colors:active){#homeScreen .opp-band-wrap,#homeScreen .opp-band-label,#homeScreen .opp-band-pause,#homeScreen .opp-item{border-color:ButtonText}#homeScreen .opp-item .pgi-ticker-name,#homeScreen .opp-item .pgi-ticker-price{color:CanvasText}}
 
+/* Separate card actions: preserve the existing plan click and avoid nested buttons. */
+.pgi-home-opportunity-card{box-sizing:border-box}
+.pgi-home-opportunity-card>.pgi-home-plan-button{width:100%;min-width:0;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:transparent;border:0;color:inherit;font-family:inherit;padding:0;cursor:pointer}
+.pgi-financial-chat-button{display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box;min-width:0;min-height:44px;margin-top:8px;padding:8px 6px;border:1px solid #bca27b;border-radius:9px;background:linear-gradient(145deg,#2c261e,#151820);color:#e0c49c;font-family:inherit;font-size:11px;font-weight:700;line-height:1.35;text-align:center;white-space:normal;cursor:pointer}
+.pgi-financial-chat-button:hover{background:#332c23;border-color:#e0c49c}
+.pgi-financial-chat-button:focus-visible,.pgi-home-plan-button:focus-visible{outline:2px solid #e0c49c;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -2610,6 +2616,7 @@ function expirePGISignals(){
   const expiry=Number(el.dataset.pgiExpiry);if(!Number.isFinite(expiry)||now>=expiry){
    if(el.id==="pgiOpportunityFlash"){expireOpportunityFlash(el);return;}
    if(el.id==="pgiPlanDetail"){el.removeAttribute("data-pgi-expiry");el.innerHTML='<div style="color:#fff200">Plan expiré : aucune entrée sans nouvelle validation.</div><button class="btn" data-close>Fermer</button>';el.querySelector("[data-close]").onclick=()=>el.remove();return;}
+   if(el.classList.contains("pgi-home-opportunity-card")&&el.parentElement?.id==="smartBar"){updateSmartBar(validHomePlans(),_homeDiagnostic+" · cotation expirée");return;}
    if(el.tagName==="BUTTON"){const parent=el.parentElement;if(parent?.id==="smartBar"){updateSmartBar(validHomePlans(),_homeDiagnostic+" · cotation expirée");return;}el.remove();return;}
    el.removeAttribute("data-pgi-expiry");el.innerHTML='<div style="font-size:11px;color:#fff200">Cotation expirée — signal retiré. Actualisation automatique en cours.</div>';
   }
@@ -2678,6 +2685,34 @@ function opportunityConfidence(){
  if(cohort?.researchEligible===true)return "Confiance : prévalidation statistique uniquement";
  return "Confiance : non établie";
 }
+function financialCardChatPrompt(o,p=null){
+ const symbol=String(o.symbol||p?.symbol||"").trim();if(!symbol)return "";
+ const name=String(o.name||p?.name||symbol);
+ const q=o.q||{},currency=p?.currency||q.currency||"";
+ const price=v=>typeof v==="number"&&Number.isFinite(v)?String(v)+(currency?" "+currency:""):"non disponible";
+ const time=v=>Number.isFinite(Number(v))&&Number(v)>0?flashDate(Number(v))+" (Paris)":"non disponible";
+ const source=String(p?.source||q.quoteSource||"non confirmée");
+ const lines=["Analyse financière indépendante en français de "+name+" ("+symbol+").",
+  "Contexte de la carte : "+(p?(p.direction==="ACHAT"?"ACHAT":"VENTE À DÉCOUVERT"):"SURVEILLANCE — aucune entrée validée")+(o.benter?" · Benter J+1":"")+".",
+  "Cotation de référence : "+price(p?.entry??q.regularMarketPrice??o.price)+" ; date : "+time(p?.quoteAt??Number(q.regularMarketTime)*1000)+" ; source : "+source+".",
+  "Variation de séance : "+opportunityChangeLabel(opportunityDayChange(o))+"."];
+ if(p){lines.push("Zone d’entrée : "+price(p.entryMin)+" à "+price(p.entryMax)+" ; objectif : "+price(p.target)+" ; stop : "+price(p.stop)+".","Entrée avant : "+time(p.entryUntil)+" ; sortie limite : "+time(p.exitBy)+".");if(o.journalUnavailable||p.journalUnavailable)lines.push("Plan non journalisé : aucune entrée autorisée.");const why=opportunityReason(o,p);if(why)lines.push("Justification de la carte : "+why.slice(0,350));}
+ else if(o.bias)lines.push("Tendance observée : "+String(o.bias).slice(0,60)+".");
+ lines.push("Vérifie les cotations actuelles, l’état du marché, l’expiration du plan, les actualités, les facteurs macro et techniques, la liquidité, les frais et les risques. Donne un second avis argumenté : confirmé, à attendre ou invalidé, avec conditions et niveaux si vérifiables. Cite les sources et heures disponibles ; ne suppose pas de données manquantes ni de rendement garanti. Aucun ordre.");
+ return lines.join("\n");
+}
+function financialCardChatButton(o,p=null){
+ const prompt=financialCardChatPrompt(o,p);if(!prompt)return "";
+ return '<button type="button" class="pgi-financial-chat-button" data-pgi-financial-chat="'+esc(prompt)+'">Analyser avec le chat financier</button>';
+}
+document.addEventListener("click",event=>{
+ const btn=event.target.closest?.("[data-pgi-financial-chat]");if(!btn)return;
+ event.preventDefault();event.stopPropagation();
+ const prompt=btn.dataset.pgiFinancialChat;if(!prompt)return;
+ showScreen("assistant");
+ if(_chatBusy){_pgiPendingCardChat=prompt;return;}
+ void sendChat(prompt);
+});
 function renderOppPro(o){
   const p=o.observation?null:tradingPlan(o),dir=p?o.direction:"ATTENTE";
   const dirLabel=dir==="ATTENTE"?"ATTENTE":(dir==="VENTE"?"VENTE / SHORT":dir);
@@ -2734,6 +2769,7 @@ function renderOppPro(o){
       <button onclick="document.getElementById('chartSymbolInput').value='${esc(o.symbol)}';showScreen('charts')" class="btn btn-cyan" style="padding:5px 10px;font-size:10.5px;flex:1">📈 Graphique</button>
       <button onclick="document.getElementById('anSymbolText').value='${esc(o.name)}';showScreen('analyse');runAnalyze()" class="btn btn-purple" style="padding:5px 10px;font-size:10.5px;flex:1">🎯 Analyser en détail</button>
     </div>
+    ${financialCardChatButton(o,p)}
   </div>`;
 }
 
@@ -3236,7 +3272,7 @@ function renderHomeMarketWatch(active){
  if(!chosen.length){el.innerHTML="";return;}
  el.innerHTML='<div class="pgi-home-heading pgi-heading-watch"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Marchés à surveiller</h2><p class="pgi-heading-subtitle">Tendances observées · Aucun signal d’entrée validé</p></div></div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">'+chosen.map(o=>{
   const color=o.bias==="HAUSSIER"?"#00ff88":"#ff3b6b",q=o.q;
-  return '<div style="border:1px solid '+color+'88;border-radius:12px;padding:9px 5px;text-align:center;background:'+color+'0b;overflow-wrap:anywhere"><div style="font-weight:800;font-size:10px;color:'+color+'">'+(o.bias==="HAUSSIER"?"HAUSSIER · SURVEILLANCE":"BAISSIER · SURVEILLANCE")+'</div><div style="font-weight:700;font-size:12px;color:#e8eefc">'+esc(o.name)+'</div><div style="font-size:11px;color:#e8eefc">'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+opportunityChangeColor(q.regularMarketChangePercent)+'">'+esc(opportunityChangeLabel(q.regularMarketChangePercent))+'</span></div><div style="font-size:9px;color:#a8b8d8">Cotation '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div><div style="font-size:9px;color:#a8b8d8">Entrée non validée</div></div>';
+  return '<div style="border:1px solid '+color+'88;border-radius:12px;padding:9px 5px;text-align:center;background:'+color+'0b;overflow-wrap:anywhere"><div style="font-weight:800;font-size:10px;color:'+color+'">'+(o.bias==="HAUSSIER"?"HAUSSIER · SURVEILLANCE":"BAISSIER · SURVEILLANCE")+'</div><div style="font-weight:700;font-size:12px;color:#e8eefc">'+esc(o.name)+'</div><div style="font-size:11px;color:#e8eefc">'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+opportunityChangeColor(q.regularMarketChangePercent)+'">'+esc(opportunityChangeLabel(q.regularMarketChangePercent))+'</span></div><div style="font-size:9px;color:#a8b8d8">Cotation '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div><div style="font-size:9px;color:#a8b8d8">Entrée non validée</div>'+financialCardChatButton(o)+'</div>';
  }).join("")+'</div>';
 }
 let _homeDisplayRotation={at:0,turn:0,keys:"",offset:0};
@@ -3337,7 +3373,12 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   const variation=document.createElement("span");if(dayChange>0)variation.classList.add("opportunity-metallic-chrome");else variation.style.color=opportunityChangeColor(dayChange);variation.textContent=opportunityChangeLabel(dayChange);variation.title="Variation par rapport à la clôture précédente";quoteLine.appendChild(variation);
   btn.insertBefore(quoteLine,btn.children[2]||null);
   const why=opportunityReason(x,plan);if(why){const line=document.createElement("span");line.style.cssText="font-size:9.5px;line-height:1.35;color:#c3d1e8;text-align:center;max-width:100%;overflow-wrap:anywhere";line.textContent="Pourquoi ? "+why;btn.appendChild(line);}
-  btn.title=(x.raisons||[]).slice(0,6).join(" · ");const clock=document.createElement("span");clock.style.cssText="font-size:9px;color:#a8b8d8;text-align:center";clock.textContent="Accueil indépendant · cotation "+planTime(plan.quoteAt)+" · Paris";btn.appendChild(clock);if(x.journalUnavailable||plan.journalUnavailable){const warning=document.createElement("span");warning.style.cssText="font-size:10px;font-weight:800;color:#fff200;text-align:center";warning.textContent="ANALYSE NON JOURNALISÉE · PAS D’ORDRE";btn.appendChild(warning);}btn.onclick=()=>openTradingPlan(x);bar.appendChild(btn);
+  btn.title=(x.raisons||[]).slice(0,6).join(" · ");const clock=document.createElement("span");clock.style.cssText="font-size:9px;color:#a8b8d8;text-align:center";clock.textContent="Accueil indépendant · cotation "+planTime(plan.quoteAt)+" · Paris";btn.appendChild(clock);if(x.journalUnavailable||plan.journalUnavailable){const warning=document.createElement("span");warning.style.cssText="font-size:10px;font-weight:800;color:#fff200;text-align:center";warning.textContent="ANALYSE NON JOURNALISÉE · PAS D’ORDRE";btn.appendChild(warning);}btn.onclick=()=>openTradingPlan(x);
+  const card=document.createElement("div");card.className="pgi-home-opportunity-card";card.style.cssText=btn.style.cssText;card.dataset.pgiExpiry=btn.dataset.pgiExpiry;delete btn.dataset.pgiExpiry;
+  btn.className="pgi-home-plan-button";btn.removeAttribute("style");
+  card.appendChild(btn);card.insertAdjacentHTML("beforeend",financialCardChatButton(x,plan));
+  card.addEventListener("click",event=>{if(event.target===card)openTradingPlan(x);});
+  bar.appendChild(card);
  }
  }
  try{renderHomeMarketWatch(ranked);}catch(e){console.warn("Surveillance indépendante",e.message);}
@@ -3562,16 +3603,16 @@ async function loadNewsPage(){
 // ASSISTANT IA — Multi-turn chat
 // ═══════════════════════════════════════════════════════════
 let chatHistory=[];
-let _chatBusy=false;
-async function sendChat(){
+let _chatBusy=false,_pgiPendingCardChat=null;
+async function sendChat(cardMessage=null){
   if(_chatBusy)return;
   const input=document.getElementById("chatInput");
   const box=document.getElementById("chatBox");
-  const msg=input.value.trim(); if(!msg) return;
+  const msg=(typeof cardMessage==="string"?cardMessage:input.value).trim(); if(!msg) return;
   _chatBusy=true;
   chatHistory.push({role:"user",content:msg});
   box.innerHTML+=`<div class="msg user">${esc(msg)}</div>`;
-  input.value=""; box.scrollTop=box.scrollHeight;
+  if(typeof cardMessage!=="string")input.value=""; box.scrollTop=box.scrollHeight;
   const loadId="ld-"+Date.now();
   box.innerHTML+=`<div class="msg ai" id="${loadId}" style="opacity:.5">⏳ Analyse en cours…</div>`;
   box.scrollTop=box.scrollHeight;
@@ -3587,6 +3628,7 @@ async function sendChat(){
     if(el) el.outerHTML=`<div class="msg ai" style="color:#ff3b6b">${esc(e.message)}</div>`;
   }finally{_chatBusy=false;}
   box.scrollTop=box.scrollHeight;
+  if(_pgiPendingCardChat){const next=_pgiPendingCardChat;_pgiPendingCardChat=null;void sendChat(next);}
 }
 function fillChatHome(btn){
   const msg = btn.dataset.msg || btn.textContent.trim();
