@@ -341,6 +341,54 @@ html{scrollbar-gutter:auto}
  #smartBar,#homeMarketWatch>div:nth-child(2){grid-template-columns:minmax(0,1fr)!important}
 }
 
+
+/* PGI Financial Pro — institutional gold identity, homepage only. */
+#homeScreen .pgi-institutional-brand{
+  position:relative; isolation:isolate; box-sizing:border-box;
+  width:100%; max-width:860px; margin:4px auto 0; padding:clamp(15px,3vw,30px);
+  border:1px solid transparent; border-radius:17px;
+  background:linear-gradient(135deg,#17191e 0%,#080b10 54%,#15191f 100%) padding-box,
+    linear-gradient(125deg,#74531d 0%,#f4d477 23%,#b48b35 47%,#f8e6a2 72%,#806024 100%) border-box;
+  box-shadow:0 12px 30px rgba(0,0,0,.32),0 0 18px rgba(218,175,65,.09);
+}
+#homeScreen .pgi-institutional-brand::before{
+  content:""; position:absolute; inset:5px; border:1px solid rgba(218,175,65,.19);
+  border-radius:12px; pointer-events:none; z-index:-1;
+}
+#homeScreen .pgi-brand-lockup{
+  display:flex; align-items:center; justify-content:center; gap:clamp(12px,2.4vw,25px);
+  text-align:left; min-width:0;
+}
+#homeScreen .pgi-brand-mark{
+  width:clamp(42px,8vw,72px); height:auto; flex:0 0 auto; color:#e7c56d;
+}
+#homeScreen .pgi-brand-copy{min-width:0; flex:0 1 auto}
+#homeScreen .pgi-brand-kicker{
+  font-size:clamp(8px,1.3vw,11px); font-weight:700; letter-spacing:.22em;
+  text-transform:uppercase; color:#d5b66e; margin-bottom:6px; line-height:1.4;
+}
+#homeScreen .app-title.pgi-brand-title{
+  margin:0; padding:0; font-size:clamp(23px,4.7vw,46px); line-height:1.12;
+  font-weight:800; letter-spacing:-.035em; text-transform:none; white-space:normal;
+  color:#f0d484; background:none; -webkit-text-fill-color:currentColor;
+  text-shadow:none; animation:none;
+}
+#homeScreen .pgi-brand-pro{font-weight:500; color:#e7c56d}
+#homeScreen .pgi-brand-rule{
+  height:1px; margin:10px 0 8px; max-width:100%;
+  background:linear-gradient(90deg,#d2ac53,rgba(210,172,83,.06));
+}
+#homeScreen .app-subtitle.pgi-brand-subtitle{
+  margin:0; color:#bfc3cc; font-size:clamp(8px,1.25vw,11px);
+  font-weight:600; letter-spacing:.075em; line-height:1.55; text-transform:none;
+  white-space:normal;
+}
+@media(max-width:360px){
+  #homeScreen .pgi-brand-lockup{gap:9px}
+  #homeScreen .pgi-brand-mark{width:34px}
+  #homeScreen .app-title.pgi-brand-title{font-size:21px}
+}
+
 </style>
 </head>
 <body>
@@ -350,8 +398,21 @@ html{scrollbar-gutter:auto}
 ═══════════════════════════════════════ -->
 <div id="homeScreen" class="screen active">
   <header class="app-header">
-    <h1 class="app-title">PGI <span class="dot">•</span> Financial Pro</h1>
-    <p class="app-subtitle">Places de Marchés · Macroéconomie · Actualités Mondiales</p>
+    <div class="pgi-institutional-brand">
+      <div class="pgi-brand-lockup">
+        <svg class="pgi-brand-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true" focusable="false">
+          <rect x="1.5" y="1.5" width="61" height="61" rx="13" stroke="currentColor" stroke-opacity=".65"/>
+          <path d="M12 48H52M16 43V31M25 43V24M34 43V29M43 43V16" stroke="currentColor" stroke-opacity=".48" stroke-width="4" stroke-linecap="round"/>
+          <path d="M13 30L25 20L34 24L49 11M39 11H49V21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div class="pgi-brand-copy">
+          <div class="pgi-brand-kicker">Intelligence financière</div>
+          <h1 class="app-title pgi-brand-title"><span>PGI</span> Financial <span class="pgi-brand-pro">Pro</span></h1>
+          <div class="pgi-brand-rule" aria-hidden="true"></div>
+          <p class="app-subtitle pgi-brand-subtitle">Places de Marchés · Macroéconomie · Actualités Mondiales</p>
+        </div>
+      </div>
+    </div>
     <div style="padding:26px 10px 22px">
       <div style="font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase;text-align:center;margin-bottom:14px;color:#d8b4fe;text-shadow:0 0 8px rgba(216,180,254,.9),0 0 20px rgba(216,180,254,.5),0 0 40px rgba(216,180,254,.2);animation:neonPulseViolet 2s ease-in-out infinite">Opportunités de Trading Immédiates</div>
       <div id="smartBar" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:stretch;width:100%">
