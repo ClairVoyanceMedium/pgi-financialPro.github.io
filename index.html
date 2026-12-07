@@ -2191,6 +2191,14 @@ function regionMacroCovered(symbol,calendar,now=Date.now()){
  if(symbol.includes(".")&&!/^[A-Z]{1,5}\.[AB]$/.test(symbol))return false;
  return !symbol.startsWith("^")||["^GSPC","^DJI","^IXIC","^NDX","^RUT","^VIX","^FCHI","^GDAXI","^STOXX50E","^IBEX","^AEX","^STOXX","^FTSEMIB"].includes(symbol);
 }
+function macroEventRelevant(symbol,event){
+ const source=String(event.source||""),region=String(event.country||"").toUpperCase();
+ if(!["ONS","BoE","ESRI","BoJ","Statistics Japan","BoC","RBA","RBNZ","BNS"].includes(source)||!["GB","JP","CA","AU","NZ","CH"].includes(region))return true;
+ const currencies={GB:"GBP",JP:"JPY",CA:"CAD",AU:"AUD",NZ:"NZD",CH:"CHF"};
+ if(symbol.endsWith("=X"))return symbol.slice(0,-2).match(/.{3}/g)?.includes(currencies[region])===true;
+ const regional={GB:/\.L$|^\^FTSE$/,JP:/\.T$|^\^N225$/,CA:/\.(TO|V)$|^\^GSPTSE$/,AU:/\.AX$|^\^AXJO$/,NZ:/\.NZ$|^\^NZ50$/,CH:/\.SW$|^\^SSMI$/};
+ return regional[region].test(symbol);
+}
 function macroRiskFor(m,term,now=Date.now()){
  const articles=Array.isArray(term?.globalNews?.articles)?term.globalNews.articles:[];
  const recent=articles.filter(a=>{const t=Date.parse(a.pub);return Number.isFinite(t)&&now-t>=-120000&&now-t<=21600000&&a.source&&a.title;});
@@ -2207,7 +2215,7 @@ function macroRiskFor(m,term,now=Date.now()){
  const partialOk=calendar?.partial!==true||regionMacroCovered(symbol,calendar,now);
  const calendarOk=calendar?.ok===true&&calendar.source&&calendar.source!=="none"&&items.length>0&&Number.isFinite(calAge)&&calAge>=-120000&&calAge<=4500000&&partialOk;
  const day=new Date(now).toISOString().slice(0,10);
- const highEvents=items.filter(x=>String(x.impact).toLowerCase()==="fort").filter(x=>{const d=String(x.date||"");const raw=d.includes("T")?d:(d+"T"+String(x.time||""));if(!/(Z|[+-]\d\d:\d\d)$/.test(raw))return d.startsWith(day);const t=Date.parse(raw);return Number.isFinite(t)&&Math.abs(t-now)<=3600000;});
+ const highEvents=items.filter(x=>String(x.impact).toLowerCase()==="fort"&&macroEventRelevant(symbol,x)).filter(x=>{const d=String(x.date||"");const raw=d.includes("T")?d:(d+"T"+String(x.time||""));if(!/(Z|[+-]\d\d:\d\d)$/.test(raw))return d.startsWith(day);const t=Date.parse(raw);return Number.isFinite(t)&&Math.abs(t-now)<=3600000;});
  const risk=related.length?Math.max(...related.map(x=>Number(x.riskScore)||0)):null;
  const reasons=[!newsOk?"Actualités récentes non confirmées":highNews?"Actualité à risque élevé : "+String(related[0]?.title||"").slice(0,130):"Actualités vérifiées : "+recent.length+" titres datés (6 h)",!calendarOk?"Calendrier macro incomplet pour cet instrument":highEvents.length?"Publication macro importante proche ou horaire incertain : "+String(highEvents[0]?.event||"").slice(0,100):calendar.partial?"Calendrier institutionnel partiel : aucun événement fort répertorié à proximité":"Calendrier macro contrôlé ; aucun événement fort proche identifié"];
  if(related[0]&&newsOk)reasons.push("Actualité liée : "+String(related[0].title).slice(0,140)+" ("+String(related[0].source)+")");
@@ -3155,7 +3163,8 @@ async function loadOppBand(force=false){
    const [quotes,term]=await Promise.all([getScanQuotes(markets),getRiskContext()]);
    const initial=markets.map(m=>{const q=quotes.find(x=>x.symbol.toUpperCase()===m.s.toUpperCase());if(!q)return {symbol:m.s,name:m.n,bias:"INDISPONIBLE",direction:"ATTENTE",prob:null,quality:{ok:false},raisons:["Aucun cours reçu"]};return {...checkedSignal(q,m,term),symbol:m.s,name:m.n,category:m.c||"",price:q.regularMarketPrice};});
    for(const o of initial)rememberHomeObservation(o);
-   _homeDiagnostic=quotes.length+"/"+markets.length+" cours reçus · "+initial.filter(candidateEligible).length+" admissibles · confirmations en cours";safeHomeRender(validHomePlans(),_homeDiagnostic);
+   const macroBlocked=initial.filter(o=>o.quality?.ok&&!o.macro?.ok).length;
+   _homeDiagnostic=quotes.length+"/"+markets.length+" cours reçus · "+initial.filter(candidateEligible).length+" admissibles · "+macroBlocked+" bloqués par le contrôle macro · confirmations en cours";safeHomeRender(validHomePlans(),_homeDiagnostic);
    const checked=await confirmExpertCandidates(initial,HOME_SIGNAL_THRESHOLD,x=>{rememberHomePlan(x);safeHomeRender(validHomePlans(),_homeDiagnostic+" · confirmation en cours");},"home");
    for(const o of checked)rememberHomeObservation(o);
    for(const o of checked){if(o.expert?.examined){if(tradingPlan(o)&&o.prob>=HOME_SIGNAL_THRESHOLD)rememberHomePlan(o);else {_liveHomePlans.delete(o.symbol);}}}
@@ -3222,7 +3231,7 @@ function renderAutoScanner(){
  el.innerHTML=heading("SCAN LIVE BENTER","#ff806d")+(benter.length?'<div class="scan-card-section">'+qualityOpportunityOrder(benter).map(renderOppPro).join("")+'</div>':empty(mem.size?("Benter indépendant · "+mem.size+" modèles recensés · "+[...mem.values()].filter(m=>m.validated&&m.prospective?.qualified).length+" qualifiés prospectivement · aucun signal compatible actuellement."):"Benter indépendant · mémoire en cours de collecte ou de synchronisation."))+
  heading("SCAN LIVE CLASSIQUE","#00ff88")+(featured.length?'<div class="scan-card-section">'+featured.map(renderOppPro).join("")+'</div>':empty("Aucune entrée classique confirmée · analyse automatique en cours."))+
  (additional.length?'<details id="scanAdditionalPlans" class="card" '+(extraOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Autres signaux validés ('+additional.length+')</summary><div class="scan-card-section">'+additional.map(renderOppPro).join("")+'</div></details>':"")+
- (watch?'<details id="scanWatchDetails" class="card" '+(watchOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">MARCHÉS À SURVEILLER · Aucun signal d’entrée</summary>'+watch+'</details>':"")+
+ (watch?'<details id="scanWatchDetails" class="card" '+(watchOpen||!featured.length?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">MARCHÉS À SURVEILLER · Aucun signal d’entrée</summary>'+watch+'</details>':"")+
  '<details id="scanPerfDetails" class="card" '+(perfOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Statistiques du superviseur quantitatif</summary>'+performanceHTML()+'</details>';
 }
 // Prefer markets with recently usable prices while reserving exploration across all asset classes.
@@ -3236,7 +3245,7 @@ function homeMarketBatch(universe,retained,limit){
  const recentlyBlocked=m=>{const o=_homeObservations.get(m.s);return o&&now-o.seenAt<300000&&o.quality?.ok===false;};
  add(retained,Math.min(6,limit));
  add(unique.filter(m=>pgiMomentumPriority(m.s,now)>0).sort((a,b)=>pgiMomentumPriority(b.s,now)-pgiMomentumPriority(a.s,now)),4);
- add(unique.filter(m=>["BTC-USD","XLM-USD"].includes(m.s)),2);
+ // No forced asset preference: rotate all markets.
  const inventory=qualityOpportunityOrder(validHomePlans(),now);
  const absent=["ACHAT","VENTE"].filter(d=>!inventory.some(o=>o.direction===d));
  for(const d of absent){
@@ -3422,7 +3431,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
  }
  try{renderHomeMarketWatch(ranked);}catch(e){console.warn("Surveillance indépendante",e.message);}
  const buys=pool.filter(o=>o.direction==="ACHAT").length,sells=pool.filter(o=>o.direction==="VENTE").length;
- const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" signaux affichés · "+buys+" achat(s) / "+sells+" vente(s) · "+ranked.length+" validés au total"+(buys===0?" · Recherche haussière en cours":sells===0?" · Recherche baissière en cours":"")+" · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Aucun signal confirmé actuellement · "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;}
+ const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" signaux affichés · "+buys+" achat(s) / "+sells+" vente(s) · "+ranked.length+" validés au total"+(buys===0?" · Recherche haussière en cours":sells===0?" · Recherche baissière en cours":"")+" · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Aucun signal confirmé actuellement · "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;const status=bar.querySelector("[data-pgi-empty]");if(status){status.textContent=(_homeJournalUnavailable?"Journal temporairement indisponible. ":"Aucune entrée confirmée actuellement. ")+diagnostic;}}
  // No scanner rendering or result copying from the home engine.
 }
 
