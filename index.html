@@ -701,6 +701,24 @@ html{scrollbar-gutter:auto}
 .pgi-scan-session b{font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}
 .pgi-scan-session small{flex:1 0 100%;font-size:9px;color:#a8b8d8}
 .pgi-small-opportunity-row>.pgi-scan-session{flex:1 0 100%}
+
+/* Home opportunity cards only: readable price and short, clearly separated retention. */
+#smartBar .pgi-home-current,#homeRecentDisplay .pgi-home-current{width:100%;min-width:0;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 5px;background:linear-gradient(145deg,#293847,#101924);border:1px solid #aebdd955;border-radius:9px;color:#e8eefc;text-align:center}
+.pgi-home-current-label{font-size:11px;color:#c3d1e8;font-weight:700}
+.pgi-home-current-value{font-size:clamp(17px,4.7vw,25px);font-weight:850;font-variant-numeric:tabular-nums;line-height:1.2;color:#fff;overflow-wrap:anywhere}
+.pgi-home-current-value small{font-size:10px;color:#c3d1e8;font-weight:600}
+.pgi-home-current-day,.pgi-home-current-meta,.pgi-home-current-outside{font-size:10px;line-height:1.4;color:#a8b8d8}
+.pgi-home-current-day b{font-size:12px}
+.pgi-home-current-outside{color:#e0c49c;font-weight:700}
+#homeRecentDisplay{margin-top:14px}
+#homeRecentDisplay[hidden]{display:none}
+.pgi-home-recent-title{font-size:12px;color:#a8b8d8;font-weight:800;margin-bottom:4px}
+.pgi-home-recent-subtitle{font-size:10px;color:#a8b8d8;line-height:1.4;margin-bottom:8px}
+.pgi-home-recent-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
+.pgi-home-retired{display:flex;flex-direction:column;gap:7px;min-width:0;box-sizing:border-box;padding:10px;border:1px solid #52607588;border-radius:12px;background:#71819c08;color:#a8b8d8;text-align:center;overflow-wrap:anywhere}
+.pgi-home-retired-status{font-size:10px;color:#e0c49c;font-weight:800}
+.pgi-home-retired-name{font-size:13px;color:#e8eefc}
+.pgi-home-retired-note{font-size:10px;line-height:1.4}
 </style>
 </head>
 <body>
@@ -730,7 +748,7 @@ html{scrollbar-gutter:auto}
       <div id="smartBar" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:stretch;width:100%">
         <span style="font-size:9px;color:#6b7a99;grid-column:1/-1">Calcul en cours…</span>
       </div>
-      <div id="smartBarDiagnostic" class="small pgi-home-summary" style="text-align:center;margin-top:8px"></div>
+      <div id="homeRecentDisplay" hidden></div><div id="smartBarDiagnostic" class="small pgi-home-summary" style="text-align:center;margin-top:8px"></div>
       <details class="pgi-tech-panel"><summary>État du radar et diagnostics</summary><div id="pgiMomentumStatus" class="small" style="margin-top:6px;color:#a8b8d8">Radar de marché · initialisation</div><div id="pgiDetailedHomeStatus" class="small"></div></details>
       <div id="homeConditionalWatch" hidden></div><div id="homeMarketWatch" hidden style="margin-top:16px"></div><details id="homeHistoryPanel" class="pgi-tech-panel" hidden><summary>Historique des opportunités expirées</summary><div id="homeRecentSignals"></div></details>
       <details id="homeCoreCoverage" style="margin-top:12px;border:1px solid #26344c;border-radius:12px;padding:10px;text-align:left" open><summary class="pgi-home-heading pgi-heading-disclosure"><span class="pgi-heading-copy"><span class="pgi-heading-title">Forex &amp; matières premières</span><span class="pgi-heading-subtitle">Cours, variations et fraîcheur des données</span></span></summary><div id="homeCoreCoverageRows" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px;margin-top:8px"><span class="small">Récupération des cotations…</span></div></details>
@@ -3758,6 +3776,35 @@ function pgiRecentHomeHTML(recent,now=Date.now()){
  if(!entries.length)return "";
  return '<div class="pgi-conditional-title">Dernières opportunités détectées · expirées</div><div class="pgi-conditional-note">Historique uniquement. Nouvelle validation nécessaire avant toute entrée.</div><div class="pgi-conditional-grid">'+entries.map(o=>'<div class="pgi-conditional-card"><div class="pgi-conditional-name">'+esc(o.name||o.symbol)+'</div><div class="pgi-conditional-note">'+esc(o.direction==="ACHAT"?"Ancien signal acheteur":"Ancien signal vendeur")+' · score technique '+esc(o.score)+'/100</div><div class="pgi-conditional-note">Détecté à '+esc(planTime(o.observedAt))+' · expiré à '+esc(planTime(o.entryUntil))+' (Paris)</div><div class="pgi-quote-status delayed">EXPIRÉ · PAS D’ENTRÉE</div>'+pgiMiniSparkMarkup(o.symbol,"")+financialCardChatButton({symbol:o.symbol,name:o.name,bias:o.direction==="ACHAT"?"HAUSSIER":"BAISSIER"})+'</div>').join("")+'</div>';
 }
+const _pgiHomeDisplayed=new Map(),_pgiHomeRetired=new Map();
+function pgiHomeQuoteHTML(o,p,now=Date.now()){
+ const symbol=p.symbol||o.symbol,latest=pgiLatestDisplayQuote(symbol,o.q,_homeObservations.get(symbol)?.q,_pgiRadarQuotes.get(symbol),_quoteCache.get(symbol)?.q);
+ const useLatest=latest&&Number(latest.regularMarketTime)*1000>=p.quoteAt;
+ const price=useLatest?Number(latest.regularMarketPrice):p.entry,at=useLatest?Number(latest.regularMarketTime)*1000:p.quoteAt,currency=(useLatest?latest.currency:null)||p.currency||"";
+ const age=now-at,valid=Number.isFinite(age)&&age>=-30000&&age<=120000;
+ const fresh=useLatest&&quoteQuality(latest,now/1000).ok&&valid;
+ const label=fresh?"Cours actuel":useLatest?"Dernier cours reçu":"Cours de référence du signal";
+ const state=useLatest?pgiQuoteDisplayStatus(latest,now).label:valid?"Cotation de référence":"Cotation datant de "+pgiDataAge(age);
+ const day=useLatest&&Number.isFinite(latest.regularMarketChangePercent)?latest.regularMarketChangePercent:!useLatest?opportunityDayChange(o):null;
+ const outside=useLatest&&fresh&&(price<p.entryMin||price>p.entryMax);
+ return '<span class="pgi-home-current-label">'+esc(label)+'</span><strong class="pgi-home-current-value">'+esc(planPrice(price,p))+(currency?' <small>'+esc(currency)+'</small>':"")+'</strong><span class="pgi-home-current-day">Variation séance <b style="color:'+opportunityChangeColor(day)+'">'+esc(opportunityChangeLabel(day))+'</b></span><span class="pgi-home-current-meta">'+esc(state)+' · '+esc(planTime(at))+' Paris</span>'+(outside?'<span class="pgi-home-current-outside">Cours hors zone d’entrée · à réactualiser</span>':"");
+}
+function pgiHomeRetainDisplay(previous,retired,pool,now=Date.now()){
+ const active=new Set(pool.map(o=>o.symbol));
+ for(const [symbol,item] of previous){if(!active.has(symbol)&&!retired.has(symbol))retired.set(symbol,{...item,removedAt:now,until:now+120000});}
+ previous.clear();
+ for(const o of pool){const p=tradingPlan(o,now);if(p){previous.set(o.symbol,{o,p});retired.delete(o.symbol);}}
+ for(const [symbol,item] of retired){if(item.until<=now||active.has(symbol))retired.delete(symbol);}
+ return [...retired.values()].sort((a,b)=>b.removedAt-a.removedAt).slice(0,6);
+}
+function pgiHomeRetiredHTML(items){
+ if(!items.length)return "";
+ return '<div class="pgi-home-recent-display"><div class="pgi-home-recent-title">Signaux récents · consultation uniquement</div><div class="pgi-home-recent-subtitle">Conservés 2 minutes après leur retrait. Aucune entrée confirmée sur ces cartes.</div><div class="pgi-home-recent-grid">'+items.map(({o,p,removedAt})=>{
+ const expired=Date.now()>=p.entryUntil;
+ const prompt=financialCardChatPrompt({symbol:o.symbol,name:o.name,bias:p.direction==="ACHAT"?"HAUSSIER":"BAISSIER"})+"\nAncien signal retiré à "+planTime(removedAt)+" (Paris), aucune entrée validée. Réexaminer entièrement les conditions actuelles sans réutiliser les anciens niveaux comme ordres.";
+ return '<article class="pgi-home-opportunity-card pgi-home-retired"><div class="pgi-home-retired-status">'+(expired?"SIGNAL EXPIRÉ":"SIGNAL RETIRÉ")+' · PAS D’ENTRÉE</div><strong class="pgi-home-retired-name">'+esc(o.name||o.symbol)+'</strong><div class="pgi-home-retired-note">'+(p.direction==="ACHAT"?"Ancien signal acheteur":"Ancien signal vendeur")+' · retiré à '+esc(planTime(removedAt))+' Paris</div><div class="pgi-home-current" data-pgi-home-retired-quote="'+esc(o.symbol)+'">'+pgiHomeQuoteHTML(o,p)+'</div>'+pgiMiniSparkMarkup(o.symbol,o.q?.marketState)+'<div class="pgi-home-retired-note">Anciens niveaux · non valides pour une entrée</div><div class="pgi-home-retired-note">Zone : '+esc(planPrice(p.entryMin,p))+' à '+esc(planPrice(p.entryMax,p))+'</div><div class="pgi-home-retired-note">Objectif : '+esc(planPrice(p.target,p))+' · Stop : '+esc(planPrice(p.stop,p))+'</div><button type="button" class="pgi-financial-chat-button" data-pgi-financial-chat="'+esc(prompt)+'">Analyser avec le chat financier</button></article>';
+ }).join("")+'</div></div>';
+}
 function updateSmartBar(signals,diagnostic="Vérification des sources en cours"){
  const bar=document.getElementById("smartBar");if(!bar)return;
  _smartCandidates=(signals||[]).filter(x=>tradingPlan(x)&&x.prob>=HOME_SIGNAL_THRESHOLD);
@@ -3765,10 +3812,12 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
  // Surface the best admissible plan of each direction early, without inventing or excluding any plans.
  const prior=bar._stableSymbols||[],rankedBySymbol=new Map(ranked.map(o=>[o.symbol,o])),retained=prior.map(symbol=>rankedBySymbol.get(symbol)).filter(Boolean);const available=balancedLiveSelection([...retained,...ranked.filter(o=>!prior.includes(o.symbol))]),by=new Map(available.map(o=>[o.symbol,o]));
  const pool=[...prior.filter(symbol=>by.has(symbol)).map(symbol=>by.get(symbol)),...available.filter(o=>!prior.includes(o.symbol))];bar._stableSymbols=pool.map(o=>o.symbol);
+ const retired=pgiHomeRetainDisplay(_pgiHomeDisplayed,_pgiHomeRetired,pool);
  const signature=JSON.stringify(pool.map(x=>[x.symbol,x.name,x.direction,tradingPlan(x),opportunityDayChange(x),opportunityReason(x),!!(x.journalUnavailable||x.sharedPlan?.journalUnavailable)]));
  const unchanged=bar._pgiSignalSignature===signature&&bar.childElementCount>0&&bar._pgiQuota===_homeJournalUnavailable;bar._pgiQuota=_homeJournalUnavailable;
  if(!unchanged){
  bar._pgiSignalSignature=signature;
+ const oldCharts=new Map([...bar.querySelectorAll("[data-mini-symbol]")].map(el=>[el.dataset.miniSymbol,el]));
  bar.innerHTML="";
  if(!pool.length){const status=document.createElement("div");status.className="small";status.dataset.pgiEmpty="1";status.style.cssText="grid-column:1/-1;width:100%;text-align:center;padding:12px 4px;color:#a8b8d8";status.textContent=_homeJournalUnavailable?"Quota journalier D1 atteint · recherche sur cotations récentes · aucun signal admissible actuellement":"Aucun signal d’entrée validé actuellement · recherche classique automatique";bar.appendChild(status);}
  for(const x of pool){
@@ -3780,11 +3829,9 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   btn.style.cssText="flex:1;min-width:calc(30% - 5px);max-width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;"+"background:"+color+"0d;border:1px solid "+color+"66;border-radius:14px;padding:10px 6px;cursor:pointer;font-family:inherit;box-shadow:0 0 10px "+color+"20;transition:.15s";
   const compactLabel=active?(x.direction==="ACHAT"?"▲ ACHAT":"▼ VENTE À DÉCOUVERT"):bias==="HAUSSIER"?"BIAIS HAUSSIER":bias==="BAISSIER"?"BIAIS BAISSIER":bias==="INDISPONIBLE"?"INDISP.":"NEUTRE";
   btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+(up?'#00ff88':color)+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#e8eefc;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:10px;font-weight:700;color:#a8b8d8;text-align:center">'+esc(opportunityConfidence())+'</span><div style="width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0"></div><span class="entry-metallic-gold" style="font-size:11px;font-weight:800;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">Zone d’entrée : '+esc(planPrice(plan.entryMin,plan))+' à '+esc(planPrice(plan.entryMax,plan))+' '+esc(plan.currency||"")+'</span><span class="opportunity-metallic-chrome" style="font-size:11px;font-weight:800;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">'+(up?"Sortie : objectif de vente":"Sortie : objectif de rachat")+' : '+esc(planPrice(plan.target,plan))+' '+esc(plan.currency||"")+'</span><span style="font-size:10px;font-weight:700;color:#ff3b6b;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">Sortie de sécurité (stop) : '+esc(planPrice(plan.stop,plan))+' '+esc(plan.currency||"")+'</span><span style="font-size:9px;color:#a8b8d8;text-align:center;line-height:1.4">Entrée avant '+esc(planTime(plan.entryUntil))+'<br>À défaut de sortie sur prix, limite : '+esc(planTime(plan.exitBy))+' (Paris)</span>';
-  const dayChange=opportunityDayChange(x),quoteLine=document.createElement("span");quoteLine.style.cssText="font-size:11px;line-height:1.3;font-weight:700;color:#e8eefc;max-width:100%;overflow-wrap:anywhere";
-  quoteLine.textContent=planPrice(plan.entry,plan)+(plan.currency?" "+plan.currency:"")+" · séance ";
-  const variation=document.createElement("span");if(dayChange>0)variation.classList.add("opportunity-metallic-chrome");else variation.style.color=opportunityChangeColor(dayChange);variation.textContent=opportunityChangeLabel(dayChange);variation.title="Variation par rapport à la clôture précédente";quoteLine.appendChild(variation);
+  const quoteLine=document.createElement("span");quoteLine.className="pgi-home-current";quoteLine.dataset.pgiHomeQuote=x.symbol;quoteLine.innerHTML=pgiHomeQuoteHTML(x,plan);
   btn.insertBefore(quoteLine,btn.children[2]||null);
-  quoteLine.insertAdjacentHTML("afterend",pgiMiniSparkMarkup(x.symbol,x.q?.marketState));
+  const oldChart=oldCharts.get(x.symbol);if(oldChart){if(x.q?.marketState)oldChart.dataset.miniState=x.q.marketState;quoteLine.after(oldChart);}else quoteLine.insertAdjacentHTML("afterend",pgiMiniSparkMarkup(x.symbol,x.q?.marketState));
   const why=opportunityReason(x,plan);if(why){const line=document.createElement("span");line.style.cssText="font-size:9.5px;line-height:1.35;color:#c3d1e8;text-align:center;max-width:100%;overflow-wrap:anywhere";line.textContent="Pourquoi ? "+why;btn.appendChild(line);}
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");const clock=document.createElement("span");clock.style.cssText="font-size:9px;color:#a8b8d8;text-align:center";clock.textContent="Accueil indépendant · cotation "+planTime(plan.quoteAt)+" · Paris";btn.appendChild(clock);if(x.journalUnavailable||plan.journalUnavailable){const warning=document.createElement("span");warning.style.cssText="font-size:10px;font-weight:800;color:#fff200;text-align:center";warning.textContent="ANALYSE NON JOURNALISÉE · PAS D’ORDRE";btn.appendChild(warning);}btn.onclick=()=>openTradingPlan(x);
   const card=document.createElement("div");card.className="pgi-home-opportunity-card";card.style.cssText=btn.style.cssText;card.dataset.pgiExpiry=btn.dataset.pgiExpiry;delete btn.dataset.pgiExpiry;
@@ -3794,6 +3841,10 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   bar.appendChild(card);
  }
  }
+ // Refresh just the price block without rebuilding the cards or their graphs.
+ for(const el of bar.querySelectorAll("[data-pgi-home-quote]")){const item=_pgiHomeDisplayed.get(el.dataset.pgiHomeQuote);if(item){const html=pgiHomeQuoteHTML(item.o,item.p);if(el.innerHTML!==html)el.innerHTML=html;}}
+ const recentDisplay=document.getElementById("homeRecentDisplay");
+ if(recentDisplay){const signature=JSON.stringify(retired.map(x=>[x.o.symbol,x.p.quoteAt,x.removedAt,Date.now()>=x.p.entryUntil]));if(recentDisplay._signature!==signature){recentDisplay._signature=signature;pgiKeepGraphNodes(recentDisplay,pgiHomeRetiredHTML(retired));}recentDisplay.hidden=!retired.length;for(const el of recentDisplay.querySelectorAll("[data-pgi-home-retired-quote]")){const item=_pgiHomeRetired.get(el.dataset.pgiHomeRetiredQuote);if(item){const html=pgiHomeQuoteHTML(item.o,item.p);if(el.innerHTML!==html)el.innerHTML=html;}}}
  const history=document.getElementById("homeRecentSignals"),historyPanel=document.getElementById("homeHistoryPanel");if(history&&historyPanel){const html=pgiRecentHomeHTML(_homeRecent);if(history._html!==html){history._html=html;pgiKeepGraphNodes(history,html);}historyPanel.hidden=!html;}
  const conditional=document.getElementById("homeConditionalWatch");if(conditional){const html=pgiConditionalCards(_smartCandidates,ranked);if(conditional._html!==html){conditional._html=html;pgiKeepGraphNodes(conditional,html);}conditional.hidden=!html;}
  try{renderHomeMarketWatch(ranked);}catch(e){console.warn("Surveillance indépendante",e.message);}
