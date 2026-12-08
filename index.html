@@ -695,6 +695,12 @@ html{scrollbar-gutter:auto}
 .pgi-conditional-level b{color:#e8eefc;text-align:right;font-size:11px}
 .pgi-conditional-validity{color:#a8b8d8;font-size:10px;line-height:1.4}
 .pgi-conditional-premium .pgi-financial-chat-button{margin-top:auto;width:100%;box-sizing:border-box}
+
+/* Scan Live: session movement, using the existing quotes and provider reference. */
+.pgi-scan-session{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px;padding:8px;margin:2px 0 7px;border:1px solid #53607855;border-radius:7px;background:#71819c08;color:#a8b8d8;font-size:11px;line-height:1.35}
+.pgi-scan-session b{font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}
+.pgi-scan-session small{flex:1 0 100%;font-size:9px;color:#a8b8d8}
+.pgi-small-opportunity-row>.pgi-scan-session{flex:1 0 100%}
 </style>
 </head>
 <body>
@@ -2828,7 +2834,7 @@ function pgiScannerResearchHTML(plans,allowed,now=Date.now()){
  const px=v=>esc(planPrice(v,p)+(p.currency?" "+p.currency:"")),cost=(Math.floor(cap.maxBps)/100).toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2});
  const o={symbol:p.symbol,name,bias:buy?"HAUSSIER":"BAISSIER",price:p.entry};
  const prompt=financialCardChatPrompt(o)+"\nModèle de recherche non validé : "+model+". Niveaux étudiés : "+p.entryMin+" à "+p.entryMax+", cible "+p.target+", stop "+p.stop+". Vérifier indépendamment la configuration et les frais. Aucun ordre.";
- return '<article class="pgi-conditional-card pgi-conditional-premium" data-pgi-expiry="'+p.entryUntil+'"><div class="pgi-conditional-top"><div class="pgi-conditional-name">'+esc(name)+'</div><span class="pgi-conditional-bias '+(buy?"up":"down")+'">'+(buy?"Potentiel de hausse":"Potentiel de baisse")+'</span></div><div class="pgi-conditional-decision"><strong>'+esc(model)+'</strong><span>RECHERCHE · NON VALIDÉ</span></div>'+pgiMiniSparkMarkup(p.symbol,"")+'<div class="pgi-conditional-reason">'+esc(x.reason||model)+'</div><div class="pgi-conditional-level"><span>Zone étudiée</span><b>'+px(p.entryMin)+' à '+px(p.entryMax)+'</b></div><div class="pgi-conditional-level"><span>Objectif théorique</span><b>'+px(p.target)+'</b></div><div class="pgi-conditional-level"><span>Stop théorique</span><b>'+px(p.stop)+'</b></div><div class="pgi-conditional-note">'+(ok?"Critères économiques indicatifs satisfaits, modèle non validé.":"Frais à vérifier : maximum théorique "+cost+" %.")+'</div><div class="pgi-conditional-validity">À réactualiser avant '+esc(planTime(p.entryUntil))+' · Paris</div><button type="button" class="pgi-financial-chat-button" data-pgi-financial-chat="'+esc(prompt)+'">Analyser avec le chat financier</button></article>';
+ return '<article class="pgi-conditional-card pgi-conditional-premium" data-pgi-expiry="'+p.entryUntil+'"><div class="pgi-conditional-top"><div class="pgi-conditional-name">'+esc(name)+'</div><span class="pgi-conditional-bias '+(buy?"up":"down")+'">'+(buy?"Potentiel de hausse":"Potentiel de baisse")+'</span></div><div class="pgi-conditional-decision"><strong>'+esc(model)+'</strong><span>RECHERCHE · NON VALIDÉ</span></div>'+pgiMiniSparkMarkup(p.symbol,"")+pgiScanSessionMarkup({...o,sharedPlan:p})+'<div class="pgi-conditional-reason">'+esc(x.reason||model)+'</div><div class="pgi-conditional-level"><span>Zone étudiée</span><b>'+px(p.entryMin)+' à '+px(p.entryMax)+'</b></div><div class="pgi-conditional-level"><span>Objectif théorique</span><b>'+px(p.target)+'</b></div><div class="pgi-conditional-level"><span>Stop théorique</span><b>'+px(p.stop)+'</b></div><div class="pgi-conditional-note">'+(ok?"Critères économiques indicatifs satisfaits, modèle non validé.":"Frais à vérifier : maximum théorique "+cost+" %.")+'</div><div class="pgi-conditional-validity">À réactualiser avant '+esc(planTime(p.entryUntil))+' · Paris</div><button type="button" class="pgi-financial-chat-button" data-pgi-financial-chat="'+esc(prompt)+'">Analyser avec le chat financier</button></article>';
  }).join("")+'</div>';
 }
 function scannerWatchHTML(plans){
@@ -2842,7 +2848,7 @@ function scannerWatchHTML(plans){
  const q=o.q,status=pgiQuoteDisplayStatus(q,now),reason=!o.macro?.ok?(o.macro?.reasons||[]).find(x=>/incomplet|non confirm|risque élevé|Publication macro importante|proche ou horaire/i.test(x))||"Risque macroéconomique":o.expert?.reason||"Analyse technique à compléter";
  const v=recent??day,horizon=recent!=null?"15 min":"séance",sign=Math.sign(v??0),label=sign>0?"Hausse observée":sign<0?"Baisse observée":"Évolution neutre";
  const prompt=financialCardChatPrompt(o)+"\nObservation uniquement : "+label+" sur "+horizon+". Motif de non-validation : "+reason+".";
- return '<article class="pgi-conditional-card pgi-conditional-premium"><div class="pgi-conditional-top"><div class="pgi-conditional-name">'+esc(o.name||o.symbol)+'</div><span class="pgi-conditional-bias '+(sign>0?"up":sign<0?"down":"")+'">'+esc(label)+'</span></div><div class="pgi-conditional-reference"><span>Dernière cotation</span><strong>'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol})+" "+(q.currency||""))+'</strong><small>'+esc(status.label)+' · '+esc(planTime(Number(q.regularMarketTime)*1000))+' Paris</small></div>'+pgiMiniSparkMarkup(o.symbol,q.marketState)+'<div class="pgi-conditional-note">Mouvement '+horizon+' : '+esc(opportunityChangeLabel(v))+'</div><div class="pgi-conditional-reason"><strong>Condition à remplir</strong><span>'+esc(reason)+'</span><small>Observation de marché, pas un signal d’achat ou de vente.</small></div><button type="button" class="pgi-financial-chat-button" data-pgi-financial-chat="'+esc(prompt)+'">Analyser avec le chat financier</button></article>';
+ return '<article class="pgi-conditional-card pgi-conditional-premium"><div class="pgi-conditional-top"><div class="pgi-conditional-name">'+esc(o.name||o.symbol)+'</div><span class="pgi-conditional-bias '+(sign>0?"up":sign<0?"down":"")+'">'+esc(label)+'</span></div><div class="pgi-conditional-reference"><span>Dernière cotation</span><strong>'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol})+" "+(q.currency||""))+'</strong><small>'+esc(status.label)+' · '+esc(planTime(Number(q.regularMarketTime)*1000))+' Paris</small></div>'+pgiMiniSparkMarkup(o.symbol,q.marketState)+pgiScanSessionMarkup(o)+'<div class="pgi-conditional-note">Mouvement '+horizon+' : '+esc(opportunityChangeLabel(v))+'</div><div class="pgi-conditional-reason"><strong>Condition à remplir</strong><span>'+esc(reason)+'</span><small>Observation de marché, pas un signal d’achat ou de vente.</small></div><button type="button" class="pgi-financial-chat-button" data-pgi-financial-chat="'+esc(prompt)+'">Analyser avec le chat financier</button></article>';
  }).join("")+'</div>';
 }
 function rememberScannerPlan(x){if(tradingPlan(x)){const prior=_scannerPlans.get(x.symbol);if(!prior||tradingPlan(x).quoteAt>=(tradingPlan(prior)?.quoteAt||0))_scannerPlans.set(x.symbol,x);pgiImmediateOpportunity(x);}}
@@ -3047,6 +3053,19 @@ document.addEventListener("click",event=>{
  if(_chatBusy){_pgiPendingCardChat=prompt;return;}
  void sendChat(prompt);
 });
+function pgiScanSessionMarkup(o){
+ const symbol=String(o?.symbol||o?.sharedPlan?.symbol||"").toUpperCase();
+ const direct=o?.q,observed=_scannerObservations.get(symbol)?.q,radar=_pgiRadarQuotes.get(symbol),cached=_quoteCache.get(symbol)?.q;
+ const valid=q=>q&&typeof q.regularMarketChangePercent==="number"&&Number.isFinite(q.regularMarketChangePercent);
+ const quote=pgiLatestDisplayQuote(symbol,...[direct,observed,radar,cached].filter(valid));
+ const shared=o?.sharedPlan,sharedValue=shared?.marketEvidence?.dayChangePct;
+ const sharedAt=Number(shared?.quoteAt);
+ let pct=null,at=null,source="";
+ if(quote){pct=quote.regularMarketChangePercent;at=Number(quote.regularMarketTime)*1000;source=quote.quoteSource||"";}
+ if(Number.isFinite(sharedValue)&&Number.isFinite(sharedAt)&&sharedAt>0&&sharedAt<=Date.now()+30000&&(!at||sharedAt>at)){pct=sharedValue;at=sharedAt;source=shared.source||"";}
+ const note=Number.isFinite(pct)&&at?"Référence journalière du fournisseur · "+planTime(at)+" Paris"+(source?" · "+source:""):"Variation de séance non disponible";
+ return '<div class="pgi-scan-session" title="'+esc(note)+'"><span>Variation séance (jour)</span><b style="color:'+opportunityChangeColor(pct)+'">'+esc(opportunityChangeLabel(pct))+'</b><small>'+esc(note)+'</small></div>';
+}
 function renderOppPro(o){
   const p=o.observation?null:tradingPlan(o),dir=p?o.direction:"ATTENTE";
   const dirLabel=dir==="ATTENTE"?"ATTENTE":(dir==="VENTE"?"VENTE / SHORT":dir);
@@ -3070,6 +3089,7 @@ function renderOppPro(o){
       </div>
     </div>
     ${pgiMiniSparkMarkup(o.symbol,o.q?.marketState)}
+    ${pgiScanSessionMarkup(o)}
     ${p&&(o.journalUnavailable||p.journalUnavailable)?`<div style="font-size:10px;font-weight:800;color:#fff200;margin:4px 0">ANALYSE NON JOURNALISÉE · PAS D’ORDRE</div>`:""}
     ${p?`<div style="font-size:11px;line-height:1.45;color:#dce7f8;margin:0 0 9px;overflow-wrap:anywhere"><b style="color:${dc}">Pourquoi ?</b> ${esc(opportunityReason(o,p))}</div>`:""}
     <div class="scan-card-values" style="display:grid;gap:5px;margin-bottom:10px">
@@ -3091,7 +3111,6 @@ function renderOppPro(o){
       </div>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
-      <span title="Variation par rapport à la clôture précédente" style="font-size:10px;color:#a8b8d8">Variation séance : <span style="color:${opportunityChangeColor(dayChange)};font-weight:800">${opportunityChangeLabel(dayChange)}</span></span>
       <span style="font-size:10px;color:#6b7a99">RSI: <span style="font-weight:700;color:${o.rsi!=null&&o.rsi>70?"#ff3b6b":o.rsi!=null&&o.rsi<30?"#00ff88":"#a8b8d8"}">${o.rsi==null?"—":o.rsi.toFixed(0)}</span></span>
       <span style="font-size:10px;color:#6b7a99">Vol: <span style="font-weight:700;color:#a8b8d8">${o.volRatio==null?"—":o.volRatio.toFixed(1)+"x"}</span></span>
       <span style="font-size:10px;color:#6b7a99">R/R: <span style="font-weight:700;color:#c084fc">${o.rr}</span></span>
@@ -3116,6 +3135,7 @@ function renderOppProSmall(o){
     <span style="font-size:10px;font-weight:800;color:${o.pct>=0?"#00ff88":"#ff3b6b"}">${cpct(o.pct)}</span>
     <span style="font-size:9.5px;font-weight:800;color:${dc};background:${dc}18;border:1px solid ${dc}44;border-radius:5px;padding:2px 6px;font-family:'JetBrains Mono',monospace">${o.direction} ${o.prob}/100</span>
     ${pgiMiniSparkMarkup(o.symbol,o.q?.marketState)}
+    ${pgiScanSessionMarkup(o)}
   </div>`;
 }
 
@@ -3502,7 +3522,7 @@ function pgiConditionalRisk(p){
  const max=Math.min((g-2*l)/(3*worst),(g-1.5*l)/(5*worst),g/(2*worst));
  return Number.isFinite(max)&&max>0?{maxBps:max*10000,gainPct:g/worst*100}:null;
 }
-function pgiConditionalCards(items,strict,now=Date.now()){
+function pgiConditionalCards(items,strict,now=Date.now(),showSession=false){
  const used=new Set(strict.map(o=>o.symbol)),ranked=[];
  for(const o of items){
   if(used.has(o.symbol)||o.journalUnavailable||o.sharedPlan?.journalUnavailable||opportunityEconomics(o,now))continue;
@@ -3520,7 +3540,7 @@ function pgiConditionalCards(items,strict,now=Date.now()){
  const capLabel=number(cap)+" %",standard="0,15 %";
  const reason=cap<.15?"Les frais estimés dépassent le maximum compatible avec les critères de rentabilité.":"Le scénario de frais majorés ne satisfait pas tous les critères de rentabilité.";
  const prompt=financialCardChatPrompt({...o,bias:buy?"HAUSSIER":"BAISSIER"},null)+"\nPiste conditionnelle, aucune entrée validée. Niveaux étudiés (pas des ordres) : zone "+p.entryMin+" à "+p.entryMax+", objectif "+p.target+", stop "+p.stop+". Coût maximal théorique "+cap.toFixed(2)+" %, estimation standard 0,15 %. Vérifier cotation, spread, commissions, glissement et niveaux avant toute décision.";
- return '<article class="pgi-conditional-card pgi-conditional-premium" data-pgi-expiry="'+p.entryUntil+'"><div class="pgi-conditional-top"><div class="pgi-conditional-name">'+esc(o.name||o.symbol)+'</div><span class="pgi-conditional-bias '+(buy?"up":"down")+'">'+bias+'</span></div><div class="pgi-conditional-decision"><strong>ATTENDRE</strong><span>Entrée non confirmée</span></div><div class="pgi-conditional-reference"><span>Prix de référence de l’analyse</span><strong>'+px(p.entry)+'</strong><small>Cotation du '+esc(planTime(p.quoteAt))+' · Paris</small></div>'+pgiMiniSparkMarkup(o.symbol,o.q?.marketState)+'<div class="pgi-conditional-reason"><strong>Pourquoi attendre ?</strong><span>'+esc(reason)+'</span><div class="pgi-conditional-costs"><div><span>Frais estimés*</span><b>'+standard+'</b></div><div><span>Maximum théorique</span><b>'+esc(capLabel)+'</b></div></div><small>* Hypothèse de calcul, pas les frais réels de votre courtier. Pour 1 000 € de position, '+esc(capLabel)+' représente '+esc(number(cap*10))+' € de frais totaux.</small></div><details class="pgi-conditional-levels"><summary>Voir les niveaux étudiés</summary><div class="pgi-conditional-level"><span>Zone étudiée</span><b>'+px(p.entryMin)+' à '+px(p.entryMax)+'</b></div><div class="pgi-conditional-level"><span>Objectif théorique</span><b>'+px(p.target)+'</b></div><div class="pgi-conditional-level"><span>Stop théorique</span><b>'+px(p.stop)+'</b></div><div class="pgi-conditional-level"><span>Gain / risque avant frais</span><b>'+number(p.rr)+':1</b></div><small>Score technique : '+esc(p.score)+'/100. Ce score ne représente pas une probabilité de réussite. Ces niveaux ne sont pas validés pour une entrée.</small></details><div class="pgi-conditional-validity">Analyse à réactualiser avant <b>'+esc(planTime(p.entryUntil))+'</b> · Paris</div><button type="button" class="pgi-financial-chat-button" data-pgi-financial-chat="'+esc(prompt)+'">Analyser avec le chat financier</button></article>';
+ return '<article class="pgi-conditional-card pgi-conditional-premium" data-pgi-expiry="'+p.entryUntil+'"><div class="pgi-conditional-top"><div class="pgi-conditional-name">'+esc(o.name||o.symbol)+'</div><span class="pgi-conditional-bias '+(buy?"up":"down")+'">'+bias+'</span></div><div class="pgi-conditional-decision"><strong>ATTENDRE</strong><span>Entrée non confirmée</span></div><div class="pgi-conditional-reference"><span>Prix de référence de l’analyse</span><strong>'+px(p.entry)+'</strong><small>Cotation du '+esc(planTime(p.quoteAt))+' · Paris</small></div>'+pgiMiniSparkMarkup(o.symbol,o.q?.marketState)+(showSession?pgiScanSessionMarkup(o):"")+'<div class="pgi-conditional-reason"><strong>Pourquoi attendre ?</strong><span>'+esc(reason)+'</span><div class="pgi-conditional-costs"><div><span>Frais estimés*</span><b>'+standard+'</b></div><div><span>Maximum théorique</span><b>'+esc(capLabel)+'</b></div></div><small>* Hypothèse de calcul, pas les frais réels de votre courtier. Pour 1 000 € de position, '+esc(capLabel)+' représente '+esc(number(cap*10))+' € de frais totaux.</small></div><details class="pgi-conditional-levels"><summary>Voir les niveaux étudiés</summary><div class="pgi-conditional-level"><span>Zone étudiée</span><b>'+px(p.entryMin)+' à '+px(p.entryMax)+'</b></div><div class="pgi-conditional-level"><span>Objectif théorique</span><b>'+px(p.target)+'</b></div><div class="pgi-conditional-level"><span>Stop théorique</span><b>'+px(p.stop)+'</b></div><div class="pgi-conditional-level"><span>Gain / risque avant frais</span><b>'+number(p.rr)+':1</b></div><small>Score technique : '+esc(p.score)+'/100. Ce score ne représente pas une probabilité de réussite. Ces niveaux ne sont pas validés pour une entrée.</small></details><div class="pgi-conditional-validity">Analyse à réactualiser avant <b>'+esc(planTime(p.entryUntil))+'</b> · Paris</div><button type="button" class="pgi-financial-chat-button" data-pgi-financial-chat="'+esc(prompt)+'">Analyser avec le chat financier</button></article>';
  }).join("")+'</div></section>';
 }
 function qualityOpportunityOrder(items,now=Date.now()){
@@ -3532,14 +3552,14 @@ function renderAutoScanner(){
  const threshold=Math.max(70,parseInt(document.getElementById("scanThreshold")?.value||"70"));
  const allowed=o=>_scannerAllowed?_scannerAllowed.has(o.symbol):_scanMode!=="custom"&&(SCAN_UNIVERSES[_scanFilter]||SCAN_UNIVERSES.all).some(m=>m.s===o.symbol);
  const combined=new Map();for(const o of validScannerPlans()){if(!allowed(o)||o.prob<threshold)continue;const p=tradingPlan(o),prior=combined.get(o.symbol);if(p&&(!prior||p.quoteAt>=tradingPlan(prior).quoteAt))combined.set(o.symbol,o);}
- const plans=qualityOpportunityOrder([...combined.values()]);const conditional=pgiConditionalCards([...combined.values()],plans);const research=pgiScannerResearchHTML([...combined.values()],allowed);
+ const plans=qualityOpportunityOrder([...combined.values()]);const conditional=pgiConditionalCards([...combined.values()],plans,Date.now(),true);const research=pgiScannerResearchHTML([...combined.values()],allowed);
  const mem=_scannerMemory;
  const benter=document.getElementById("scanHorizon")?.value==="moyen"?[]:plans.map(o=>benterCard(o,mem.get(o.symbol),Math.max(75,threshold))).filter(Boolean);
  // Benter is an independent analytical confirmation, not a gate or replacement for classic.
  const classic=qualityOpportunityOrder(plans);
  const featured=balancedLiveSelection(classic),featuredSymbols=new Set(featured.map(o=>o.symbol)),additional=classic.filter(o=>!featuredSymbols.has(o.symbol));
  const watch=scannerWatchHTML(plans);
- const signature=JSON.stringify([_scanFilter,_scanMode,_scannerBusy,_scannerDiagnostic,conditional,research,watch,featured.map(o=>o.symbol),_performance?.asOf||0,plans.map(o=>[o.symbol,tradingPlan(o)?.quoteAt,tradingPlan(o)?.entryUntil,o.prob]),benter.map(o=>[o.symbol,o.benterP])]);
+ const signature=JSON.stringify([_scanFilter,_scanMode,_scannerBusy,_scannerDiagnostic,conditional,research,watch,featured.map(o=>o.symbol),_performance?.asOf||0,plans.map(o=>[o.symbol,tradingPlan(o)?.quoteAt,tradingPlan(o)?.entryUntil,o.prob,pgiScanSessionMarkup(o)]),benter.map(o=>[o.symbol,o.benterP])]);
  if(signature===_autoScannerSignature)return;_autoScannerSignature=signature;
  const heading=(t,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+t+'</div>';
  const empty=t=>'<div class="card small">'+esc(t)+'</div>';
