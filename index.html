@@ -3540,7 +3540,7 @@ function pgiKeepGraphNodes(container,html){
 }
 function pgiStableWatchSelection(candidates,previous,excluded,now,renewMs=120000){
  const by=new Map(candidates.map(o=>[o.symbol,o]));
- const valid=previous?.at>0&&now-previous.at<renewMs;
+ const valid=previous?.at>0&&previous.items.some(o=>!excluded.has(o.symbol))&&now-previous.at<renewMs;
  if(valid){return {at:previous.at,items:previous.items.filter(o=>!excluded.has(o.symbol)).map(o=>by.get(o.symbol)||o)};}
  const chosen=[],used=new Set(excluded);
  for(const dir of ["HAUSSIER","BAISSIER"]){for(const o of candidates.filter(x=>x.bias===dir)){if(chosen.filter(x=>x.bias===dir).length>=3)break;if(!used.has(o.symbol)){used.add(o.symbol);chosen.push(o);}}}
@@ -3652,7 +3652,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
  _smartCandidates=(signals||[]).filter(x=>tradingPlan(x)&&x.prob>=HOME_SIGNAL_THRESHOLD);
  const seen=new Set(),ranked=qualityOpportunityOrder(_smartCandidates.filter(x=>{if(seen.has(x.symbol))return false;seen.add(x.symbol);return true;}));
  // Surface the best admissible plan of each direction early, without inventing or excluding any plans.
- const available=balancedLiveSelection(ranked),prior=bar._stableSymbols||[],by=new Map(available.map(o=>[o.symbol,o]));
+ const prior=bar._stableSymbols||[],rankedBySymbol=new Map(ranked.map(o=>[o.symbol,o])),retained=prior.map(symbol=>rankedBySymbol.get(symbol)).filter(Boolean);const available=balancedLiveSelection([...retained,...ranked.filter(o=>!prior.includes(o.symbol))]),by=new Map(available.map(o=>[o.symbol,o]));
  const pool=[...prior.filter(symbol=>by.has(symbol)).map(symbol=>by.get(symbol)),...available.filter(o=>!prior.includes(o.symbol))];bar._stableSymbols=pool.map(o=>o.symbol);
  const signature=JSON.stringify(pool.map(x=>[x.symbol,x.name,x.direction,tradingPlan(x),opportunityDayChange(x),opportunityReason(x),!!(x.journalUnavailable||x.sharedPlan?.journalUnavailable)]));
  const unchanged=bar._pgiSignalSignature===signature&&bar.childElementCount>0&&bar._pgiQuota===_homeJournalUnavailable;bar._pgiQuota=_homeJournalUnavailable;
