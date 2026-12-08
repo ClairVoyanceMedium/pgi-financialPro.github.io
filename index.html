@@ -609,6 +609,27 @@ html{scrollbar-gutter:auto}
 .pgi-mini-spark.ticker svg{height:23px}
 .pgi-mini-spark.ticker .pgi-mini-top,.pgi-mini-spark.ticker .pgi-mini-meta{display:none}
 .pgi-mini-spark.ticker .pgi-mini-placeholder{font-size:8px}
+/* Premium quote cards and transparent price history */
+.pgi-mini-spark{background:linear-gradient(145deg,rgba(170,190,219,.045),rgba(8,13,22,.24));border-color:rgba(184,198,219,.19);border-radius:9px;padding:7px;gap:4px}
+.pgi-mini-spark .pgi-mini-top{font-size:10px;font-weight:600;line-height:1.3}
+.pgi-mini-spark .pgi-mini-top b{font-size:11px}
+.pgi-mini-spark .pgi-mini-axis{display:flex;justify-content:space-between;gap:3px;color:#a8b8d8;font-size:8px;font-variant-numeric:tabular-nums}
+.pgi-mini-spark .pgi-mini-meta{font-size:9px;line-height:1.35}
+.pgi-mini-spark .pgi-mini-source{font-size:8px;color:#8191a8;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
+.pgi-mini-spark.ticker .pgi-mini-axis,.pgi-mini-spark.ticker .pgi-mini-source{display:none}
+.pgi-mini-spark.ticker{gap:0}
+.pgi-core-quote{min-width:0;box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;gap:6px;border:1px solid #303d50;border-radius:13px;background:linear-gradient(150deg,#141c29,#0a101a);padding:11px;text-align:center;overflow-wrap:anywhere}
+.pgi-core-name{color:#e8eefc;font-weight:800;font-size:12px}
+.pgi-core-price{font-family:'JetBrains Mono',monospace;font-size:clamp(13px,3vw,19px);font-weight:750;color:#f5f7fb;font-variant-numeric:tabular-nums}
+.pgi-core-price small{font-size:9px;color:#a8b8d8}
+.pgi-core-daily{display:flex;justify-content:space-between;align-items:center;gap:5px;font-size:10px;color:#a8b8d8}
+.pgi-core-daily b{font-variant-numeric:tabular-nums;font-size:11px;white-space:nowrap}
+.pgi-quote-status{display:flex;justify-content:center;align-items:center;gap:5px;border:1px solid #52607566;background:#71819c0a;color:#a8b8d8;padding:5px 3px;border-radius:6px;font-size:10px;font-weight:650;line-height:1.25}
+.pgi-quote-status i{width:5px;height:5px;flex-shrink:0;border-radius:50%;background:currentColor}
+.pgi-quote-status.recent{color:#59d6a0;background:#00ff8809;border-color:#00ff8833}
+.pgi-quote-status.delayed{color:#d4b68a;background:#c5a2740a;border-color:#c5a27444}
+.pgi-core-meta,.pgi-core-footer{font-size:9px;line-height:1.4;color:#a8b8d8}
+.pgi-core-footer{margin-top:auto;color:#b5c3d7}
 </style>
 </head>
 <body>
@@ -1418,28 +1439,58 @@ function pgiMiniSparkMarkup(symbol,state="",variant=""){
  if(!/^[A-Z0-9.^=\-]{1,32}$/.test(sym))return "";
  return '<span class="pgi-mini-spark '+(variant==="ticker"?"ticker":variant==="detail"?"detail":"")+'" data-mini-symbol="'+esc(sym)+'" data-mini-state="'+esc(String(state||"").toUpperCase())+'" aria-label="Historique du cours de '+esc(sym)+'"><span class="pgi-mini-placeholder">Historique en attente</span></span>';
 }
+function pgiDataAge(ms){
+ if(!Number.isFinite(ms)||ms< -30000)return "âge non confirmé";
+ const min=Math.max(0,Math.floor(ms/60000));return min<1?"moins de 1 min":min<60?min+" min":min<1440?Math.floor(min/60)+" h"+(min%60?" "+min%60+" min":""):Math.floor(min/1440)+" j";
+}
+function pgiQuoteDisplayStatus(q,now=Date.now()){
+ const ts=Number(q?.regularMarketTime),age=now-ts*1000,state=String(q?.marketState||"").toUpperCase(),delay=q?.exchangeDataDelayedBy==null?null:Number(q.exchangeDataDelayedBy);
+ if(!q||!Number.isFinite(Number(q.regularMarketPrice))||Number(q.regularMarketPrice)<=0)return {label:"Cours indisponible",kind:"unknown",age:""};
+ if(!Number.isFinite(ts)||ts<=0||age< -30000)return {label:"Horodatage non confirmé",kind:"unknown",age:""};
+ const ageText=pgiDataAge(age);
+ if(state==="CLOSED")return {label:"Marché fermé",kind:"closed",age:ageText};
+ if(Number.isFinite(delay)&&delay>0)return {label:"Flux différé · "+delay+" min",kind:"delayed",age:ageText};
+ if(age>120000)return {label:"Cours ancien · "+ageText,kind:"delayed",age:ageText};
+ if(!quoteQuality(q,now/1000).ok)return {label:"Séance non confirmée",kind:"unknown",age:ageText};
+ return {label:"Cotation récente",kind:"recent",age:ageText};
+}
+function pgiLatestDisplayQuote(symbol,...quotes){
+ return quotes.filter(q=>q&&String(q.symbol||symbol).toUpperCase()===symbol&&Number.isFinite(Number(q.regularMarketTime))&&Number(q.regularMarketTime)>0&&Number(q.regularMarketTime)*1000<=Date.now()+30000&&Number.isFinite(Number(q.regularMarketPrice))&&Number(q.regularMarketPrice)>0).sort((a,b)=>Number(b.regularMarketTime)-Number(a.regularMarketTime)||Number(quoteQuality(b).ok)-Number(quoteQuality(a).ok))[0]||null;
+}
 function pgiMiniSparkData(d,symbol,now=Date.now()){
  if(!d?.ok||String(d.symbol||"").toUpperCase()!==symbol||d.interval!=="5min"||typeof d.source!=="string"||!d.source.trim()||!Array.isArray(d.candles))return null;
- const bars=[...new Map(d.candles.filter(b=>Number.isFinite(b.time)&&b.time>0&&b.time*1000+300000<=now&&Number.isFinite(b.close)&&b.close>0).map(b=>[b.time,{t:b.time,v:b.close}])).values()].sort((a,b)=>a.t-b.t);
- if(bars.length<2)return null;
- const last=bars.at(-1),cutoff=last.t-35*300;let start=bars.length-1;
- while(start>0&&bars[start-1].t>=cutoff&&bars[start].t-bars[start-1].t<=600)start--;
+ const timing=d.chartTiming||{},observed=Number(timing.observedAt)||Date.parse(d.ts||"");
+ if(!Number.isFinite(observed)||observed<=0||observed>now+30000)return null;
+ const providerAt=Number(timing.providerQuoteAt),hasProviderAt=Number.isFinite(providerAt)&&providerAt>0&&providerAt<=observed+30000;
+ const yahoo=/^Yahoo Finance/.test(d.source),delay=timing.delayMinutes==null?null:Number(timing.delayMinutes);
+ let cutoff=Math.min(now,observed);if(yahoo&&hasProviderAt)cutoff=Math.min(cutoff,providerAt);
+ if(Number.isFinite(delay)&&delay>0)cutoff=Math.min(cutoff,observed-delay*60000);
+ const bars=[...new Map(d.candles.filter(b=>Number.isSafeInteger(b.time)&&b.time>0&&(!yahoo||b.time%300===0)&&b.time*1000+300000<=cutoff&&Number.isFinite(b.close)&&b.close>0&&Number.isFinite(b.open)&&b.open>0).map(b=>[b.time,{t:b.time,v:b.close,open:b.open}])).values()].sort((a,b)=>a.t-b.t);
+ if(bars.length<2)return null;const last=bars.at(-1),startLimit=last.t-35*300;let start=bars.length-1;
+ while(start>0&&bars[start-1].t>=startLimit&&bars[start].t-bars[start-1].t<=600)start--;
  const recent=bars.slice(start);if(recent.length<2)return null;
- return {bars:recent,source:d.source,lastEnd:(last.t+300)*1000,fetchedAt:now};
+ return {bars:recent,source:d.source,lastEnd:(last.t+300)*1000,fetchedAt:now,observedAt:observed,providerAt:hasProviderAt?providerAt:null,delayMinutes:Number.isFinite(delay)&&delay>=0?delay:null,exchange:typeof timing.exchange==="string"?timing.exchange:"",providerTimeUnknown:yahoo&&!hasProviderAt};
 }
 function pgiMiniSparkSVG(record,state="",now=Date.now()){
  const bars=record?.bars;if(!bars||bars.length<2)return '<span class="pgi-mini-placeholder">Historique indisponible</span>';
- const first=bars[0],last=bars.at(-1),change=(last.v/first.v-1)*100;if(!Number.isFinite(change))return '<span class="pgi-mini-placeholder">Historique indisponible</span>';
- const color=change>0?"#00d98b":change<0?"#ff577b":"#a8b8d8",vals=bars.map(b=>b.v),lo=Math.min(...vals),hi=Math.max(...vals),range=hi-lo,duration=last.t-first.t;
- const x=b=>4+(b.t-first.t)/duration*232,y=b=>range>0?46-(b.v-lo)/range*41:26;
- const xy=b=>x(b).toFixed(2)+" "+y(b).toFixed(2);let line="",area="",seg=[];const segments=[];
- for(const b of bars){if(seg.length&&b.t-seg.at(-1).t>300){segments.push(seg);seg=[];}seg.push(b);}if(seg.length)segments.push(seg);
- for(const points of segments){const path=points.map((b,i)=>(i?"L":"M")+xy(b)).join(" ");line+=path+" ";if(points.length>1)area+=path+" L"+x(points.at(-1)).toFixed(2)+" 46 L"+x(points[0]).toFixed(2)+" 46 Z ";}
- const stale=now-record.lastEnd>900000,minutes=Math.round((last.t-first.t+300)/60),period=minutes>=60?Math.floor(minutes/60)+" h"+(minutes%60?" "+minutes%60+" min":""):minutes+" min";
+ const first=bars[0],last=bars.at(-1),change=(last.v/first.open-1)*100;if(!Number.isFinite(change))return '<span class="pgi-mini-placeholder">Historique indisponible</span>';
+ const color=change>=.005?"#00d98b":change<=-.005?"#ff577b":"#a8b8d8",vals=bars.flatMap(b=>[b.open,b.v]),lo=Math.min(...vals),hi=Math.max(...vals),range=hi-lo,duration=last.t+300-first.t;
+ const x=t=>4+(t-first.t)/duration*232,y=v=>range>0?46-(v-lo)/range*41:26;
+ const xy=(t,v)=>x(t).toFixed(2)+" "+y(v).toFixed(2);let line="",area="";
+ const segments=[];let seg=[{t:first.t,v:first.open}],prev=null;
+ for(const b of bars){if(prev&&b.t-prev.t>300){if(seg.length)segments.push(seg);seg=[{t:b.t,v:b.open}];}seg.push({t:b.t+300,v:b.v});prev=b;}if(seg.length)segments.push(seg);
+ for(const points of segments){const path=points.map((b,i)=>(i?"L":"M")+xy(b.t,b.v)).join(" ");line+=path+" ";if(points.length>1)area+=path+" L"+x(points.at(-1).t).toFixed(2)+" 46 L"+x(points[0].t).toFixed(2)+" 46 Z ";}
+ const age=now-record.lastEnd,minutes=Math.round(duration/60),period=minutes>=60?Math.floor(minutes/60)+" h"+(minutes%60?" "+minutes%60+" min":""):minutes+" min";
  const date=new Intl.DateTimeFormat("fr-FR",{timeZone:"Europe/Paris",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(record.lastEnd));
- const status=state==="CLOSED"?"Dernière séance":stale?"Historique":"Bougies clôturées";
- const desc=status+" · "+period+" · variation "+opportunityChangeLabel(change)+" · dernière clôture "+date+" (Paris) · "+record.source+(record.failed?" · actualisation indisponible":"");
- return '<span class="pgi-mini-top"><span>'+esc(period)+' · 5 min</span><b style="color:'+color+'">'+esc(opportunityChangeLabel(change))+'</b></span><svg viewBox="0 0 240 52" preserveAspectRatio="none" role="img" aria-label="'+esc(desc)+'"><path d="M4 26 H236" fill="none" stroke="#71819c" stroke-opacity=".25" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/><path d="'+area+'" fill="'+color+'" fill-opacity=".09"/><path d="'+line+'" fill="none" stroke="'+color+'" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="'+x(last).toFixed(2)+'" cy="'+y(last).toFixed(2)+'" r="2.6" fill="'+color+'"/></svg><span class="pgi-mini-meta" title="'+esc(desc)+'">'+esc(status+" · "+date+(record.failed?" · actualisation indisponible":""))+'</span>';
+ const clock=t=>new Intl.DateTimeFormat("fr-FR",{timeZone:"Europe/Paris",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(t));
+ const status=state==="CLOSED"?"Dernière séance":record.delayMinutes>0?"Flux graphique différé":age>480000?"Historique ancien":record.providerTimeUnknown?"Heure fournisseur non confirmée":"Bougies clôturées";
+ const desc=status+" · "+period+" · variation "+opportunityChangeLabel(change)+" · clôture "+date+" (Paris) · âge "+pgiDataAge(age)+" · "+record.source+(record.exchange?" · "+record.exchange:"")+(record.failed?" · actualisation indisponible":"");
+ const baseline=y(first.open).toFixed(2);
+ return '<span class="pgi-mini-top"><span>Variation '+esc(period)+'</span><b style="color:'+color+'">'+esc(opportunityChangeLabel(change))+'</b></span><svg viewBox="0 0 240 52" preserveAspectRatio="none" role="img" aria-label="'+esc(desc)+'"><path d="M4 '+baseline+' H236" fill="none" stroke="#71819c" stroke-opacity=".4" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/><path d="'+area+'" fill="'+color+'" fill-opacity=".09"/><path d="'+line+'" fill="none" stroke="'+color+'" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="'+x(last.t+300).toFixed(2)+'" cy="'+y(last.v).toFixed(2)+'" r="2.6" fill="'+color+'"/></svg><span class="pgi-mini-axis"><span>'+esc(clock(first.t*1000))+'</span><span>5 min</span><span>'+esc(clock(record.lastEnd))+'</span></span><span class="pgi-mini-meta" title="'+esc(desc)+'">'+esc(status+" · "+date+(state==="CLOSED"?"":" · "+pgiDataAge(age))+(record.failed?" · actualisation indisponible":""))+'</span><span class="pgi-mini-source">'+esc(record.source)+' · Paris</span>';
+}
+function pgiMiniSparkNextAt(data,now=Date.now()){
+ const age=now-data.lastEnd;if(age>3600000)return now+600000;if(data.delayMinutes>0||age>480000)return now+300000;
+ return Math.max(now+90000,Math.min(now+300000,data.lastEnd+325000));
 }
 function pgiMiniSparkKey(symbol){return W()+"|"+symbol;}
 function pgiMiniSparkVisible(el){
@@ -1452,7 +1503,7 @@ async function pgiMiniSparkFetch(symbol,key){
  try{const d=await api("/chart?symbol="+encodeURIComponent(symbol)+"&interval=5min&limit=180",{signal:AbortSignal.timeout(10000)});if(pgiMiniSparkKey(symbol)!==key)return;
  const data=pgiMiniSparkData(d,symbol);if(!data)throw Error("Historique non confirmé");const prior=_miniSparkCache.get(key);
  if(prior?.lastEnd>data.lastEnd)_miniSparkCache.set(key,{...prior,nextAt:Date.now()+180000,failed:true});
- else _miniSparkCache.set(key,{...data,nextAt:Date.now()+(Date.now()-data.lastEnd>900000?600000:180000)});
+ else _miniSparkCache.set(key,{...data,nextAt:pgiMiniSparkNextAt(data)});
  }catch{const prior=_miniSparkCache.get(key);_miniSparkCache.set(key,{...prior,failed:true,fetchedAt:Date.now(),nextAt:Date.now()+180000});}
  finally{_miniSparkFlight.delete(key);if(!document.hidden)pgiMiniSparkPump();}
 }
@@ -1461,7 +1512,7 @@ function pgiMiniSparkPump(){
  const now=Date.now();_miniSparkCalls=_miniSparkCalls.filter(t=>now-t<60000);const nodes=[...document.querySelectorAll("[data-mini-symbol]")].filter(pgiMiniSparkVisible),requests=new Map();
  for(const el of nodes){
  const symbol=el.dataset.miniSymbol,key=pgiMiniSparkKey(symbol),record=_miniSparkCache.get(key);
- const stamp=key+"|"+String(record?.fetchedAt||0)+"|"+String(!!record?.failed)+"|"+String(record?.lastEnd?now-record.lastEnd>900000:false)+"|"+el.dataset.miniState;
+ const stamp=key+"|"+String(record?.fetchedAt||0)+"|"+String(!!record?.failed)+"|"+String(record?.lastEnd?Math.floor(Math.max(0,now-record.lastEnd)/60000):0)+"|"+el.dataset.miniState;
  if(el._miniStamp!==stamp){el._miniStamp=stamp;el.innerHTML=record?.bars?pgiMiniSparkSVG(record,el.dataset.miniState,now):record?.failed?'<span class="pgi-mini-placeholder">Historique indisponible</span>':'<span class="pgi-mini-placeholder">Historique en attente</span>';}
  if(_miniSparkFlight.has(key)||record?.nextAt>now)continue;const priority=el.classList.contains("ticker")?3:el.closest("#homeCoreCoverageRows")?2:el.closest("#smartBar,.opp-pro-card,#pgiPlanDetail")?0:1;const old=requests.get(key);if(!old||priority<old.priority)requests.set(key,{symbol,key,priority});
  }
@@ -2877,7 +2928,7 @@ function renderOppPro(o){
       </div>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
-      <span title="Variation par rapport à la clôture précédente" style="font-size:10px;color:#a8b8d8">Évolution du cours : <span style="color:${opportunityChangeColor(dayChange)};font-weight:800">${opportunityChangeLabel(dayChange)}</span></span>
+      <span title="Variation par rapport à la clôture précédente" style="font-size:10px;color:#a8b8d8">Variation séance : <span style="color:${opportunityChangeColor(dayChange)};font-weight:800">${opportunityChangeLabel(dayChange)}</span></span>
       <span style="font-size:10px;color:#6b7a99">RSI: <span style="font-weight:700;color:${o.rsi!=null&&o.rsi>70?"#ff3b6b":o.rsi!=null&&o.rsi<30?"#00ff88":"#a8b8d8"}">${o.rsi==null?"—":o.rsi.toFixed(0)}</span></span>
       <span style="font-size:10px;color:#6b7a99">Vol: <span style="font-weight:700;color:#a8b8d8">${o.volRatio==null?"—":o.volRatio.toFixed(1)+"x"}</span></span>
       <span style="font-size:10px;color:#6b7a99">R/R: <span style="font-weight:700;color:#c084fc">${o.rr}</span></span>
@@ -3361,22 +3412,24 @@ function renderHomeCoreCoverage(active,watch,now=Date.now()){
  const el=document.getElementById("homeCoreCoverageRows");if(!el)return;
  const visible=new Set([...active,...watch].map(o=>o.symbol));
  const rows=HOME_CORE_MARKETS.map(symbol=>{
-  const observation=_homeObservations.get(symbol),q=observation?.q;
+  const observation=_homeObservations.get(symbol),q=pgiLatestDisplayQuote(symbol,observation?.q,_pgiRadarQuotes.get(symbol),_quoteCache.get(symbol)?.q);
   const meta=SCAN_UNIVERSES.all.find(m=>m.s===symbol);
   const ts=Number(q?.regularMarketTime),age=now/1000-ts;
   const available=Number.isFinite(Number(q?.regularMarketPrice))&&Number(q?.regularMarketPrice)>0&&Number.isFinite(ts)&&ts>0&&age>=-30;
   const recent=available&&quoteQuality(q,now/1000).ok;
-  const state=available?(recent?"Cotation récente":String(q.marketState||"").toUpperCase()==="CLOSED"?"Dernière cotation · marché fermé":age>120?"Cotation retardée":"Flux non confirmé"):"Cotation indisponible";
-  return {symbol,name:meta?.n||symbol,q:available?q:null,ts,age,state,recent,visible:visible.has(symbol)};
+  const status=pgiQuoteDisplayStatus(q,now),state=status.label;
+  return {symbol,name:meta?.n||symbol,q:available?q:null,ts,age,state,status,recent,visible:visible.has(symbol),validated:active.some(x=>x.symbol===symbol)};
  });
- const signature=JSON.stringify(rows.map(o=>[o.symbol,o.q?.regularMarketPrice,o.q?.regularMarketTime,o.q?.regularMarketChangePercent,o.state,o.visible]));
+ const signature=JSON.stringify(rows.map(o=>[o.symbol,o.q?.regularMarketPrice,o.q?.regularMarketTime,o.q?.regularMarketChangePercent,o.state,o.status.age,o.visible,o.validated]));
  if(el._signature===signature)return;el._signature=signature;
  el.innerHTML=rows.map(o=>{
   const q=o.q,pct=q&&typeof q.regularMarketChangePercent==="number"?q.regularMarketChangePercent:null;
   const color=pct==null?"#a8b8d8":opportunityChangeColor(pct);
-  return '<div style="border:1px solid #26344c;border-radius:10px;padding:8px;text-align:center;min-width:0;overflow-wrap:anywhere"><div style="font-size:11px;font-weight:800;color:#e8eefc">'+esc(o.name)+(o.symbol.endsWith("=F")?' · futures':'')+'</div>'+pgiMiniSparkMarkup(o.symbol,q?.marketState)+'<div style="font-size:11px;color:#e8eefc">'+(q?esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+color+'">'+esc(opportunityChangeLabel(pct))+'</span>':"—")+'</div><div style="font-size:9px;color:'+(o.recent?"#a8b8d8":"#c8a576")+'">'+esc(o.state)+'</div><div style="font-size:9px;color:#a8b8d8">'+(q?esc(flashDate(o.ts*1000))+' · '+esc(q.quoteSource||"Source inconnue"):'Nouvelle interrogation automatique')+'</div><div style="font-size:9px;color:#a8b8d8">'+(o.visible?"Voir carte correspondante":"Suivi uniquement · pas d’entrée validée")+'</div></div>';
+  const title=o.name+(o.symbol.endsWith("=F")?" · futures":"");
+  return '<div class="pgi-core-quote"><div class="pgi-core-name">'+esc(title)+'</div><div class="pgi-core-price">'+(q?esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' <small>'+esc(q.currency||"")+'</small>':"—")+'</div><div class="pgi-core-daily"><span>Variation séance</span><b style="color:'+color+'">'+esc(opportunityChangeLabel(pct))+'</b></div>'+pgiMiniSparkMarkup(o.symbol,q?.marketState)+'<div class="pgi-quote-status '+o.status.kind+'"><i aria-hidden="true"></i>'+esc(o.state)+'</div><div class="pgi-core-meta">'+(q?esc(new Intl.DateTimeFormat("fr-FR",{timeZone:"Europe/Paris",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(new Date(o.ts*1000)))+' · Paris<br>Âge : '+esc(o.status.age)+'<br>'+esc(q.quoteSource||"Source inconnue"):'Nouvelle interrogation automatique')+'</div><div class="pgi-core-footer">'+(o.validated?"Plan correspondant disponible":o.visible?"Carte de surveillance disponible":"Surveillance · aucune entrée validée")+'</div>'+(q?financialCardChatButton({symbol:o.symbol,name:o.name,q,price:Number(q.regularMarketPrice)}):"")+'</div>';
  }).join("");
 }
+
 function renderHomeMarketWatch(active){
  const el=document.getElementById("homeMarketWatch");if(!el)return;
  const now=Date.now(),used=new Set(active.map(o=>o.symbol));
@@ -3395,7 +3448,7 @@ function renderHomeMarketWatch(active){
  if(!chosen.length){el.innerHTML="";return;}
  el.innerHTML='<div class="pgi-home-heading pgi-heading-watch"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Marchés à surveiller</h2><p class="pgi-heading-subtitle">Tendances observées · Aucun signal d’entrée validé</p></div></div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">'+chosen.map(o=>{
   const color=o.bias==="HAUSSIER"?"#00ff88":"#ff3b6b",q=o.q;
-  return '<div style="border:1px solid '+color+'88;border-radius:12px;padding:9px 5px;text-align:center;background:'+color+'0b;overflow-wrap:anywhere"><div style="font-weight:800;font-size:10px;color:'+color+'">'+(o.bias==="HAUSSIER"?"HAUSSIER · SURVEILLANCE":"BAISSIER · SURVEILLANCE")+'</div><div style="font-weight:700;font-size:12px;color:#e8eefc">'+esc(o.name)+'</div>'+pgiMiniSparkMarkup(o.symbol,q.marketState)+'<div style="font-size:11px;color:#e8eefc">'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+opportunityChangeColor(q.regularMarketChangePercent)+'">'+esc(opportunityChangeLabel(q.regularMarketChangePercent))+'</span></div><div style="font-size:9px;color:#a8b8d8">Cotation '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div><div style="font-size:9px;color:#a8b8d8">Entrée non validée</div>'+financialCardChatButton(o)+'</div>';
+  return '<div style="border:1px solid '+color+'88;border-radius:12px;padding:9px 5px;text-align:center;background:'+color+'0b;overflow-wrap:anywhere"><div style="font-weight:800;font-size:10px;color:'+color+'">'+(o.bias==="HAUSSIER"?"HAUSSIER · SURVEILLANCE":"BAISSIER · SURVEILLANCE")+'</div><div style="font-weight:700;font-size:12px;color:#e8eefc">'+esc(o.name)+'</div>'+pgiMiniSparkMarkup(o.symbol,q.marketState)+'<div style="font-size:11px;color:#e8eefc">'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · séance <span style="color:'+opportunityChangeColor(q.regularMarketChangePercent)+'">'+esc(opportunityChangeLabel(q.regularMarketChangePercent))+'</span></div><div style="font-size:9px;color:#a8b8d8">Cotation '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div><div style="font-size:9px;color:#a8b8d8">Entrée non validée</div>'+financialCardChatButton(o)+'</div>';
  }).join("")+'</div>';
 }
 let _homeDisplayRotation={at:0,turn:0,keys:"",offset:0};
@@ -3456,7 +3509,7 @@ function continuityCards(active,limit=6,lane="home",now=Date.now(),balanced=fals
   const recent=quality?.ok===true,bias=recent?o.bias:"NEUTRE";
   const tint=bias==="HAUSSIER"?"#00ff88":bias==="BAISSIER"?"#ff3b6b":"#a8b8d8";
   const state=!q?"Cotation en attente":recent?"Cotation récente":quality.open?"Dernière cotation non admissible":"Dernière cotation · séance fermée ou non confirmée";
-  return '<div class="pgi-continuity-card" style="min-width:0;border:1px dashed '+tint+'88;border-radius:12px;padding:10px 6px;text-align:center;background:'+tint+'08;overflow-wrap:anywhere;display:flex;flex-direction:column;justify-content:center;gap:5px"><div style="font-size:10px;font-weight:800;color:'+tint+'">SURVEILLANCE'+(bias==="HAUSSIER"?' · HAUSSIÈRE':bias==="BAISSIER"?' · BAISSIÈRE':'')+'</div><div style="font-size:12px;font-weight:800;color:#e8eefc">'+esc(o.name||o.symbol)+'</div>'+pgiMiniSparkMarkup(o.symbol,q?.marketState)+'<div style="font-size:11px;color:#e8eefc">'+(q?esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+opportunityChangeColor(pct)+'">'+esc(opportunityChangeLabel(pct))+'</span>':"—")+'</div><div style="font-size:10px;color:#a8b8d8">'+esc(state)+'</div><div style="font-size:9px;color:#a8b8d8">'+(q?esc(flashDate(Number(q.regularMarketTime)*1000))+" · "+esc(q.quoteSource||"Source inconnue"):"Recherche automatique en cours")+'</div><div style="font-size:10px;font-weight:800;color:#fff200">AUCUNE ENTRÉE VALIDÉE</div></div>';
+  return '<div class="pgi-continuity-card" style="min-width:0;border:1px dashed '+tint+'88;border-radius:12px;padding:10px 6px;text-align:center;background:'+tint+'08;overflow-wrap:anywhere;display:flex;flex-direction:column;justify-content:center;gap:5px"><div style="font-size:10px;font-weight:800;color:'+tint+'">SURVEILLANCE'+(bias==="HAUSSIER"?' · HAUSSIÈRE':bias==="BAISSIER"?' · BAISSIÈRE':'')+'</div><div style="font-size:12px;font-weight:800;color:#e8eefc">'+esc(o.name||o.symbol)+'</div>'+pgiMiniSparkMarkup(o.symbol,q?.marketState)+'<div style="font-size:11px;color:#e8eefc">'+(q?esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · séance <span style="color:'+opportunityChangeColor(pct)+'">'+esc(opportunityChangeLabel(pct))+'</span>':"—")+'</div><div style="font-size:10px;color:#a8b8d8">'+esc(state)+'</div><div style="font-size:9px;color:#a8b8d8">'+(q?esc(flashDate(Number(q.regularMarketTime)*1000))+" · "+esc(q.quoteSource||"Source inconnue"):"Recherche automatique en cours")+'</div><div style="font-size:10px;font-weight:800;color:#fff200">AUCUNE ENTRÉE VALIDÉE</div></div>';
  }).join("");
 }
 // Three slots per direction; all extra confirmed signals remain available in the scan journal.
@@ -3492,7 +3545,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   const compactLabel=active?(x.direction==="ACHAT"?"▲ ACHAT":"▼ VENTE À DÉCOUVERT"):bias==="HAUSSIER"?"BIAIS HAUSSIER":bias==="BAISSIER"?"BIAIS BAISSIER":bias==="INDISPONIBLE"?"INDISP.":"NEUTRE";
   btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+(up?'#00ff88':color)+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#e8eefc;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:10px;font-weight:700;color:#a8b8d8;text-align:center">'+esc(opportunityConfidence())+'</span><div style="width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0"></div><span class="entry-metallic-gold" style="font-size:11px;font-weight:800;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">Zone d’entrée : '+esc(planPrice(plan.entryMin,plan))+' à '+esc(planPrice(plan.entryMax,plan))+' '+esc(plan.currency||"")+'</span><span class="opportunity-metallic-chrome" style="font-size:11px;font-weight:800;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">'+(up?"Sortie : objectif de vente":"Sortie : objectif de rachat")+' : '+esc(planPrice(plan.target,plan))+' '+esc(plan.currency||"")+'</span><span style="font-size:10px;font-weight:700;color:#ff3b6b;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">Sortie de sécurité (stop) : '+esc(planPrice(plan.stop,plan))+' '+esc(plan.currency||"")+'</span><span style="font-size:9px;color:#a8b8d8;text-align:center;line-height:1.4">Entrée avant '+esc(planTime(plan.entryUntil))+'<br>À défaut de sortie sur prix, limite : '+esc(planTime(plan.exitBy))+' (Paris)</span>';
   const dayChange=opportunityDayChange(x),quoteLine=document.createElement("span");quoteLine.style.cssText="font-size:11px;line-height:1.3;font-weight:700;color:#e8eefc;max-width:100%;overflow-wrap:anywhere";
-  quoteLine.textContent=planPrice(plan.entry,plan)+(plan.currency?" "+plan.currency:"")+" · ";
+  quoteLine.textContent=planPrice(plan.entry,plan)+(plan.currency?" "+plan.currency:"")+" · séance ";
   const variation=document.createElement("span");if(dayChange>0)variation.classList.add("opportunity-metallic-chrome");else variation.style.color=opportunityChangeColor(dayChange);variation.textContent=opportunityChangeLabel(dayChange);variation.title="Variation par rapport à la clôture précédente";quoteLine.appendChild(variation);
   btn.insertBefore(quoteLine,btn.children[2]||null);
   quoteLine.insertAdjacentHTML("afterend",pgiMiniSparkMarkup(x.symbol,x.q?.marketState));
@@ -4781,7 +4834,7 @@ function pgiObserveMarketQuotes(quotes){
   const symbol=String(q?.symbol||"").toUpperCase(),at=Number(q?.regularMarketTime)*1000,price=Number(q?.regularMarketPrice);
   if(!symbol)continue;
   const previous=_pgiRadarQuotes.get(symbol);
-  if(!previous||!Number.isFinite(Number(previous.regularMarketTime))||at>=Number(previous.regularMarketTime)*1000||!quoteQuality(q,now/1000).open)_pgiRadarQuotes.set(symbol,q);
+  if(Number.isFinite(at)&&at>0&&at<=now+30000&&(!previous||!Number.isFinite(Number(previous.regularMarketTime))||at>=Number(previous.regularMarketTime)*1000))_pgiRadarQuotes.set(symbol,q);
   if(!quoteQuality(q,now/1000).ok||!Number.isFinite(price)||price<=0)continue;
   const source=String(q.quoteSource||"");if(!source||source==="Source non vérifiée")continue;
   let points=_pgiMomentumSamples.get(symbol)||[];
