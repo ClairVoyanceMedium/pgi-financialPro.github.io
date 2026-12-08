@@ -3481,7 +3481,7 @@ function pgiConditionalCards(items,strict,now=Date.now()){
  for(const x of ranked)if(chosen.length<4&&!chosen.includes(x))chosen.push(x);
  if(!chosen.length)return "";
  const number=(v,d=2)=>v.toLocaleString("fr-FR",{minimumFractionDigits:d,maximumFractionDigits:d});
- return '<section class="pgi-conditional-section"><header class="pgi-conditional-header"><div class="pgi-conditional-title">Pistes de trading à surveiller</div><div class="pgi-conditional-note">Une direction a été détectée. Les conditions ne permettent pas encore de confirmer une entrée.</div></header><div class="pgi-conditional-grid">'+chosen.map(({o,p,risk})=>{
+ return '<section class="pgi-conditional-section"><header class="pgi-home-heading pgi-heading-watch"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Pistes de trading à surveiller</h2><p class="pgi-heading-subtitle">Une direction a été détectée. Les conditions ne permettent pas encore de confirmer une entrée.</p></div></header><div class="pgi-conditional-grid">'+chosen.map(({o,p,risk})=>{
  const cap=Math.floor(risk.maxBps)/100,buy=p.direction==="ACHAT",bias=buy?"Potentiel de hausse":"Potentiel de baisse";
  const unit=p.currency?" "+p.currency:"",px=v=>esc(planPrice(v,p)+unit);
  const capLabel=number(cap)+" %",standard="0,15 %";
