@@ -644,6 +644,14 @@ html{scrollbar-gutter:auto}
 .pgi-mini-spark.detail .pgi-mini-price-axis{font-size:11px}
 .pgi-mini-spark.ticker .pgi-mini-chart-caption,.pgi-mini-spark.ticker .pgi-mini-last,.pgi-mini-spark.ticker .pgi-mini-price-axis{display:none}
 .pgi-mini-spark.ticker .pgi-mini-plot svg{height:23px}
+/* Conditional research is visually separate from validated opportunities. */
+#homeConditionalWatch{margin-top:16px}
+.pgi-conditional-title{color:#d4b68a;font-size:12px;font-weight:800;margin:10px 0 5px}
+.pgi-conditional-note{color:#a8b8d8;font-size:10px;line-height:1.45}
+.pgi-conditional-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.pgi-conditional-card{min-width:0;padding:9px;border:1px dashed #bca27b88;border-radius:10px;background:#bca27b08;color:#d4b68a;display:flex;flex-direction:column;gap:4px;font-size:11px;overflow-wrap:anywhere}
+.pgi-conditional-name{color:#e8eefc;font-weight:800;font-size:12px}
+@media(max-width:350px){.pgi-conditional-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -675,7 +683,7 @@ html{scrollbar-gutter:auto}
       </div>
       <div id="smartBarDiagnostic" class="small" style="text-align:center;margin-top:8px"></div>
       <div id="pgiMomentumStatus" class="small" style="text-align:center;margin-top:6px;color:#a8b8d8">Radar de marché · initialisation</div>
-      <div id="homeMarketWatch" hidden style="margin-top:16px"></div>
+      <div id="homeConditionalWatch" hidden></div><div id="homeMarketWatch" hidden style="margin-top:16px"></div>
       <details id="homeCoreCoverage" style="margin-top:12px;border:1px solid #26344c;border-radius:12px;padding:10px;text-align:left" open><summary class="pgi-home-heading pgi-heading-disclosure"><span class="pgi-heading-copy"><span class="pgi-heading-title">Forex &amp; matières premières</span><span class="pgi-heading-subtitle">Cours, variations et fraîcheur des données</span></span></summary><div id="homeCoreCoverageRows" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px;margin-top:8px"><span class="small">Récupération des cotations…</span></div></details>
     </div>
   </header>
@@ -1447,7 +1455,7 @@ const SCREENS_MAP = {
   charts:"chartsScreen", notes:"notesScreen"
 };
 let _chartLiveInterval = null;
-const _miniSparkCache=new Map(),_miniSparkFlight=new Set();let _miniSparkCalls=[];
+const _miniSparkCache=new Map(),_miniSparkFlight=new Set();let _miniSparkCalls=[],_miniTickerCalls=[];
 function pgiMiniSparkMarkup(symbol,state="",variant=""){
  const sym=String(symbol||"").trim().toUpperCase();
  if(!/^[A-Z0-9.^=\-]{1,32}$/.test(sym))return "";
@@ -1531,8 +1539,8 @@ function pgiMiniSparkVisible(el){
  const rect=el.getBoundingClientRect();if(rect.width<=0||rect.height<=0||rect.bottom<0||rect.top>window.innerHeight||rect.right<0||rect.left>window.innerWidth)return false;
  const track=el.closest("#oppBandTrack");if(track){const clip=track.getBoundingClientRect();if(rect.right<=clip.left||rect.left>=clip.right)return false;}return true;
 }
-async function pgiMiniSparkFetch(symbol,key){
- _miniSparkCalls.push(Date.now());_miniSparkFlight.add(key);
+async function pgiMiniSparkFetch(symbol,key,ticker=false){
+ _miniSparkCalls.push(Date.now());if(ticker)_miniTickerCalls.push(Date.now());_miniSparkFlight.add(key);
  try{const d=await api("/chart?symbol="+encodeURIComponent(symbol)+"&interval=5min&limit=180",{signal:AbortSignal.timeout(10000)});if(pgiMiniSparkKey(symbol)!==key)return;
  const data=pgiMiniSparkData(d,symbol);if(!data)throw Error("Historique non confirmé");const prior=_miniSparkCache.get(key);
  if(prior?.lastEnd>data.lastEnd)_miniSparkCache.set(key,{...prior,nextAt:Date.now()+180000,failed:true});
@@ -1542,15 +1550,30 @@ async function pgiMiniSparkFetch(symbol,key){
 }
 function pgiMiniSparkPump(){
  if(document.hidden)return;
- const now=Date.now();_miniSparkCalls=_miniSparkCalls.filter(t=>now-t<60000);const nodes=[...document.querySelectorAll("[data-mini-symbol]")].filter(pgiMiniSparkVisible),requests=new Map();
- for(const el of nodes){
- const symbol=el.dataset.miniSymbol,key=pgiMiniSparkKey(symbol),record=_miniSparkCache.get(key);
- const stamp=key+"|"+String(record?.fetchedAt||0)+"|"+String(!!record?.failed)+"|"+String(record?.lastEnd?Math.floor(Math.max(0,now-record.lastEnd)/60000):0)+"|"+el.dataset.miniState;
- if(el._miniStamp!==stamp){el._miniStamp=stamp;el.innerHTML=record?.bars?pgiMiniSparkSVG(record,el.dataset.miniState,now,symbol,el.classList.contains("ticker")):record?.failed?'<span class="pgi-mini-placeholder">Historique indisponible</span>':'<span class="pgi-mini-placeholder">Historique en attente</span>';}
- if(_miniSparkFlight.has(key)||record?.nextAt>now)continue;const priority=el.classList.contains("ticker")?3:el.closest("#homeCoreCoverageRows")?2:el.closest("#smartBar,.opp-pro-card,#pgiPlanDetail")?0:1;const old=requests.get(key);if(!old||priority<old.priority)requests.set(key,{symbol,key,priority});
+ const now=Date.now();_miniSparkCalls=_miniSparkCalls.filter(t=>now-t<60000);_miniTickerCalls=_miniTickerCalls.filter(t=>now-t<60000);
+ const all=[...document.querySelectorAll("[data-mini-symbol]")],nodes=all.filter(pgiMiniSparkVisible),requests=new Map();
+ const home=document.getElementById("homeScreen")?.classList.contains("active"),track=document.getElementById("oppBandTrack"),trackRect=track?.getBoundingClientRect();
+ const tickerOn=home&&trackRect&&trackRect.bottom>=0&&trackRect.top<=window.innerHeight&&trackRect.width>0;
+ const upcoming=tickerOn?all.filter(el=>el.classList.contains("ticker")&&el.isConnected&&el.getBoundingClientRect().right>trackRect.left).sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left):[];
+ const visibleSet=new Set(nodes),candidates=[...new Set([...nodes,...upcoming])];
+ for(const el of candidates){
+  const symbol=el.dataset.miniSymbol,key=pgiMiniSparkKey(symbol),record=_miniSparkCache.get(key),ticker=el.classList.contains("ticker");
+  const stamp=key+"|"+String(record?.fetchedAt||0)+"|"+String(!!record?.failed)+"|"+String(record?.lastEnd?Math.floor(Math.max(0,now-record.lastEnd)/60000):0)+"|"+el.dataset.miniState;
+  if((visibleSet.has(el)||ticker)&&el._miniStamp!==stamp){el._miniStamp=stamp;el.innerHTML=record?.bars?pgiMiniSparkSVG(record,el.dataset.miniState,now,symbol,ticker):record?.failed?'<span class="pgi-mini-placeholder">Historique indisponible</span>':'<span class="pgi-mini-placeholder">Chargement…</span>';}
+  if(_miniSparkFlight.has(key)||record?.nextAt>now)continue;
+  const priority=ticker?(visibleSet.has(el)?0:2):el.closest("#smartBar,.opp-pro-card,#pgiPlanDetail")?0:1;
+  const old=requests.get(key),job={symbol,key,priority,ticker,missing:!record?.bars};if(!old||priority<old.priority||(!ticker&&old.ticker&&priority===old.priority))requests.set(key,job);
  }
- for(const job of [...requests.values()].sort((a,b)=>a.priority-b.priority)){if(_miniSparkFlight.size>=2||_miniSparkCalls.length>=8)break;if(job.priority===3&&_miniSparkCalls.length>=3)continue;void pgiMiniSparkFetch(job.symbol,job.key);}
- if(_miniSparkCache.size>100){const protectedKeys=new Set(nodes.map(el=>pgiMiniSparkKey(el.dataset.miniSymbol)));for(const [key] of [..._miniSparkCache].sort((a,b)=>(a[1].fetchedAt||0)-(b[1].fetchedAt||0))){if(_miniSparkCache.size<=100)break;if(!protectedKeys.has(key)&&!_miniSparkFlight.has(key))_miniSparkCache.delete(key);}}
+ const jobs=[...requests.values()].sort((a,b)=>Number(b.missing)-Number(a.missing)||a.priority-b.priority);
+ // Reserve the first half of each minute for ticker warm-up when it is on screen, then share remaining capacity.
+ while(_miniSparkFlight.size<2&&_miniSparkCalls.length<8&&jobs.length){
+  const reserve=tickerOn&&_miniTickerCalls.length<4;
+  let i=reserve?jobs.findIndex(j=>j.ticker):-1;
+  if(i<0)i=jobs.findIndex(j=>!j.ticker||_miniTickerCalls.length<6);
+  if(i<0)break;
+  const [job]=jobs.splice(i,1);void pgiMiniSparkFetch(job.symbol,job.key,job.ticker);
+ }
+ if(_miniSparkCache.size>100){const protectedKeys=new Set(candidates.map(el=>pgiMiniSparkKey(el.dataset.miniSymbol)));for(const [key] of [..._miniSparkCache].sort((a,b)=>(a[1].fetchedAt||0)-(b[1].fetchedAt||0))){if(_miniSparkCache.size<=100)break;if(!protectedKeys.has(key)&&!_miniSparkFlight.has(key))_miniSparkCache.delete(key);}}
 }
 
 function showScreen(name){
@@ -2476,6 +2499,8 @@ function selectPriorityCandidates(pool,limit=GLOBAL_DEEP_BUDGET,now=Date.now(),l
  const take=(list,n,cmp)=>{for(const o of list.filter(o=>!used.has(symbol(o))).sort(cmp).slice(0,Math.max(0,n))){if(chosen.length>=limit)break;chosen.push(o);used.add(symbol(o));}};
  const promising=pool.filter(ready);
  if(lane==="home"||lane==="scanner")take(pool.filter(o=>pgiMomentumPriority(symbol(o),now)>0&&now-(laneHistory.get(symbol(o))||0)>=60000),Math.min(2,limit),(a,b)=>pgiMomentumPriority(symbol(b),now)-pgiMomentumPriority(symbol(a),now));
+ // Reserve broad-market exploration among actually eligible quotes.
+ if(lane==="home"||lane==="scanner"){for(const category of ["stocks","indices","commodities","etfs","forex","crypto"]){if(chosen.length>=Math.max(1,Math.floor(limit/3)))break;take(pool.filter(o=>scanGroup({s:symbol(o),c:o.category})===category),1,(a,b)=>oldest(a,b)||merit(a,b));}}
  // Independent research quota for missing directions, without modifying entry rules.
  if(lane==="home"||lane==="scanner"){
   const inventory=qualityOpportunityOrder(lane==="home"?validHomePlans():validScannerPlans().filter(o=>!_scannerAllowed||_scannerAllowed.has(o.symbol)),now);
@@ -3203,20 +3228,20 @@ async function loadCoursBand(force=false){
   setCoursLiveStatus(quotes);
   const map=new Map(quotes.map(q=>[q.symbol.toUpperCase(),q]));
   const items=markets.map(m=>{
-   const q=map.get(m.s.toUpperCase()),price=Number(q?.regularMarketPrice),pct=q?.regularMarketChangePercent==null?null:Number(q.regularMarketChangePercent),has=Number.isFinite(price)&&price>0;
+   const q=pgiLatestDisplayQuote(m.s.toUpperCase(),map.get(m.s.toUpperCase()),_pgiRadarQuotes.get(m.s.toUpperCase()),_quoteCache.get(m.s.toUpperCase())?.q),price=Number(q?.regularMarketPrice),pct=q?.regularMarketChangePercent==null?null:Number(q.regularMarketChangePercent),has=Number.isFinite(price)&&price>0;
    const quality=has?quoteQuality(q):null,validPct=Number.isFinite(pct);
    const dc=!validPct||pct===0?"#6b7a99":pct>0?"#00ff88":"#ff3b6b";
-   const fmt=has?money(price):"—";
-   const state=!has?"INDISP.":quality.ok?"RÉCENT":q.marketState==="CLOSED"?"CLÔTURE":"DIFFÉRÉ / NON VÉRIFIÉ";
+   const fmt=has?planPrice(price,{symbol:m.s}):"—";
+   const state=!has?"INDISP.":quality.ok?"RÉCENT":q.marketState==="CLOSED"?"CLÔTURE":pgiQuoteDisplayStatus(q).label;
    const stamp=Number(q?.regularMarketTime),at=stamp>0?new Date(stamp*1000).toLocaleString("fr-FR",{timeZone:"Europe/Paris"}):"heure non confirmée";
    return `<div class="opp-item" data-cours-symbol="${esc(m.s)}" title="${esc((q?.quoteSource||"Source non confirmée")+" · "+at)}" style="cursor:pointer"><span class="pgi-ticker-name">${esc(m.n)}</span><span class="pgi-ticker-price">${fmt}</span><span class="pgi-ticker-change" style="color:${dc}">${validPct?cpct(pct):"—"}</span><span class="pgi-ticker-state" style="color:${quality?.ok?"#00ff88":"#b9c3cf"}">${state}</span>${pgiMiniSparkMarkup(m.s,q?.marketState,"ticker")}</div>`;
   });
   const track=document.getElementById("oppBandTrack"),left=track?.scrollLeft||0;
-  const html=items.join("");inner.innerHTML=html?html+html:'<div class="opp-loading">Cours indisponibles</div>';
+  const html=items.join("");if(inner._coursHTML!==html){inner._coursHTML=html;inner.innerHTML=html?html+html:'<div class="opp-loading">Cours indisponibles</div>';}
   for(const el of inner.querySelectorAll("[data-cours-symbol]"))el.onclick=()=>{document.getElementById("chartSymbolInput").value=el.dataset.coursSymbol;showScreen("charts");};
-  if(track)track.scrollLeft=left;initCoursTrackInteraction();startCoursAutoScroll();
+  if(track)track.scrollLeft=left;initCoursTrackInteraction();startCoursAutoScroll();pgiMiniSparkPump();
  }catch(e){setCoursLiveStatus([],true);console.warn("loadCoursBand",e.message);inner.innerHTML='<div class="opp-loading">Cours indisponibles — nouvelle tentative automatique</div>';}
- finally{_coursBusy=false;_coursTimer=setTimeout(()=>loadCoursBand(true),120000);}
+ finally{_coursBusy=false;_coursTimer=setTimeout(()=>loadCoursBand(true),document.getElementById("homeScreen")?.classList.contains("active")?60000:120000);}
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -3366,6 +3391,29 @@ function opportunityEconomics(o,now=Date.now()){
  if(!p||!risk||!Number.isFinite(o.prob)||o.prob<70||![risk.netRR,risk.stressRR,risk.stressGainPct].every(Number.isFinite)||risk.netRR<2||risk.stressRR<1.5||risk.stressGainPct<=0)return null;
  return {p,risk};
 }
+function pgiConditionalRisk(p){
+ const sign=p.direction==="ACHAT"?1:-1,worst=sign>0?p.entryMax:p.entryMin,g=sign*(p.target-worst),l=sign*(worst-p.stop);
+ if(![worst,g,l].every(Number.isFinite)||worst<=0||g<=0||l<=0)return null;
+ const max=Math.min((g-2*l)/(3*worst),(g-1.5*l)/(5*worst),g/(2*worst));
+ return Number.isFinite(max)&&max>0?{maxBps:max*10000,gainPct:g/worst*100}:null;
+}
+function pgiConditionalCards(items,strict,now=Date.now()){
+ const used=new Set(strict.map(o=>o.symbol)),ranked=[];
+ for(const o of items){
+  if(used.has(o.symbol)||o.journalUnavailable||o.sharedPlan?.journalUnavailable||opportunityEconomics(o,now))continue;
+  const p=tradingPlan(o,now),risk=p&&pgiConditionalRisk(p);if(!p||!risk||risk.maxBps<1||o.prob<70)continue;
+  ranked.push({o,p,risk});used.add(o.symbol);
+ }
+ ranked.sort((a,b)=>b.risk.maxBps-a.risk.maxBps||b.o.prob-a.o.prob);
+ const chosen=[];for(const dir of ["ACHAT","VENTE"]){const v=ranked.find(x=>x.p.direction===dir);if(v)chosen.push(v);}
+ for(const x of ranked)if(chosen.length<4&&!chosen.includes(x))chosen.push(x);
+ if(!chosen.length)return "";
+ return '<div class="pgi-conditional-title">Configurations à vérifier · pas d’entrée validée</div><div class="pgi-conditional-note">Tendance technique confirmée, mais rentabilité insuffisante avec les frais forfaitaires. Vérifier le coût réel aller-retour, puis actualiser l’analyse.</div><div class="pgi-conditional-grid">'+chosen.map(({o,p,risk})=>{
+ const cap=Math.floor(risk.maxBps)/100;const bias=p.direction==="ACHAT"?"Biais haussier":"Biais baissier";
+ const prompt=financialCardChatPrompt({...o,bias:p.direction==="ACHAT"?"HAUSSIER":"BAISSIER"},null)+"\nConfiguration technique conditionnelle (non validée économiquement). Coût total aller-retour maximal théorique : "+cap.toFixed(2)+" %, stress à deux fois ce coût ; vérifier les frais réels, la cotation et la liquidité avant toute décision.";
+ return '<div class="pgi-conditional-card" data-pgi-expiry="'+p.entryUntil+'"><div class="pgi-conditional-name">'+esc(o.name||o.symbol)+'</div><div class="pgi-conditional-note">'+bias+' · score '+p.score+'/100 (non probabiliste)</div>'+pgiMiniSparkMarkup(o.symbol,o.q?.marketState)+'<div class="pgi-conditional-note">Ratio brut : '+p.rr.toFixed(2)+':1</div><div>Coût total maximal : <b>'+cap.toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2})+' %</b></div><div class="pgi-conditional-note">À revérifier avant '+esc(planTime(p.entryUntil))+' · Paris</div><button type="button" class="pgi-financial-chat-button" data-pgi-financial-chat="'+esc(prompt)+'">Analyser avec le chat financier</button></div>';
+ }).join("")+'</div>';
+}
 function qualityOpportunityOrder(items,now=Date.now()){
  return items.map(o=>({o,e:opportunityEconomics(o,now)})).filter(x=>x.e).sort((a,b)=>b.e.risk.stressRR-a.e.risk.stressRR||b.e.risk.netRR-a.e.risk.netRR||b.o.prob-a.o.prob||b.e.p.quoteAt-a.e.p.quoteAt||String(a.o.symbol).localeCompare(String(b.o.symbol))).map(x=>x.o);
 }
@@ -3375,14 +3423,14 @@ function renderAutoScanner(){
  const threshold=Math.max(70,parseInt(document.getElementById("scanThreshold")?.value||"70"));
  const allowed=o=>_scannerAllowed?_scannerAllowed.has(o.symbol):_scanMode!=="custom"&&(SCAN_UNIVERSES[_scanFilter]||SCAN_UNIVERSES.all).some(m=>m.s===o.symbol);
  const combined=new Map();for(const o of validScannerPlans()){if(!allowed(o)||o.prob<threshold)continue;const p=tradingPlan(o),prior=combined.get(o.symbol);if(p&&(!prior||p.quoteAt>=tradingPlan(prior).quoteAt))combined.set(o.symbol,o);}
- const plans=qualityOpportunityOrder([...combined.values()]);
+ const plans=qualityOpportunityOrder([...combined.values()]);const conditional=pgiConditionalCards([...combined.values()],plans);
  const mem=_scannerMemory;
  const benter=document.getElementById("scanHorizon")?.value==="moyen"?[]:plans.map(o=>benterCard(o,mem.get(o.symbol),Math.max(75,threshold))).filter(Boolean);
  // Benter is an independent analytical confirmation, not a gate or replacement for classic.
  const classic=qualityOpportunityOrder(plans);
  const featured=balancedLiveSelection(classic),featuredSymbols=new Set(featured.map(o=>o.symbol)),additional=classic.filter(o=>!featuredSymbols.has(o.symbol));
  const watch=scannerWatchHTML(plans);
- const signature=JSON.stringify([_scanFilter,_scanMode,_scannerBusy,_scannerDiagnostic,watch,featured.map(o=>o.symbol),_performance?.asOf||0,plans.map(o=>[o.symbol,tradingPlan(o)?.quoteAt,tradingPlan(o)?.entryUntil,o.prob]),benter.map(o=>[o.symbol,o.benterP])]);
+ const signature=JSON.stringify([_scanFilter,_scanMode,_scannerBusy,_scannerDiagnostic,conditional,watch,featured.map(o=>o.symbol),_performance?.asOf||0,plans.map(o=>[o.symbol,tradingPlan(o)?.quoteAt,tradingPlan(o)?.entryUntil,o.prob]),benter.map(o=>[o.symbol,o.benterP])]);
  if(signature===_autoScannerSignature)return;_autoScannerSignature=signature;
  const heading=(t,color)=>'<div style="margin:12px 0 7px;font-size:12px;font-weight:800;color:'+color+'">'+t+'</div>';
  const empty=t=>'<div class="card small">'+esc(t)+'</div>';
@@ -3390,6 +3438,7 @@ function renderAutoScanner(){
  el.innerHTML=heading("SCAN LIVE BENTER","#ff806d")+(benter.length?'<div class="scan-card-section">'+qualityOpportunityOrder(benter).map(renderOppPro).join("")+'</div>':empty(mem.size?("Benter indépendant · "+mem.size+" modèles recensés · "+[...mem.values()].filter(m=>m.validated&&m.prospective?.qualified).length+" qualifiés prospectivement · aucun signal compatible actuellement."):"Benter indépendant · mémoire en cours de collecte ou de synchronisation."))+
  heading("SCAN LIVE CLASSIQUE","#00ff88")+(featured.length?'<div class="scan-card-section">'+featured.map(renderOppPro).join("")+'</div>':empty("Aucune entrée classique confirmée · analyse automatique en cours."))+
  (additional.length?'<details id="scanAdditionalPlans" class="card" '+(extraOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Autres signaux validés ('+additional.length+')</summary><div class="scan-card-section">'+additional.map(renderOppPro).join("")+'</div></details>':"")+
+ conditional+
  (watch?'<details id="scanWatchDetails" class="card" '+(watchOpen||!featured.length?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">MARCHÉS À SURVEILLER · Aucun signal d’entrée</summary>'+watch+'</details>':"")+
  '<details id="scanPerfDetails" class="card" '+(perfOpen?"open":"")+'><summary style="cursor:pointer;color:#a8b8d8;font-size:12px">Statistiques du superviseur quantitatif</summary>'+performanceHTML()+'</details>';
 }
@@ -3591,6 +3640,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   bar.appendChild(card);
  }
  }
+ const conditional=document.getElementById("homeConditionalWatch");if(conditional){const html=pgiConditionalCards(_smartCandidates,ranked);if(conditional._html!==html){conditional._html=html;conditional.innerHTML=html;}conditional.hidden=!html;}
  try{renderHomeMarketWatch(ranked);}catch(e){console.warn("Surveillance indépendante",e.message);}
  const buys=pool.filter(o=>o.direction==="ACHAT").length,sells=pool.filter(o=>o.direction==="VENTE").length;
  const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" signaux affichés · "+buys+" achat(s) / "+sells+" vente(s) · "+ranked.length+" validés au total"+(buys===0?" · Recherche haussière en cours":sells===0?" · Recherche baissière en cours":"")+" · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Aucun signal confirmé actuellement · "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;const status=bar.querySelector("[data-pgi-empty]");if(status){status.textContent=(_homeJournalUnavailable?"Journal temporairement indisponible. ":"Aucune entrée confirmée actuellement. ")+diagnostic;}}
