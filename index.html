@@ -593,6 +593,22 @@ html{scrollbar-gutter:auto}
 .pgi-financial-chat-button{display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box;min-width:0;min-height:44px;margin-top:8px;padding:8px 6px;border:1px solid #bca27b;border-radius:9px;background:linear-gradient(145deg,#2c261e,#151820);color:#e0c49c;font-family:inherit;font-size:11px;font-weight:700;line-height:1.35;text-align:center;white-space:normal;cursor:pointer}
 .pgi-financial-chat-button:hover{background:#332c23;border-color:#e0c49c}
 .pgi-financial-chat-button:focus-visible,.pgi-home-plan-button:focus-visible{outline:2px solid #e0c49c;outline-offset:2px}
+/* Shared lightweight price mini charts; informational only. */
+.pgi-mini-spark{display:flex;flex-direction:column;justify-content:center;gap:2px;box-sizing:border-box;width:100%;min-width:0;min-height:65px;margin:6px 0;padding:4px 5px;border:1px solid rgba(160,177,200,.14);border-radius:7px;background:rgba(160,177,200,.025);text-align:left;overflow:hidden;pointer-events:none}
+.pgi-mini-spark .pgi-mini-top{display:flex;align-items:center;justify-content:space-between;gap:4px;color:#a8b8d8;font-size:9px;line-height:1.2}
+.pgi-mini-spark .pgi-mini-top b{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:10px}
+.pgi-mini-spark svg{display:block;width:100%;height:38px;overflow:visible}
+.pgi-mini-spark .pgi-mini-meta{font-size:8px;line-height:1.2;color:#a8b8d8;white-space:normal;overflow-wrap:anywhere}
+.pgi-mini-spark .pgi-mini-placeholder{display:block;text-align:center;color:#8f9db6;font-size:10px;line-height:1.3}
+.pgi-mini-spark.detail svg{height:82px}
+.pgi-mini-spark.detail .pgi-mini-top,.pgi-mini-spark.detail .pgi-mini-meta{font-size:11px}
+.pgi-market-quote-row,.pgi-small-opportunity-row{flex-wrap:wrap}
+.pgi-market-quote-row>.pgi-mini-spark,.pgi-small-opportunity-row>.pgi-mini-spark{flex:1 0 100%;margin:1px 0}
+#homeScreen .opp-item:has(.pgi-mini-spark.ticker){grid-template-columns:max-content minmax(0,max-content) 58px;grid-template-areas:"name change spark" "price state spark";column-gap:9px}
+#homeScreen .opp-item .pgi-mini-spark.ticker{grid-area:spark;width:58px;min-height:0;height:32px;padding:2px;margin:0;border:0;background:none}
+.pgi-mini-spark.ticker svg{height:23px}
+.pgi-mini-spark.ticker .pgi-mini-top,.pgi-mini-spark.ticker .pgi-mini-meta{display:none}
+.pgi-mini-spark.ticker .pgi-mini-placeholder{font-size:8px}
 </style>
 </head>
 <body>
@@ -1396,6 +1412,63 @@ const SCREENS_MAP = {
   charts:"chartsScreen", notes:"notesScreen"
 };
 let _chartLiveInterval = null;
+const _miniSparkCache=new Map(),_miniSparkFlight=new Set();let _miniSparkCalls=[];
+function pgiMiniSparkMarkup(symbol,state="",variant=""){
+ const sym=String(symbol||"").trim().toUpperCase();
+ if(!/^[A-Z0-9.^=\-]{1,32}$/.test(sym))return "";
+ return '<span class="pgi-mini-spark '+(variant==="ticker"?"ticker":variant==="detail"?"detail":"")+'" data-mini-symbol="'+esc(sym)+'" data-mini-state="'+esc(String(state||"").toUpperCase())+'" aria-label="Historique du cours de '+esc(sym)+'"><span class="pgi-mini-placeholder">Historique en attente</span></span>';
+}
+function pgiMiniSparkData(d,symbol,now=Date.now()){
+ if(!d?.ok||String(d.symbol||"").toUpperCase()!==symbol||d.interval!=="5min"||typeof d.source!=="string"||!d.source.trim()||!Array.isArray(d.candles))return null;
+ const bars=[...new Map(d.candles.filter(b=>Number.isFinite(b.time)&&b.time>0&&b.time*1000+300000<=now&&Number.isFinite(b.close)&&b.close>0).map(b=>[b.time,{t:b.time,v:b.close}])).values()].sort((a,b)=>a.t-b.t);
+ if(bars.length<2)return null;
+ const last=bars.at(-1),cutoff=last.t-35*300;let start=bars.length-1;
+ while(start>0&&bars[start-1].t>=cutoff&&bars[start].t-bars[start-1].t<=600)start--;
+ const recent=bars.slice(start);if(recent.length<2)return null;
+ return {bars:recent,source:d.source,lastEnd:(last.t+300)*1000,fetchedAt:now};
+}
+function pgiMiniSparkSVG(record,state="",now=Date.now()){
+ const bars=record?.bars;if(!bars||bars.length<2)return '<span class="pgi-mini-placeholder">Historique indisponible</span>';
+ const first=bars[0],last=bars.at(-1),change=(last.v/first.v-1)*100;if(!Number.isFinite(change))return '<span class="pgi-mini-placeholder">Historique indisponible</span>';
+ const color=change>0?"#00d98b":change<0?"#ff577b":"#a8b8d8",vals=bars.map(b=>b.v),lo=Math.min(...vals),hi=Math.max(...vals),range=hi-lo,duration=last.t-first.t;
+ const x=b=>4+(b.t-first.t)/duration*232,y=b=>range>0?46-(b.v-lo)/range*41:26;
+ const xy=b=>x(b).toFixed(2)+" "+y(b).toFixed(2);let line="",area="",seg=[];const segments=[];
+ for(const b of bars){if(seg.length&&b.t-seg.at(-1).t>300){segments.push(seg);seg=[];}seg.push(b);}if(seg.length)segments.push(seg);
+ for(const points of segments){const path=points.map((b,i)=>(i?"L":"M")+xy(b)).join(" ");line+=path+" ";if(points.length>1)area+=path+" L"+x(points.at(-1)).toFixed(2)+" 46 L"+x(points[0]).toFixed(2)+" 46 Z ";}
+ const stale=now-record.lastEnd>900000,minutes=Math.round((last.t-first.t+300)/60),period=minutes>=60?Math.floor(minutes/60)+" h"+(minutes%60?" "+minutes%60+" min":""):minutes+" min";
+ const date=new Intl.DateTimeFormat("fr-FR",{timeZone:"Europe/Paris",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(record.lastEnd));
+ const status=state==="CLOSED"?"Dernière séance":stale?"Historique":"Bougies clôturées";
+ const desc=status+" · "+period+" · variation "+opportunityChangeLabel(change)+" · dernière clôture "+date+" (Paris) · "+record.source+(record.failed?" · actualisation indisponible":"");
+ return '<span class="pgi-mini-top"><span>'+esc(period)+' · 5 min</span><b style="color:'+color+'">'+esc(opportunityChangeLabel(change))+'</b></span><svg viewBox="0 0 240 52" preserveAspectRatio="none" role="img" aria-label="'+esc(desc)+'"><path d="M4 26 H236" fill="none" stroke="#71819c" stroke-opacity=".25" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/><path d="'+area+'" fill="'+color+'" fill-opacity=".09"/><path d="'+line+'" fill="none" stroke="'+color+'" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="'+x(last).toFixed(2)+'" cy="'+y(last).toFixed(2)+'" r="2.6" fill="'+color+'"/></svg><span class="pgi-mini-meta" title="'+esc(desc)+'">'+esc(status+" · "+date+(record.failed?" · actualisation indisponible":""))+'</span>';
+}
+function pgiMiniSparkKey(symbol){return W()+"|"+symbol;}
+function pgiMiniSparkVisible(el){
+ if(document.hidden||!el.isConnected||!el.getClientRects().length)return false;
+ const rect=el.getBoundingClientRect();if(rect.width<=0||rect.height<=0||rect.bottom<0||rect.top>window.innerHeight||rect.right<0||rect.left>window.innerWidth)return false;
+ const track=el.closest("#oppBandTrack");if(track){const clip=track.getBoundingClientRect();if(rect.right<=clip.left||rect.left>=clip.right)return false;}return true;
+}
+async function pgiMiniSparkFetch(symbol,key){
+ _miniSparkCalls.push(Date.now());_miniSparkFlight.add(key);
+ try{const d=await api("/chart?symbol="+encodeURIComponent(symbol)+"&interval=5min&limit=180",{signal:AbortSignal.timeout(10000)});if(pgiMiniSparkKey(symbol)!==key)return;
+ const data=pgiMiniSparkData(d,symbol);if(!data)throw Error("Historique non confirmé");const prior=_miniSparkCache.get(key);
+ if(prior?.lastEnd>data.lastEnd)_miniSparkCache.set(key,{...prior,nextAt:Date.now()+180000,failed:true});
+ else _miniSparkCache.set(key,{...data,nextAt:Date.now()+(Date.now()-data.lastEnd>900000?600000:180000)});
+ }catch{const prior=_miniSparkCache.get(key);_miniSparkCache.set(key,{...prior,failed:true,fetchedAt:Date.now(),nextAt:Date.now()+180000});}
+ finally{_miniSparkFlight.delete(key);if(!document.hidden)pgiMiniSparkPump();}
+}
+function pgiMiniSparkPump(){
+ if(document.hidden)return;
+ const now=Date.now();_miniSparkCalls=_miniSparkCalls.filter(t=>now-t<60000);const nodes=[...document.querySelectorAll("[data-mini-symbol]")].filter(pgiMiniSparkVisible),requests=new Map();
+ for(const el of nodes){
+ const symbol=el.dataset.miniSymbol,key=pgiMiniSparkKey(symbol),record=_miniSparkCache.get(key);
+ const stamp=key+"|"+String(record?.fetchedAt||0)+"|"+String(!!record?.failed)+"|"+String(record?.lastEnd?now-record.lastEnd>900000:false)+"|"+el.dataset.miniState;
+ if(el._miniStamp!==stamp){el._miniStamp=stamp;el.innerHTML=record?.bars?pgiMiniSparkSVG(record,el.dataset.miniState,now):record?.failed?'<span class="pgi-mini-placeholder">Historique indisponible</span>':'<span class="pgi-mini-placeholder">Historique en attente</span>';}
+ if(_miniSparkFlight.has(key)||record?.nextAt>now)continue;const priority=el.classList.contains("ticker")?3:el.closest("#homeCoreCoverageRows")?2:el.closest("#smartBar,.opp-pro-card,#pgiPlanDetail")?0:1;const old=requests.get(key);if(!old||priority<old.priority)requests.set(key,{symbol,key,priority});
+ }
+ for(const job of [...requests.values()].sort((a,b)=>a.priority-b.priority)){if(_miniSparkFlight.size>=2||_miniSparkCalls.length>=8)break;if(job.priority===3&&_miniSparkCalls.length>=3)continue;void pgiMiniSparkFetch(job.symbol,job.key);}
+ if(_miniSparkCache.size>100){const protectedKeys=new Set(nodes.map(el=>pgiMiniSparkKey(el.dataset.miniSymbol)));for(const [key] of [..._miniSparkCache].sort((a,b)=>(a[1].fetchedAt||0)-(b[1].fetchedAt||0))){if(_miniSparkCache.size<=100)break;if(!protectedKeys.has(key)&&!_miniSparkFlight.has(key))_miniSparkCache.delete(key);}}
+}
+
 function showScreen(name){
   Object.values(SCREENS_MAP).forEach(id=>{const el=document.getElementById(id); if(el) el.classList.remove("active");});
   const target=document.getElementById(SCREENS_MAP[name]||SCREENS_MAP.home);
@@ -2654,7 +2727,7 @@ function openTradingPlan(o){
  document.getElementById("pgiPlanDetail")?.remove();
  const box=document.createElement("aside");box.id="pgiPlanDetail";box.dataset.pgiExpiry=String(p.entryUntil);if(o.sharedPlan){box.dataset.pgiShared="1";box.dataset.pgiScope=p.confirmedScope||"";box.dataset.pgiSymbol=p.symbol;box.dataset.pgiQuote=String(p.quoteAt);}box.setAttribute("role","dialog");box.setAttribute("aria-label","Plan de trading");
  box.style.cssText="position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:10002;width:calc(100% - 24px);max-width:500px;max-height:calc(100dvh - 28px);overflow-y:auto;background:#0a1020;border:1px solid "+(p.direction==="ACHAT"?"#00ff88":"#ff3b6b")+";border-radius:14px;padding:14px;color:#e8eefc;box-sizing:border-box";
- box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><b>'+esc(p.name)+' · '+esc(p.direction==="ACHAT"?"ACHAT":"VENTE / SHORT")+'</b><button class="btn" data-close>Fermer</button></div>'+tradingPlanHTML(p)+'<div class="small">Cotation : '+esc(flashDate(p.quoteAt))+' · '+esc(p.source)+'</div><div style="font-size:11px;line-height:1.5;margin:8px 0">'+(o.raisons||[]).slice(0,12).map(r=>'<div>› '+esc(r)+'</div>').join("")+'</div><button class="btn btn-cyan btn-block" data-analysis>Calculer le risque et actualiser</button>';
+ box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><b>'+esc(p.name)+' · '+esc(p.direction==="ACHAT"?"ACHAT":"VENTE / SHORT")+'</b><button class="btn" data-close>Fermer</button></div>'+pgiMiniSparkMarkup(p.symbol,o.q?.marketState,"detail")+tradingPlanHTML(p)+'<div class="small">Cotation : '+esc(flashDate(p.quoteAt))+' · '+esc(p.source)+'</div><div style="font-size:11px;line-height:1.5;margin:8px 0">'+(o.raisons||[]).slice(0,12).map(r=>'<div>› '+esc(r)+'</div>').join("")+'</div><button class="btn btn-cyan btn-block" data-analysis>Calculer le risque et actualiser</button>';
  if(o.journalUnavailable||p.journalUnavailable){const note=document.createElement("div");note.style.cssText="color:#fff200;font-size:12px;padding:8px";note.textContent="Analyse non journalisée : quota D1 atteint. Aucune allocation réelle.";box.prepend(note);}box.querySelector("[data-close]").onclick=()=>box.remove();box.querySelector("[data-analysis]").onclick=()=>{box.remove();document.getElementById("anSymbolText").value=p.symbol;showScreen("analyse");runAnalyze();};document.body.appendChild(box);
 }
 function expirePGISignals(){
@@ -2782,6 +2855,7 @@ function renderOppPro(o){
         ${p?`<div style="font-size:10px;font-weight:700;color:#a8b8d8;white-space:normal;max-width:180px">${esc(opportunityConfidence())}</div>`:""}
       </div>
     </div>
+    ${pgiMiniSparkMarkup(o.symbol,o.q?.marketState)}
     ${p&&(o.journalUnavailable||p.journalUnavailable)?`<div style="font-size:10px;font-weight:800;color:#fff200;margin:4px 0">ANALYSE NON JOURNALISÉE · PAS D’ORDRE</div>`:""}
     ${p?`<div style="font-size:11px;line-height:1.45;color:#dce7f8;margin:0 0 9px;overflow-wrap:anywhere"><b style="color:${dc}">Pourquoi ?</b> ${esc(opportunityReason(o,p))}</div>`:""}
     <div class="scan-card-values" style="display:grid;gap:5px;margin-bottom:10px">
@@ -2822,11 +2896,12 @@ function renderOppPro(o){
 
 function renderOppProSmall(o){
   const dc = o.direction==="ACHAT"?"#00ff88":o.direction==="VENTE"?"#ff3b6b":"#fff200";
-  return `<div style="display:flex;align-items:center;gap:8px;padding:8px 11px;background:rgba(255,255,255,.022);border:1px solid #1c2d48;border-radius:9px;margin-bottom:5px">
+  return `<div class="pgi-small-opportunity-row" style="display:flex;align-items:center;gap:8px;padding:8px 11px;background:rgba(255,255,255,.022);border:1px solid #1c2d48;border-radius:9px;margin-bottom:5px">
     <div style="flex:1"><span style="font-size:11.5px;font-weight:700;color:#e8eefc">${esc(o.name)}</span><span style="font-size:9.5px;color:#6b7a99;margin-left:5px">${esc(o.category)}</span></div>
     <div style="font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:#a8b8d8">${money(o.price)}</div>
     <span style="font-size:10px;font-weight:800;color:${o.pct>=0?"#00ff88":"#ff3b6b"}">${cpct(o.pct)}</span>
     <span style="font-size:9.5px;font-weight:800;color:${dc};background:${dc}18;border:1px solid ${dc}44;border-radius:5px;padding:2px 6px;font-family:'JetBrains Mono',monospace">${o.direction} ${o.prob}/100</span>
+    ${pgiMiniSparkMarkup(o.symbol,o.q?.marketState)}
   </div>`;
 }
 
@@ -3050,7 +3125,7 @@ async function loadCoursBand(force=false){
    const fmt=has?money(price):"—";
    const state=!has?"INDISP.":quality.ok?"RÉCENT":q.marketState==="CLOSED"?"CLÔTURE":"DIFFÉRÉ / NON VÉRIFIÉ";
    const stamp=Number(q?.regularMarketTime),at=stamp>0?new Date(stamp*1000).toLocaleString("fr-FR",{timeZone:"Europe/Paris"}):"heure non confirmée";
-   return `<div class="opp-item" data-cours-symbol="${esc(m.s)}" title="${esc((q?.quoteSource||"Source non confirmée")+" · "+at)}" style="cursor:pointer"><span class="pgi-ticker-name">${esc(m.n)}</span><span class="pgi-ticker-price">${fmt}</span><span class="pgi-ticker-change" style="color:${dc}">${validPct?cpct(pct):"—"}</span><span class="pgi-ticker-state" style="color:${quality?.ok?"#00ff88":"#b9c3cf"}">${state}</span></div>`;
+   return `<div class="opp-item" data-cours-symbol="${esc(m.s)}" title="${esc((q?.quoteSource||"Source non confirmée")+" · "+at)}" style="cursor:pointer"><span class="pgi-ticker-name">${esc(m.n)}</span><span class="pgi-ticker-price">${fmt}</span><span class="pgi-ticker-change" style="color:${dc}">${validPct?cpct(pct):"—"}</span><span class="pgi-ticker-state" style="color:${quality?.ok?"#00ff88":"#b9c3cf"}">${state}</span>${pgiMiniSparkMarkup(m.s,q?.marketState,"ticker")}</div>`;
   });
   const track=document.getElementById("oppBandTrack"),left=track?.scrollLeft||0;
   const html=items.join("");inner.innerHTML=html?html+html:'<div class="opp-loading">Cours indisponibles</div>';
@@ -3299,7 +3374,7 @@ function renderHomeCoreCoverage(active,watch,now=Date.now()){
  el.innerHTML=rows.map(o=>{
   const q=o.q,pct=q&&typeof q.regularMarketChangePercent==="number"?q.regularMarketChangePercent:null;
   const color=pct==null?"#a8b8d8":opportunityChangeColor(pct);
-  return '<div style="border:1px solid #26344c;border-radius:10px;padding:8px;text-align:center;min-width:0;overflow-wrap:anywhere"><div style="font-size:11px;font-weight:800;color:#e8eefc">'+esc(o.name)+(o.symbol.endsWith("=F")?' · futures':'')+'</div><div style="font-size:11px;color:#e8eefc">'+(q?esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+color+'">'+esc(opportunityChangeLabel(pct))+'</span>':"—")+'</div><div style="font-size:9px;color:'+(o.recent?"#a8b8d8":"#c8a576")+'">'+esc(o.state)+'</div><div style="font-size:9px;color:#a8b8d8">'+(q?esc(flashDate(o.ts*1000))+' · '+esc(q.quoteSource||"Source inconnue"):'Nouvelle interrogation automatique')+'</div><div style="font-size:9px;color:#a8b8d8">'+(o.visible?"Voir carte correspondante":"Suivi uniquement · pas d’entrée validée")+'</div></div>';
+  return '<div style="border:1px solid #26344c;border-radius:10px;padding:8px;text-align:center;min-width:0;overflow-wrap:anywhere"><div style="font-size:11px;font-weight:800;color:#e8eefc">'+esc(o.name)+(o.symbol.endsWith("=F")?' · futures':'')+'</div>'+pgiMiniSparkMarkup(o.symbol,q?.marketState)+'<div style="font-size:11px;color:#e8eefc">'+(q?esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+color+'">'+esc(opportunityChangeLabel(pct))+'</span>':"—")+'</div><div style="font-size:9px;color:'+(o.recent?"#a8b8d8":"#c8a576")+'">'+esc(o.state)+'</div><div style="font-size:9px;color:#a8b8d8">'+(q?esc(flashDate(o.ts*1000))+' · '+esc(q.quoteSource||"Source inconnue"):'Nouvelle interrogation automatique')+'</div><div style="font-size:9px;color:#a8b8d8">'+(o.visible?"Voir carte correspondante":"Suivi uniquement · pas d’entrée validée")+'</div></div>';
  }).join("");
 }
 function renderHomeMarketWatch(active){
@@ -3320,7 +3395,7 @@ function renderHomeMarketWatch(active){
  if(!chosen.length){el.innerHTML="";return;}
  el.innerHTML='<div class="pgi-home-heading pgi-heading-watch"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Marchés à surveiller</h2><p class="pgi-heading-subtitle">Tendances observées · Aucun signal d’entrée validé</p></div></div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">'+chosen.map(o=>{
   const color=o.bias==="HAUSSIER"?"#00ff88":"#ff3b6b",q=o.q;
-  return '<div style="border:1px solid '+color+'88;border-radius:12px;padding:9px 5px;text-align:center;background:'+color+'0b;overflow-wrap:anywhere"><div style="font-weight:800;font-size:10px;color:'+color+'">'+(o.bias==="HAUSSIER"?"HAUSSIER · SURVEILLANCE":"BAISSIER · SURVEILLANCE")+'</div><div style="font-weight:700;font-size:12px;color:#e8eefc">'+esc(o.name)+'</div><div style="font-size:11px;color:#e8eefc">'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+opportunityChangeColor(q.regularMarketChangePercent)+'">'+esc(opportunityChangeLabel(q.regularMarketChangePercent))+'</span></div><div style="font-size:9px;color:#a8b8d8">Cotation '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div><div style="font-size:9px;color:#a8b8d8">Entrée non validée</div>'+financialCardChatButton(o)+'</div>';
+  return '<div style="border:1px solid '+color+'88;border-radius:12px;padding:9px 5px;text-align:center;background:'+color+'0b;overflow-wrap:anywhere"><div style="font-weight:800;font-size:10px;color:'+color+'">'+(o.bias==="HAUSSIER"?"HAUSSIER · SURVEILLANCE":"BAISSIER · SURVEILLANCE")+'</div><div style="font-weight:700;font-size:12px;color:#e8eefc">'+esc(o.name)+'</div>'+pgiMiniSparkMarkup(o.symbol,q.marketState)+'<div style="font-size:11px;color:#e8eefc">'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+opportunityChangeColor(q.regularMarketChangePercent)+'">'+esc(opportunityChangeLabel(q.regularMarketChangePercent))+'</span></div><div style="font-size:9px;color:#a8b8d8">Cotation '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div><div style="font-size:9px;color:#a8b8d8">Entrée non validée</div>'+financialCardChatButton(o)+'</div>';
  }).join("")+'</div>';
 }
 let _homeDisplayRotation={at:0,turn:0,keys:"",offset:0};
@@ -3381,7 +3456,7 @@ function continuityCards(active,limit=6,lane="home",now=Date.now(),balanced=fals
   const recent=quality?.ok===true,bias=recent?o.bias:"NEUTRE";
   const tint=bias==="HAUSSIER"?"#00ff88":bias==="BAISSIER"?"#ff3b6b":"#a8b8d8";
   const state=!q?"Cotation en attente":recent?"Cotation récente":quality.open?"Dernière cotation non admissible":"Dernière cotation · séance fermée ou non confirmée";
-  return '<div class="pgi-continuity-card" style="min-width:0;border:1px dashed '+tint+'88;border-radius:12px;padding:10px 6px;text-align:center;background:'+tint+'08;overflow-wrap:anywhere;display:flex;flex-direction:column;justify-content:center;gap:5px"><div style="font-size:10px;font-weight:800;color:'+tint+'">SURVEILLANCE'+(bias==="HAUSSIER"?' · HAUSSIÈRE':bias==="BAISSIER"?' · BAISSIÈRE':'')+'</div><div style="font-size:12px;font-weight:800;color:#e8eefc">'+esc(o.name||o.symbol)+'</div><div style="font-size:11px;color:#e8eefc">'+(q?esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+opportunityChangeColor(pct)+'">'+esc(opportunityChangeLabel(pct))+'</span>':"—")+'</div><div style="font-size:10px;color:#a8b8d8">'+esc(state)+'</div><div style="font-size:9px;color:#a8b8d8">'+(q?esc(flashDate(Number(q.regularMarketTime)*1000))+" · "+esc(q.quoteSource||"Source inconnue"):"Recherche automatique en cours")+'</div><div style="font-size:10px;font-weight:800;color:#fff200">AUCUNE ENTRÉE VALIDÉE</div></div>';
+  return '<div class="pgi-continuity-card" style="min-width:0;border:1px dashed '+tint+'88;border-radius:12px;padding:10px 6px;text-align:center;background:'+tint+'08;overflow-wrap:anywhere;display:flex;flex-direction:column;justify-content:center;gap:5px"><div style="font-size:10px;font-weight:800;color:'+tint+'">SURVEILLANCE'+(bias==="HAUSSIER"?' · HAUSSIÈRE':bias==="BAISSIER"?' · BAISSIÈRE':'')+'</div><div style="font-size:12px;font-weight:800;color:#e8eefc">'+esc(o.name||o.symbol)+'</div>'+pgiMiniSparkMarkup(o.symbol,q?.marketState)+'<div style="font-size:11px;color:#e8eefc">'+(q?esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · <span style="color:'+opportunityChangeColor(pct)+'">'+esc(opportunityChangeLabel(pct))+'</span>':"—")+'</div><div style="font-size:10px;color:#a8b8d8">'+esc(state)+'</div><div style="font-size:9px;color:#a8b8d8">'+(q?esc(flashDate(Number(q.regularMarketTime)*1000))+" · "+esc(q.quoteSource||"Source inconnue"):"Recherche automatique en cours")+'</div><div style="font-size:10px;font-weight:800;color:#fff200">AUCUNE ENTRÉE VALIDÉE</div></div>';
  }).join("");
 }
 // Three slots per direction; all extra confirmed signals remain available in the scan journal.
@@ -3420,6 +3495,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   quoteLine.textContent=planPrice(plan.entry,plan)+(plan.currency?" "+plan.currency:"")+" · ";
   const variation=document.createElement("span");if(dayChange>0)variation.classList.add("opportunity-metallic-chrome");else variation.style.color=opportunityChangeColor(dayChange);variation.textContent=opportunityChangeLabel(dayChange);variation.title="Variation par rapport à la clôture précédente";quoteLine.appendChild(variation);
   btn.insertBefore(quoteLine,btn.children[2]||null);
+  quoteLine.insertAdjacentHTML("afterend",pgiMiniSparkMarkup(x.symbol,x.q?.marketState));
   const why=opportunityReason(x,plan);if(why){const line=document.createElement("span");line.style.cssText="font-size:9.5px;line-height:1.35;color:#c3d1e8;text-align:center;max-width:100%;overflow-wrap:anywhere";line.textContent="Pourquoi ? "+why;btn.appendChild(line);}
   btn.title=(x.raisons||[]).slice(0,6).join(" · ");const clock=document.createElement("span");clock.style.cssText="font-size:9px;color:#a8b8d8;text-align:center";clock.textContent="Accueil indépendant · cotation "+planTime(plan.quoteAt)+" · Paris";btn.appendChild(clock);if(x.journalUnavailable||plan.journalUnavailable){const warning=document.createElement("span");warning.style.cssText="font-size:10px;font-weight:800;color:#fff200;text-align:center";warning.textContent="ANALYSE NON JOURNALISÉE · PAS D’ORDRE";btn.appendChild(warning);}btn.onclick=()=>openTradingPlan(x);
   const card=document.createElement("div");card.className="pgi-home-opportunity-card";card.style.cssText=btn.style.cssText;card.dataset.pgiExpiry=btn.dataset.pgiExpiry;delete btn.dataset.pgiExpiry;
@@ -3459,6 +3535,7 @@ function oppCard(o){
   const klass=dir==="ACHAT"?"buy":dir==="VENTE"?"sell":"";
   return `<div class="opp-card ${klass}">
     <div class="opp-header"><span class="opp-name">${esc(o.display||o.instrument||o.symbol||"—")}</span><span class="opp-dir ${dir}">${esc(dir)}</span></div>
+    ${pgiMiniSparkMarkup(o.symbol,o.q?.marketState)}
     <div class="metric-grid">
       <div class="metric"><div class="metric-k">Score indicatif</div><div class="metric-v">${esc(o.probabilite??"—")}/100</div></div>
       <div class="metric"><div class="metric-k">Ratio R/R</div><div class="metric-v">${esc(o.ratio||"—")}</div></div>
@@ -3550,6 +3627,7 @@ async function runAnalyze(){
         <div class="metric"><div class="metric-k">Niveau de risque</div><div class="metric-v ${a.niveau_risque==="Élevé"?"neg":a.niveau_risque==="Faible"?"pos":"neu"}" style="font-size:14px">${esc(a.niveau_risque||"—")}</div></div>
         <div class="metric"><div class="metric-k">Horizon temps</div><div class="metric-v" style="font-size:13px">${esc(a.horizon_temps||"Court terme")}</div></div>
       </div>
+      ${pgiMiniSparkMarkup(s.symbol,q.marketState,"detail")}
       ${tradingPlanHTML(plan)}
       ${researchModelHTML(research)}
       ${relativeResearchHTML(relative,s.symbol)}
@@ -3588,7 +3666,7 @@ async function loadMarkets(){
       const pr=q.regularMarketPrice,quality=quoteQuality(q);
       const dir=quality.ok?"RÉCENT":q.marketState==="CLOSED"?"CLÔTURE":"NON VÉRIFIÉ";
       const ddc=quality.ok?"#00ff88":"#6b7a99";
-      return `<div style="display:flex;align-items:center;gap:8px;padding:10px 13px;background:rgba(255,255,255,.025);border:1px solid #1c2d48;border-left:3px solid ${dc};border-radius:10px">
+      return `<div class="pgi-market-quote-row" style="display:flex;align-items:center;gap:8px;padding:10px 13px;background:rgba(255,255,255,.025);border:1px solid #1c2d48;border-left:3px solid ${dc};border-radius:10px">
         <div style="flex:1;min-width:0">
           <div style="font-size:12.5px;font-weight:700;color:#e8eefc">${esc(q.shortName||q.longName||q.symbol)}</div>
           <div style="font-size:10px;color:#6b7a99;font-family:'JetBrains Mono',monospace">${esc(q.symbol)} · ${esc(q.quoteSource||"Source inconnue")} · ${esc(flashDate(Number(q.regularMarketTime)*1000))}</div>
@@ -3599,6 +3677,7 @@ async function loadMarkets(){
         </div>
         <div style="flex-shrink:0;font-size:10px;font-weight:800;color:${ddc};background:${ddc}15;border:1px solid ${ddc}44;border-radius:5px;padding:3px 7px;font-family:'JetBrains Mono',monospace">${dir}</div>
         <button onclick="document.getElementById('chartSymbolInput').value='${esc(q.symbol)}';showScreen('charts')" style="background:none;border:1px solid #1c2d48;border-radius:7px;color:#6b7a99;padding:5px 8px;font-size:11px;cursor:pointer">📈</button>
+        ${pgiMiniSparkMarkup(q.symbol,q.marketState)}
       </div>`;
     }).join("")}
     </div>`;
@@ -4844,6 +4923,8 @@ function pgiFlushImmediateOpportunities(extra=[]){
 function safeHomeRender(plans,diagnostic){try{updateSmartBar(plans,diagnostic);}catch(e){console.warn("Affichage accueil",e.message);}}
 function startHomeSignals(){safeHomeRender([],"Démarrage du flux autonome classique");syncServerHomePlans().catch(()=>{});loadOppBand(true).catch(e=>console.warn("Scan accueil",e.message));}
 try{init();}catch(e){console.warn("Initialisation interface",e.message);}
+setInterval(pgiMiniSparkPump,1800);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)pgiMiniSparkPump();});
 startHomeSignals();
 pgiRadarCycle();
 pgiScheduleFlashPresence();
