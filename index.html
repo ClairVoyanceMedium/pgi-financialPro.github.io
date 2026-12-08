@@ -1539,6 +1539,12 @@ function pgiMiniSparkVisible(el){
  const rect=el.getBoundingClientRect();if(rect.width<=0||rect.height<=0||rect.bottom<0||rect.top>window.innerHeight||rect.right<0||rect.left>window.innerWidth)return false;
  const track=el.closest("#oppBandTrack");if(track){const clip=track.getBoundingClientRect();if(rect.right<=clip.left||rect.left>=clip.right)return false;}return true;
 }
+function pgiSeedMiniChart(d,symbol){
+ const data=pgiMiniSparkData(d,symbol);if(!data)return;
+ const key=pgiMiniSparkKey(symbol),prior=_miniSparkCache.get(key);
+ if(prior?.lastEnd>data.lastEnd||(prior?.lastEnd===data.lastEnd&&prior.observedAt>=data.observedAt&&!prior.failed))return;
+ _miniSparkCache.set(key,{...data,nextAt:pgiMiniSparkNextAt(data)});
+}
 async function pgiMiniSparkFetch(symbol,key,ticker=false){
  _miniSparkCalls.push(Date.now());if(ticker)_miniTickerCalls.push(Date.now());_miniSparkFlight.add(key);
  try{const d=await api("/chart?symbol="+encodeURIComponent(symbol)+"&interval=5min&limit=180",{signal:AbortSignal.timeout(10000)});if(pgiMiniSparkKey(symbol)!==key)return;
@@ -1553,7 +1559,7 @@ function pgiMiniSparkPump(){
  const now=Date.now();_miniSparkCalls=_miniSparkCalls.filter(t=>now-t<60000);_miniTickerCalls=_miniTickerCalls.filter(t=>now-t<60000);
  const all=[...document.querySelectorAll("[data-mini-symbol]")],nodes=all.filter(pgiMiniSparkVisible),requests=new Map();
  const home=document.getElementById("homeScreen")?.classList.contains("active"),track=document.getElementById("oppBandTrack"),trackRect=track?.getBoundingClientRect();
- const tickerOn=home&&trackRect&&trackRect.bottom>=0&&trackRect.top<=window.innerHeight&&trackRect.width>0;
+ const tickerOn=home&&trackRect&&trackRect.bottom>=0&&trackRect.top<=window.innerHeight+150&&trackRect.width>0;
  const upcoming=tickerOn?all.filter(el=>el.classList.contains("ticker")&&el.isConnected&&el.getBoundingClientRect().right>trackRect.left).sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left):[];
  const visibleSet=new Set(nodes),candidates=[...new Set([...nodes,...upcoming])];
  for(const el of candidates){
@@ -2488,6 +2494,15 @@ const HOME_SIGNAL_THRESHOLD=70;
 function candidateEligible(o){return !!o?.quality?.ok&&!!o?.macro?.ok&&Number(o.q?.regularMarketPrice)>0;}
 function rejectCandidate(o,reason,examined=false){return {...o,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",expert:{ok:false,reason,examined},raisons:[reason,...(o.raisons||[])]};}
 const _priorityExamined=new Map(),_homeExamined=new Map(),_expertFlights=new Map();
+function pgiRecheckCandidate(o,inventory,now){
+ const old=inventory.find(p=>p.symbol===o.symbol);if(!old||opportunityEconomics(old,now)||!candidateEligible(o))return false;
+ const p=tradingPlan(old,now),price=Number(o.q?.regularMarketPrice);
+ if(!p||!Number.isFinite(price)||price<=0||price<p.entryMin||price>p.entryMax)return false;
+ const sign=p.direction==="ACHAT"?1:-1,g=sign*(p.target-price),l=sign*(price-p.stop);
+ if(g<=0||l<=0)return false;
+ const net=(g-price*.0015)/(l+price*.0015),stress=(g-price*.003)/(l+price*.003);
+ return net>=2&&stress>=1.5&&g>price*.003;
+}
 function selectPriorityCandidates(pool,limit=GLOBAL_DEEP_BUDGET,now=Date.now(),lane="scanner"){
  const chosen=[],used=new Set(),symbol=o=>String(o.symbol||o.q?.symbol||"");
  const hint=o=>o.direction==="ACHAT"||o.direction==="VENTE"?o.direction:o.bias==="HAUSSIER"?"ACHAT":o.bias==="BAISSIER"?"VENTE":"ATTENTE";
@@ -2498,6 +2513,7 @@ function selectPriorityCandidates(pool,limit=GLOBAL_DEEP_BUDGET,now=Date.now(),l
  const merit=(a,b)=>{const recent=o=>now-(laneHistory.get(symbol(o))||0)<180000?20:0;return ((Number(b.prob)||0)-recent(b))-((Number(a.prob)||0)-recent(a))||oldest(a,b);};
  const take=(list,n,cmp)=>{for(const o of list.filter(o=>!used.has(symbol(o))).sort(cmp).slice(0,Math.max(0,n))){if(chosen.length>=limit)break;chosen.push(o);used.add(symbol(o));}};
  const promising=pool.filter(ready);
+ if(lane==="home"||lane==="scanner"){const inventory=lane==="home"?validHomePlans():validScannerPlans();take(pool.filter(o=>now-(laneHistory.get(symbol(o))||0)>=30000&&pgiRecheckCandidate(o,inventory,now)),Math.min(2,limit),merit);}
  if(lane==="home"||lane==="scanner")take(pool.filter(o=>pgiMomentumPriority(symbol(o),now)>0&&now-(laneHistory.get(symbol(o))||0)>=60000),Math.min(2,limit),(a,b)=>pgiMomentumPriority(symbol(b),now)-pgiMomentumPriority(symbol(a),now));
  // Reserve broad-market exploration among actually eligible quotes.
  if(lane==="home"||lane==="scanner"){for(const category of ["stocks","indices","commodities","etfs","forex","crypto"]){if(chosen.length>=Math.max(1,Math.floor(limit/3)))break;take(pool.filter(o=>scanGroup({s:symbol(o),c:o.category})===category),1,(a,b)=>oldest(a,b)||merit(a,b));}}
@@ -2602,6 +2618,7 @@ async function confirmExpertCandidates(items,threshold=70,onConfirmed=null,lane=
  const checked=await Promise.all(candidates.map(async o=>{try{
  if(!isCurrent())return rejectCandidate(o,"Filtre remplacé par une nouvelle recherche.");
  const evidence=await sharedExpertEvidence(o.symbol||o.q?.symbol,lane,isCurrent);
+ pgiSeedMiniChart(evidence.miniChart||evidence.chart,o.symbol||o.q?.symbol);
  const server=evidence.confirmedSignal;
  if(!server||(!evidence.journaled&&!(evidence.journalUnavailable===true&&server.journalUnavailable===true)))return rejectCandidate(o,"Confirmation ou journalisation serveur indisponible.",true);
  const x={...o,...server,price:server.q?.regularMarketPrice??o.price,expert:{...server.expert,examined:true}};
