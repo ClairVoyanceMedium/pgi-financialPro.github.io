@@ -630,6 +630,10 @@ html{scrollbar-gutter:auto}
 .pgi-quote-status.delayed{color:#d4b68a;background:#c5a2740a;border-color:#c5a27444}
 .pgi-core-meta,.pgi-core-footer{font-size:9px;line-height:1.4;color:#a8b8d8}
 .pgi-core-footer{margin-top:auto;color:#b5c3d7}
+.pgi-mini-spark .pgi-mini-short{padding:3px 0 5px;border-bottom:1px solid rgba(184,198,219,.15);color:#e8eefc;font-weight:700}
+.pgi-mini-spark .pgi-mini-short b{font-size:13px;font-weight:800}
+.pgi-mini-spark .pgi-mini-context{font-size:9px;color:#a8b8d8}
+.pgi-mini-spark .pgi-mini-context b{font-size:10px}
 </style>
 </head>
 <body>
@@ -1471,6 +1475,12 @@ function pgiMiniSparkData(d,symbol,now=Date.now()){
  const recent=bars.slice(start);if(recent.length<2)return null;
  return {bars:recent,source:d.source,lastEnd:(last.t+300)*1000,fetchedAt:now,observedAt:observed,providerAt:hasProviderAt?providerAt:null,delayMinutes:Number.isFinite(delay)&&delay>=0?delay:null,exchange:typeof timing.exchange==="string"?timing.exchange:"",providerTimeUnknown:yahoo&&!hasProviderAt};
 }
+function pgiMiniVariation15(bars){
+ if(!Array.isArray(bars)||bars.length<3)return null;
+ const [a,b,c]=bars.slice(-3);
+ if(c.t-b.t!==300||b.t-a.t!==300||!Number.isFinite(a.open)||a.open<=0||!Number.isFinite(c.v)||c.v<=0)return null;
+ const change=(c.v/a.open-1)*100;return Number.isFinite(change)?change:null;
+}
 function pgiMiniSparkSVG(record,state="",now=Date.now()){
  const bars=record?.bars;if(!bars||bars.length<2)return '<span class="pgi-mini-placeholder">Historique indisponible</span>';
  const first=bars[0],last=bars.at(-1),change=(last.v/first.open-1)*100;if(!Number.isFinite(change))return '<span class="pgi-mini-placeholder">Historique indisponible</span>';
@@ -1486,7 +1496,9 @@ function pgiMiniSparkSVG(record,state="",now=Date.now()){
  const status=state==="CLOSED"?"Dernière séance":record.delayMinutes>0?"Flux graphique différé":age>480000?"Historique ancien":record.providerTimeUnknown?"Heure fournisseur non confirmée":"Bougies clôturées";
  const desc=status+" · "+period+" · variation "+opportunityChangeLabel(change)+" · clôture "+date+" (Paris) · âge "+pgiDataAge(age)+" · "+record.source+(record.exchange?" · "+record.exchange:"")+(record.failed?" · actualisation indisponible":"");
  const baseline=y(first.open).toFixed(2);
- return '<span class="pgi-mini-top"><span>Variation '+esc(period)+'</span><b style="color:'+color+'">'+esc(opportunityChangeLabel(change))+'</b></span><svg viewBox="0 0 240 52" preserveAspectRatio="none" role="img" aria-label="'+esc(desc)+'"><path d="M4 '+baseline+' H236" fill="none" stroke="#71819c" stroke-opacity=".4" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/><path d="'+area+'" fill="'+color+'" fill-opacity=".09"/><path d="'+line+'" fill="none" stroke="'+color+'" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="'+x(last.t+300).toFixed(2)+'" cy="'+y(last.v).toFixed(2)+'" r="2.6" fill="'+color+'"/></svg><span class="pgi-mini-axis"><span>'+esc(clock(first.t*1000))+'</span><span>5 min</span><span>'+esc(clock(record.lastEnd))+'</span></span><span class="pgi-mini-meta" title="'+esc(desc)+'">'+esc(status+" · "+date+(state==="CLOSED"?"":" · "+pgiDataAge(age))+(record.failed?" · actualisation indisponible":""))+'</span><span class="pgi-mini-source">'+esc(record.source)+' · Paris</span>';
+ const change15=pgiMiniVariation15(bars),color15=change15==null?"#a8b8d8":change15>=.005?"#00d98b":change15<=-.005?"#ff577b":"#a8b8d8";
+ const label15=change15==null?"Variation 15 min indisponible":"Variation des 15 min clôturées : "+opportunityChangeLabel(change15)+" · fin "+date+" (Paris)";
+ return '<span class="pgi-mini-top pgi-mini-short" title="'+esc(label15)+'"><span>Variation 15 min</span><b style="color:'+color15+'">'+esc(opportunityChangeLabel(change15))+'</b></span><span class="pgi-mini-top pgi-mini-context"><span>Courbe '+esc(period)+'</span><b style="color:'+color+'">'+esc(opportunityChangeLabel(change))+'</b></span><svg viewBox="0 0 240 52" preserveAspectRatio="none" role="img" aria-label="'+esc(label15+" · "+desc)+'"><path d="M4 '+baseline+' H236" fill="none" stroke="#71819c" stroke-opacity=".4" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/><path d="'+area+'" fill="'+color+'" fill-opacity=".09"/><path d="'+line+'" fill="none" stroke="'+color+'" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="'+x(last.t+300).toFixed(2)+'" cy="'+y(last.v).toFixed(2)+'" r="2.6" fill="'+color+'"/></svg><span class="pgi-mini-axis"><span>'+esc(clock(first.t*1000))+'</span><span>5 min</span><span>'+esc(clock(record.lastEnd))+'</span></span><span class="pgi-mini-meta" title="'+esc(desc)+'">'+esc(status+" · "+date+(state==="CLOSED"?"":" · "+pgiDataAge(age))+(record.failed?" · actualisation indisponible":""))+'</span><span class="pgi-mini-source">'+esc(record.source)+' · Paris</span>';
 }
 function pgiMiniSparkNextAt(data,now=Date.now()){
  const age=now-data.lastEnd;if(age>3600000)return now+600000;if(data.delayMinutes>0||age>480000)return now+300000;
