@@ -661,6 +661,40 @@ html{scrollbar-gutter:auto}
 #homeScreen .pgi-home-summary{font-size:10px;margin-top:5px!important}
 #smartBar [data-pgi-empty]{font-size:12px!important;font-weight:650;padding:9px 5px!important}
 #pgiDetailedHomeStatus{margin-top:6px;overflow-wrap:anywhere}
+
+/* Readable conditional setups: separate from actionable cards; adapt to available width. */
+.pgi-conditional-section{width:100%;text-align:left}
+.pgi-conditional-header{margin:12px 0 10px;text-align:left}
+.pgi-conditional-header .pgi-conditional-title{font-size:14px;line-height:1.35;margin:0 0 5px}
+.pgi-conditional-header .pgi-conditional-note{font-size:11px;line-height:1.5}
+.pgi-conditional-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.pgi-conditional-grid>:only-child{grid-column:1/-1}
+.pgi-conditional-premium{padding:14px;gap:12px;border:1px solid #8e775566;border-radius:14px;background:linear-gradient(145deg,#172231,#0c131e);text-align:left;box-shadow:0 5px 16px #00000018}
+.pgi-conditional-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px}
+.pgi-conditional-top .pgi-conditional-name{font-size:15px;font-weight:800}
+.pgi-conditional-bias{font-size:11px;font-weight:700;color:#a8b8d8}
+.pgi-conditional-bias.up{color:#65dfac}
+.pgi-conditional-bias.down{color:#ff819b}
+.pgi-conditional-decision{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:5px;padding:9px 10px;border:1px solid #bca27b66;border-radius:7px;background:#bca27b0a;color:#d4b68a}
+.pgi-conditional-decision strong{font-size:13px;letter-spacing:.5px}
+.pgi-conditional-decision span{font-size:10px}
+.pgi-conditional-reference{display:flex;flex-direction:column;gap:3px;color:#a8b8d8;font-size:10px}
+.pgi-conditional-reference strong{font-size:20px;line-height:1.2;color:#edf2ff;font-variant-numeric:tabular-nums}
+.pgi-conditional-reference small,.pgi-conditional-premium small{font-size:10px;color:#a8b8d8;line-height:1.45}
+.pgi-conditional-premium .pgi-mini-spark{margin:0;min-height:110px}
+.pgi-conditional-premium .pgi-mini-plot svg{height:92px}
+.pgi-conditional-reason{display:flex;flex-direction:column;gap:7px;color:#c5d0e3;font-size:11px;line-height:1.45}
+.pgi-conditional-reason>strong{font-size:12px;color:#e3c9a1}
+.pgi-conditional-costs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.pgi-conditional-costs>div{padding:8px;border:1px solid #53607855;border-radius:7px;display:flex;flex-direction:column;gap:4px;background:#0b111c66}
+.pgi-conditional-costs span{font-size:9px;color:#a8b8d8}
+.pgi-conditional-costs b{font-size:16px;color:#e1c49b;font-variant-numeric:tabular-nums}
+.pgi-conditional-levels{border:1px solid #52607566;border-radius:7px;padding:8px;color:#a8b8d8;font-size:11px;line-height:1.5}
+.pgi-conditional-levels summary{cursor:pointer;color:#d4b68a;font-weight:700}
+.pgi-conditional-level{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:8px;flex-wrap:wrap}
+.pgi-conditional-level b{color:#e8eefc;text-align:right;font-size:11px}
+.pgi-conditional-validity{color:#a8b8d8;font-size:10px;line-height:1.4}
+.pgi-conditional-premium .pgi-financial-chat-button{margin-top:auto;width:100%;box-sizing:border-box}
 </style>
 </head>
 <body>
@@ -3446,11 +3480,15 @@ function pgiConditionalCards(items,strict,now=Date.now()){
  const chosen=[];for(const dir of ["ACHAT","VENTE"]){const v=ranked.find(x=>x.p.direction===dir);if(v)chosen.push(v);}
  for(const x of ranked)if(chosen.length<4&&!chosen.includes(x))chosen.push(x);
  if(!chosen.length)return "";
- return '<div class="pgi-conditional-title">Configurations à vérifier · pas d’entrée validée</div><div class="pgi-conditional-note">Tendance technique confirmée, mais rentabilité insuffisante avec les frais forfaitaires. Vérifier le coût réel aller-retour, puis actualiser l’analyse.</div><div class="pgi-conditional-grid">'+chosen.map(({o,p,risk})=>{
- const cap=Math.floor(risk.maxBps)/100;const bias=p.direction==="ACHAT"?"Biais haussier":"Biais baissier";
- const prompt=financialCardChatPrompt({...o,bias:p.direction==="ACHAT"?"HAUSSIER":"BAISSIER"},null)+"\nConfiguration technique conditionnelle (non validée économiquement). Coût total aller-retour maximal théorique : "+cap.toFixed(2)+" %, stress à deux fois ce coût ; vérifier les frais réels, la cotation et la liquidité avant toute décision.";
- return '<div class="pgi-conditional-card" data-pgi-expiry="'+p.entryUntil+'"><div class="pgi-conditional-name">'+esc(o.name||o.symbol)+'</div><div class="pgi-conditional-note">'+bias+' · score '+p.score+'/100 (non probabiliste)</div>'+pgiMiniSparkMarkup(o.symbol,o.q?.marketState)+'<div class="pgi-conditional-note">Ratio brut : '+p.rr.toFixed(2)+':1</div><div>Coût total maximal : <b>'+cap.toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2})+' %</b></div><div class="pgi-conditional-note">À revérifier avant '+esc(planTime(p.entryUntil))+' · Paris</div><button type="button" class="pgi-financial-chat-button" data-pgi-financial-chat="'+esc(prompt)+'">Analyser avec le chat financier</button></div>';
- }).join("")+'</div>';
+ const number=(v,d=2)=>v.toLocaleString("fr-FR",{minimumFractionDigits:d,maximumFractionDigits:d});
+ return '<section class="pgi-conditional-section"><header class="pgi-conditional-header"><div class="pgi-conditional-title">Pistes de trading à surveiller</div><div class="pgi-conditional-note">Une direction a été détectée. Les conditions ne permettent pas encore de confirmer une entrée.</div></header><div class="pgi-conditional-grid">'+chosen.map(({o,p,risk})=>{
+ const cap=Math.floor(risk.maxBps)/100,buy=p.direction==="ACHAT",bias=buy?"Potentiel de hausse":"Potentiel de baisse";
+ const unit=p.currency?" "+p.currency:"",px=v=>esc(planPrice(v,p)+unit);
+ const capLabel=number(cap)+" %",standard="0,15 %";
+ const reason=cap<.15?"Les frais estimés dépassent le maximum compatible avec les critères de rentabilité.":"Le scénario de frais majorés ne satisfait pas tous les critères de rentabilité.";
+ const prompt=financialCardChatPrompt({...o,bias:buy?"HAUSSIER":"BAISSIER"},null)+"\nPiste conditionnelle, aucune entrée validée. Niveaux étudiés (pas des ordres) : zone "+p.entryMin+" à "+p.entryMax+", objectif "+p.target+", stop "+p.stop+". Coût maximal théorique "+cap.toFixed(2)+" %, estimation standard 0,15 %. Vérifier cotation, spread, commissions, glissement et niveaux avant toute décision.";
+ return '<article class="pgi-conditional-card pgi-conditional-premium" data-pgi-expiry="'+p.entryUntil+'"><div class="pgi-conditional-top"><div class="pgi-conditional-name">'+esc(o.name||o.symbol)+'</div><span class="pgi-conditional-bias '+(buy?"up":"down")+'">'+bias+'</span></div><div class="pgi-conditional-decision"><strong>ATTENDRE</strong><span>Entrée non confirmée</span></div><div class="pgi-conditional-reference"><span>Prix de référence de l’analyse</span><strong>'+px(p.entry)+'</strong><small>Cotation du '+esc(planTime(p.quoteAt))+' · Paris</small></div>'+pgiMiniSparkMarkup(o.symbol,o.q?.marketState)+'<div class="pgi-conditional-reason"><strong>Pourquoi attendre ?</strong><span>'+esc(reason)+'</span><div class="pgi-conditional-costs"><div><span>Frais estimés*</span><b>'+standard+'</b></div><div><span>Maximum théorique</span><b>'+esc(capLabel)+'</b></div></div><small>* Hypothèse de calcul, pas les frais réels de votre courtier. Pour 1 000 € de position, '+esc(capLabel)+' représente '+esc(number(cap*10))+' € de frais totaux.</small></div><details class="pgi-conditional-levels"><summary>Voir les niveaux étudiés</summary><div class="pgi-conditional-level"><span>Zone étudiée</span><b>'+px(p.entryMin)+' à '+px(p.entryMax)+'</b></div><div class="pgi-conditional-level"><span>Objectif théorique</span><b>'+px(p.target)+'</b></div><div class="pgi-conditional-level"><span>Stop théorique</span><b>'+px(p.stop)+'</b></div><div class="pgi-conditional-level"><span>Gain / risque avant frais</span><b>'+number(p.rr)+':1</b></div><small>Score technique : '+esc(p.score)+'/100. Ce score ne représente pas une probabilité de réussite. Ces niveaux ne sont pas validés pour une entrée.</small></details><div class="pgi-conditional-validity">Analyse à réactualiser avant <b>'+esc(planTime(p.entryUntil))+'</b> · Paris</div><button type="button" class="pgi-financial-chat-button" data-pgi-financial-chat="'+esc(prompt)+'">Analyser avec le chat financier</button></article>';
+ }).join("")+'</div></section>';
 }
 function qualityOpportunityOrder(items,now=Date.now()){
  return items.map(o=>({o,e:opportunityEconomics(o,now)})).filter(x=>x.e).sort((a,b)=>b.e.risk.stressRR-a.e.risk.stressRR||b.e.risk.netRR-a.e.risk.netRR||b.o.prob-a.o.prob||b.e.p.quoteAt-a.e.p.quoteAt||String(a.o.symbol).localeCompare(String(b.o.symbol))).map(x=>x.o);
@@ -3706,7 +3744,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
  const conditional=document.getElementById("homeConditionalWatch");if(conditional){const html=pgiConditionalCards(_smartCandidates,ranked);if(conditional._html!==html){conditional._html=html;pgiKeepGraphNodes(conditional,html);}conditional.hidden=!html;}
  try{renderHomeMarketWatch(ranked);}catch(e){console.warn("Surveillance indépendante",e.message);}
  const buys=pool.filter(o=>o.direction==="ACHAT").length,sells=pool.filter(o=>o.direction==="VENTE").length;
- const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" signaux affichés · "+buys+" achat(s) / "+sells+" vente(s) · "+ranked.length+" validés au total"+(buys===0?" · Recherche haussière en cours":sells===0?" · Recherche baissière en cours":"")+" · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Aucun signal confirmé actuellement · "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;const detail=document.getElementById("pgiDetailedHomeStatus");if(detail)detail.textContent=diagnostic+" · "+_serverSignalStatus;const status=bar.querySelector("[data-pgi-empty]");if(status){status.textContent=_homeJournalUnavailable?"Journal temporairement indisponible.":"Aucun point d’entrée confirmé pour le moment.";}}
+ const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" signaux affichés · "+buys+" achat(s) / "+sells+" vente(s) · "+ranked.length+" validés au total"+(buys===0?" · Recherche haussière en cours":sells===0?" · Recherche baissière en cours":"")+" · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Dernière vérification : "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;const detail=document.getElementById("pgiDetailedHomeStatus");if(detail)detail.textContent=diagnostic+" · "+_serverSignalStatus;const status=bar.querySelector("[data-pgi-empty]");if(status){status.textContent=_homeJournalUnavailable?"Journal temporairement indisponible.":"Aucun point d’entrée confirmé pour le moment.";}}
  // No scanner rendering or result copying from the home engine.
 }
 
