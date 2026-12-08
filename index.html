@@ -634,6 +634,16 @@ html{scrollbar-gutter:auto}
 .pgi-mini-spark .pgi-mini-short b{font-size:13px;font-weight:800}
 .pgi-mini-spark .pgi-mini-context{font-size:9px;color:#a8b8d8}
 .pgi-mini-spark .pgi-mini-context b{font-size:10px}
+.pgi-mini-spark .pgi-mini-chart-caption{font-size:9px;color:#a8b8d8;font-weight:600;line-height:1.3}
+.pgi-mini-spark .pgi-mini-plot{display:flex;align-items:stretch;gap:4px;width:100%;min-width:0}
+.pgi-mini-spark .pgi-mini-plot svg{flex:1;min-width:0;width:0;height:68px}
+.pgi-mini-spark .pgi-mini-price-axis{display:flex;flex-direction:column;justify-content:space-between;padding:1px 0;flex-shrink:0;color:#a8b8d8;font-size:9px;line-height:1.15;text-align:right;font-variant-numeric:tabular-nums;max-width:45%;overflow-wrap:anywhere}
+.pgi-mini-spark .pgi-mini-last{display:flex;align-items:baseline;justify-content:space-between;gap:5px;font-size:9px;color:#a8b8d8;line-height:1.3}
+.pgi-mini-spark .pgi-mini-last b{font-size:11px;color:#e8eefc;font-variant-numeric:tabular-nums}
+.pgi-mini-spark.detail .pgi-mini-plot svg{height:105px}
+.pgi-mini-spark.detail .pgi-mini-price-axis{font-size:11px}
+.pgi-mini-spark.ticker .pgi-mini-chart-caption,.pgi-mini-spark.ticker .pgi-mini-last,.pgi-mini-spark.ticker .pgi-mini-price-axis{display:none}
+.pgi-mini-spark.ticker .pgi-mini-plot svg{height:23px}
 </style>
 </head>
 <body>
@@ -1481,7 +1491,15 @@ function pgiMiniVariation15(bars){
  if(c.t-b.t!==300||b.t-a.t!==300||!Number.isFinite(a.open)||a.open<=0||!Number.isFinite(c.v)||c.v<=0)return null;
  const change=(c.v/a.open-1)*100;return Number.isFinite(change)?change:null;
 }
-function pgiMiniSparkSVG(record,state="",now=Date.now()){
+function pgiMiniPriceLabels(lo,hi,last,symbol){
+ const values=[lo,(lo+hi)/2,hi,last],positive=values.filter(x=>x>0),low=Math.min(...positive);
+ let digits=low>=1?2:Math.min(14,Math.max(4,Math.ceil(-Math.log10(low))+2));
+ if(/=X$/i.test(symbol))digits=Math.max(digits,/JPY=X$/i.test(symbol)?3:5);
+ const distinct=[...new Set(values)];while(digits<14&&new Set(distinct.map(v=>v.toFixed(digits))).size<distinct.length)digits++;
+ const fmt=v=>v.toLocaleString("fr-FR",{useGrouping:false,minimumFractionDigits:Math.min(2,digits),maximumFractionDigits:digits});
+ return {high:fmt(hi),mid:fmt((lo+hi)/2),low:fmt(lo),last:fmt(last)};
+}
+function pgiMiniSparkSVG(record,state="",now=Date.now(),symbol="",compact=false){
  const bars=record?.bars;if(!bars||bars.length<2)return '<span class="pgi-mini-placeholder">Historique indisponible</span>';
  const first=bars[0],last=bars.at(-1),change=(last.v/first.open-1)*100;if(!Number.isFinite(change))return '<span class="pgi-mini-placeholder">Historique indisponible</span>';
  const color=change>=.005?"#00d98b":change<=-.005?"#ff577b":"#a8b8d8",vals=bars.flatMap(b=>[b.open,b.v]),lo=Math.min(...vals),hi=Math.max(...vals),range=hi-lo,duration=last.t+300-first.t;
@@ -1496,9 +1514,12 @@ function pgiMiniSparkSVG(record,state="",now=Date.now()){
  const status=state==="CLOSED"?"Dernière séance":record.delayMinutes>0?"Flux graphique différé":age>480000?"Historique ancien":record.providerTimeUnknown?"Heure fournisseur non confirmée":"Bougies clôturées";
  const desc=status+" · "+period+" · variation "+opportunityChangeLabel(change)+" · clôture "+date+" (Paris) · âge "+pgiDataAge(age)+" · "+record.source+(record.exchange?" · "+record.exchange:"")+(record.failed?" · actualisation indisponible":"");
  const baseline=y(first.open).toFixed(2);
+ const prices=pgiMiniPriceLabels(lo,hi,last.v,symbol);
+ const priceAxis=compact?"":'<span class="pgi-mini-price-axis" aria-label="Échelle des prix"><span>'+esc(prices.high)+'</span><span>'+(range>0?esc(prices.mid):"")+'</span><span>'+(range>0?esc(prices.low):"")+'</span></span>';
+ const grid=compact?"":'<path d="M4 5 H236 M4 25.5 H236 M4 46 H236" fill="none" stroke="#71819c" stroke-opacity=".22" stroke-width=".6" vector-effect="non-scaling-stroke"/>';
  const change15=pgiMiniVariation15(bars),color15=change15==null?"#a8b8d8":change15>=.005?"#00d98b":change15<=-.005?"#ff577b":"#a8b8d8";
  const label15=change15==null?"Variation 15 min indisponible":"Variation des 15 min clôturées : "+opportunityChangeLabel(change15)+" · fin "+date+" (Paris)";
- return '<span class="pgi-mini-top pgi-mini-short" title="'+esc(label15)+'"><span>Variation 15 min</span><b style="color:'+color15+'">'+esc(opportunityChangeLabel(change15))+'</b></span><span class="pgi-mini-top pgi-mini-context"><span>Courbe '+esc(period)+'</span><b style="color:'+color+'">'+esc(opportunityChangeLabel(change))+'</b></span><svg viewBox="0 0 240 52" preserveAspectRatio="none" role="img" aria-label="'+esc(label15+" · "+desc)+'"><path d="M4 '+baseline+' H236" fill="none" stroke="#71819c" stroke-opacity=".4" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/><path d="'+area+'" fill="'+color+'" fill-opacity=".09"/><path d="'+line+'" fill="none" stroke="'+color+'" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="'+x(last.t+300).toFixed(2)+'" cy="'+y(last.v).toFixed(2)+'" r="2.6" fill="'+color+'"/></svg><span class="pgi-mini-axis"><span>'+esc(clock(first.t*1000))+'</span><span>5 min</span><span>'+esc(clock(record.lastEnd))+'</span></span><span class="pgi-mini-meta" title="'+esc(desc)+'">'+esc(status+" · "+date+(state==="CLOSED"?"":" · "+pgiDataAge(age))+(record.failed?" · actualisation indisponible":""))+'</span><span class="pgi-mini-source">'+esc(record.source)+' · Paris</span>';
+ return '<span class="pgi-mini-top pgi-mini-short" title="'+esc(label15)+'"><span>Variation 15 min</span><b style="color:'+color15+'">'+esc(opportunityChangeLabel(change15))+'</b></span><span class="pgi-mini-top pgi-mini-context"><span>Variation '+esc(period)+'</span><b style="color:'+color+'">'+esc(opportunityChangeLabel(change))+'</b></span><span class="pgi-mini-chart-caption">Évolution du prix · '+esc(period)+'</span><span class="pgi-mini-plot"><svg viewBox="0 0 240 52" preserveAspectRatio="none" role="img" aria-label="'+esc(label15+" · "+desc+" · dernier prix clôturé "+prices.last)+'">'+grid+'<path d="M4 '+baseline+' H236" fill="none" stroke="#71819c" stroke-opacity=".4" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/><path d="'+area+'" fill="'+color+'" fill-opacity=".09"/><path d="'+line+'" fill="none" stroke="'+color+'" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="'+x(last.t+300).toFixed(2)+'" cy="'+y(last.v).toFixed(2)+'" r="2.6" fill="'+color+'"/></svg>'+priceAxis+'</span><span class="pgi-mini-axis"><span>'+esc(clock(first.t*1000))+'</span><span>5 min</span><span>'+esc(clock(record.lastEnd))+'</span></span><span class="pgi-mini-last"><span>Dernier prix du graphique</span><b>'+esc(prices.last)+'</b></span><span class="pgi-mini-meta" title="'+esc(desc)+'">'+esc(status+" · "+date+(state==="CLOSED"?"":" · "+pgiDataAge(age))+(record.failed?" · actualisation indisponible":""))+'</span><span class="pgi-mini-source">'+esc(record.source)+' · Paris</span>';
 }
 function pgiMiniSparkNextAt(data,now=Date.now()){
  const age=now-data.lastEnd;if(age>3600000)return now+600000;if(data.delayMinutes>0||age>480000)return now+300000;
@@ -1525,7 +1546,7 @@ function pgiMiniSparkPump(){
  for(const el of nodes){
  const symbol=el.dataset.miniSymbol,key=pgiMiniSparkKey(symbol),record=_miniSparkCache.get(key);
  const stamp=key+"|"+String(record?.fetchedAt||0)+"|"+String(!!record?.failed)+"|"+String(record?.lastEnd?Math.floor(Math.max(0,now-record.lastEnd)/60000):0)+"|"+el.dataset.miniState;
- if(el._miniStamp!==stamp){el._miniStamp=stamp;el.innerHTML=record?.bars?pgiMiniSparkSVG(record,el.dataset.miniState,now):record?.failed?'<span class="pgi-mini-placeholder">Historique indisponible</span>':'<span class="pgi-mini-placeholder">Historique en attente</span>';}
+ if(el._miniStamp!==stamp){el._miniStamp=stamp;el.innerHTML=record?.bars?pgiMiniSparkSVG(record,el.dataset.miniState,now,symbol,el.classList.contains("ticker")):record?.failed?'<span class="pgi-mini-placeholder">Historique indisponible</span>':'<span class="pgi-mini-placeholder">Historique en attente</span>';}
  if(_miniSparkFlight.has(key)||record?.nextAt>now)continue;const priority=el.classList.contains("ticker")?3:el.closest("#homeCoreCoverageRows")?2:el.closest("#smartBar,.opp-pro-card,#pgiPlanDetail")?0:1;const old=requests.get(key);if(!old||priority<old.priority)requests.set(key,{symbol,key,priority});
  }
  for(const job of [...requests.values()].sort((a,b)=>a.priority-b.priority)){if(_miniSparkFlight.size>=2||_miniSparkCalls.length>=8)break;if(job.priority===3&&_miniSparkCalls.length>=3)continue;void pgiMiniSparkFetch(job.symbol,job.key);}
