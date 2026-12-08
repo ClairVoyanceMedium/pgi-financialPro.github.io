@@ -3483,7 +3483,7 @@ async function loadOppBand(force=false){
  try{
    const preferred=getBandMarkets();
    const universe=[...new Map([...preferred,...SCAN_UNIVERSES.all].map(m=>[m.s,m])).values()];
-   const retainSymbols=[...new Set([...qualityOpportunityOrder(validHomePlans()).slice(0,3).map(x=>x.symbol),..._homeSeeds.filter(s=>Date.now()-(_homeExamined.get(s)||0)>=90000).slice(0,3)])];
+   const retainSymbols=[...new Set([...balancedLiveSelection(qualityOpportunityOrder(validHomePlans())).map(x=>x.symbol),..._homeSeeds.filter(s=>Date.now()-(_homeExamined.get(s)||0)>=90000).slice(0,3)])].slice(0,6);
    const retained=retainSymbols.map(s=>universe.find(m=>m.s===s)).filter(Boolean);
    const markets=homeMarketBatch(universe,retained,HOME_SCAN_BATCH);
    invalidateQuotes(retained.map(m=>m.s));
