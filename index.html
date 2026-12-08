@@ -1449,8 +1449,8 @@ function pgiQuoteDisplayStatus(q,now=Date.now()){
  if(!Number.isFinite(ts)||ts<=0||age< -30000)return {label:"Horodatage non confirmé",kind:"unknown",age:""};
  const ageText=pgiDataAge(age);
  if(state==="CLOSED")return {label:"Marché fermé",kind:"closed",age:ageText};
- if(Number.isFinite(delay)&&delay>0)return {label:"Flux différé · "+delay+" min",kind:"delayed",age:ageText};
- if(age>120000)return {label:"Cours ancien · "+ageText,kind:"delayed",age:ageText};
+ if(Number.isFinite(delay)&&delay>0)return {label:"Retard fournisseur : "+delay+" min",kind:"delayed",age:ageText};
+ if(age>120000)return {label:"Cotation datant de "+ageText,kind:"delayed",age:ageText};
  if(!quoteQuality(q,now/1000).ok)return {label:"Séance non confirmée",kind:"unknown",age:ageText};
  return {label:"Cotation récente",kind:"recent",age:ageText};
 }
