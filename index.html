@@ -654,6 +654,13 @@ html{scrollbar-gutter:auto}
 @media(max-width:350px){.pgi-conditional-grid{grid-template-columns:1fr}}
 #homeRecentSignals{margin:12px 0}
 #homeRecentSignals .pgi-conditional-card{border-color:#52607588;background:#71819c08;color:#a8b8d8}
+/* Compact home: diagnostics on demand. */
+.pgi-tech-panel{margin:8px 0;padding:8px 10px;border:1px solid #39465880;border-radius:9px;color:#a8b8d8;font-size:10px;text-align:left;line-height:1.45}
+.pgi-tech-panel summary{cursor:pointer;color:#a8b8d8;font-size:11px;font-weight:650}
+.pgi-tech-panel[hidden]{display:none}
+#homeScreen .pgi-home-summary{font-size:10px;margin-top:5px!important}
+#smartBar [data-pgi-empty]{font-size:12px!important;font-weight:650;padding:9px 5px!important}
+#pgiDetailedHomeStatus{margin-top:6px;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -683,9 +690,9 @@ html{scrollbar-gutter:auto}
       <div id="smartBar" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:stretch;width:100%">
         <span style="font-size:9px;color:#6b7a99;grid-column:1/-1">Calcul en cours…</span>
       </div>
-      <div id="smartBarDiagnostic" class="small" style="text-align:center;margin-top:8px"></div>
-      <div id="pgiMomentumStatus" class="small" style="text-align:center;margin-top:6px;color:#a8b8d8">Radar de marché · initialisation</div>
-      <div id="homeRecentSignals" hidden></div><div id="homeConditionalWatch" hidden></div><div id="homeMarketWatch" hidden style="margin-top:16px"></div>
+      <div id="smartBarDiagnostic" class="small pgi-home-summary" style="text-align:center;margin-top:8px"></div>
+      <details class="pgi-tech-panel"><summary>État du radar et diagnostics</summary><div id="pgiMomentumStatus" class="small" style="margin-top:6px;color:#a8b8d8">Radar de marché · initialisation</div><div id="pgiDetailedHomeStatus" class="small"></div></details>
+      <div id="homeConditionalWatch" hidden></div><div id="homeMarketWatch" hidden style="margin-top:16px"></div><details id="homeHistoryPanel" class="pgi-tech-panel" hidden><summary>Historique des opportunités expirées</summary><div id="homeRecentSignals"></div></details>
       <details id="homeCoreCoverage" style="margin-top:12px;border:1px solid #26344c;border-radius:12px;padding:10px;text-align:left" open><summary class="pgi-home-heading pgi-heading-disclosure"><span class="pgi-heading-copy"><span class="pgi-heading-title">Forex &amp; matières premières</span><span class="pgi-heading-subtitle">Cours, variations et fraîcheur des données</span></span></summary><div id="homeCoreCoverageRows" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px;margin-top:8px"><span class="small">Récupération des cotations…</span></div></details>
     </div>
   </header>
@@ -2380,12 +2387,23 @@ function regionMacroCovered(symbol,calendar,now=Date.now()){
  return !symbol.startsWith("^")||["^GSPC","^DJI","^IXIC","^NDX","^RUT","^VIX","^FCHI","^GDAXI","^STOXX50E","^IBEX","^AEX","^STOXX","^FTSEMIB"].includes(symbol);
 }
 function macroEventRelevant(symbol,event){
+ const label=String(event.event||"").trim(),src=String(event.source||"");
+ const directUS=(src==="BEA"&&/^U\.S\. International Trade in Goods and Services(?:,.*)?$/i.test(label))||(src==="BLS"&&/^Productivity and Costs(?:\s*\(R\))?(?:\s+for.*)?$/i.test(label));
+ if(directUS&&String(event.country||"").toUpperCase()==="US"&&/^[A-Z]{6}=X$/.test(symbol)&&!symbol.slice(0,-2).match(/.{3}/g).includes("USD"))return false;
  const source=String(event.source||""),region=String(event.country||"").toUpperCase();
  if(!["ONS","BoE","ESRI","BoJ","Statistics Japan","BoC","RBA","RBNZ","BNS"].includes(source)||!["GB","JP","CA","AU","NZ","CH"].includes(region))return true;
  const currencies={GB:"GBP",JP:"JPY",CA:"CAD",AU:"AUD",NZ:"NZD",CH:"CHF"};
  if(symbol.endsWith("=X"))return symbol.slice(0,-2).match(/.{3}/g)?.includes(currencies[region])===true;
  const regional={GB:/\.L$|^\^FTSE$/,JP:/\.T$|^\^N225$/,CA:/\.(TO|V)$|^\^GSPTSE$/,AU:/\.AX$|^\^AXJO$/,NZ:/\.NZ$|^\^NZ50$/,CH:/\.SW$|^\^SSMI$/};
  return regional[region].test(symbol);
+}
+function pgiNormalizeMacroTimes(calendar){
+ if(!calendar||!Array.isArray(calendar.items))return calendar;
+ const items=calendar.items.map(x=>{
+ const name=String(x.event||"").trim(),country=String(x.country||"").toUpperCase();
+ if(country==="US"&&String(x.date)==="2026-12-08"&&!x.time&&((x.source==="BEA"&&/^U\.S\. International Trade in Goods and Services(?:,.*)?$/i.test(name))||(x.source==="BLS"&&/^Productivity and Costs(?:\s*\(R\))?(?:\s+for.*)?$/i.test(name))))return {...x,date:"2026-12-08T13:30:00Z",time:"13:30:00Z",timeVerified:true};
+ return x;
+ });return {...calendar,items};
 }
 function macroRiskFor(m,term,now=Date.now()){
  const articles=Array.isArray(term?.globalNews?.articles)?term.globalNews.articles:[];
@@ -2397,15 +2415,16 @@ function macroRiskFor(m,term,now=Date.now()){
  const relevant=a=>{const title=(String(a.title||"")+" "+String(a.desc||"")).toLowerCase();const impacted=(a.impacted||[]).join(" ").toLowerCase();const parts=type==="Forex"||symbol.endsWith("=X")?["dollar","inflation","central bank","fed","ecb","taux","eur/usd","yen","forex","bce"]:type==="Crypto"||symbol.endsWith("-USD")?["bitcoin","crypto","fed","taux","inflation"]:type==="Commodité"||symbol.endsWith("=F")?["pétrole","oil","gaz","gas","gold","lingot","xau","energy","sanction","inflation","geopolit"]:["indices","stocks","bourse","nasdaq","banque","fed","inflation","taux","recession"];return (name.length>=4&&title.includes(name))||parts.some(x=>title.includes(x)||impacted.includes(x));};
  const related=recent.filter(relevant).sort((a,b)=>(Number(b.riskScore)||0)-(Number(a.riskScore)||0));
  const highNews=related.some(a=>Number(a.riskScore)>=65&&now-Date.parse(a.pub)<=7200000);
- const calendar=term?.economicCalendar,items=Array.isArray(calendar?.items)?calendar.items:[];
+ const calendar=pgiNormalizeMacroTimes(term?.economicCalendar),items=Array.isArray(calendar?.items)?calendar.items:[];
  const calAge=now-Date.parse(calendar?.ts||"");
  const covered=Array.isArray(calendar?.coverage)?calendar.coverage:[];
  const partialOk=calendar?.partial!==true||regionMacroCovered(symbol,calendar,now);
  const calendarOk=calendar?.ok===true&&calendar.source&&calendar.source!=="none"&&items.length>0&&Number.isFinite(calAge)&&calAge>=-120000&&calAge<=4500000&&partialOk;
  const day=new Date(now).toISOString().slice(0,10);
  const highEvents=items.filter(x=>String(x.impact).toLowerCase()==="fort"&&macroEventRelevant(symbol,x)).filter(x=>{const d=String(x.date||"");const raw=d.includes("T")?d:(d+"T"+String(x.time||""));if(!/(Z|[+-]\d\d:\d\d)$/.test(raw))return d.startsWith(day);const t=Date.parse(raw);return Number.isFinite(t)&&Math.abs(t-now)<=3600000;});
+ const eventLabel=highEvents.length?(()=>{const x=highEvents[0],d=String(x.date||""),raw=d.includes("T")?d:d+"T"+String(x.time||""),t=/(Z|[+-]\d\d:\d\d)$/.test(raw)?Date.parse(raw):NaN;return Number.isFinite(t)?"Publication macro importante : "+String(x.event||"").slice(0,100)+" · "+new Date(t).toLocaleTimeString("fr-FR",{timeZone:"Europe/Paris",hour:"2-digit",minute:"2-digit"})+" Paris":"Publication macro importante proche ou horaire incertain : "+String(x.event||"").slice(0,100);})():"";
  const risk=related.length?Math.max(...related.map(x=>Number(x.riskScore)||0)):null;
- const reasons=[!newsOk?"Actualités récentes non confirmées":highNews?"Actualité à risque élevé : "+String(related[0]?.title||"").slice(0,130):"Actualités vérifiées : "+recent.length+" titres datés (6 h)",!calendarOk?"Calendrier macro incomplet pour cet instrument":highEvents.length?"Publication macro importante proche ou horaire incertain : "+String(highEvents[0]?.event||"").slice(0,100):calendar.partial?"Calendrier institutionnel partiel : aucun événement fort répertorié à proximité":"Calendrier macro contrôlé ; aucun événement fort proche identifié"];
+ const reasons=[!newsOk?"Actualités récentes non confirmées":highNews?"Actualité à risque élevé : "+String(related[0]?.title||"").slice(0,130):"Actualités vérifiées : "+recent.length+" titres datés (6 h)",!calendarOk?"Calendrier macro incomplet pour cet instrument":highEvents.length?eventLabel:calendar.partial?"Calendrier institutionnel partiel : aucun événement fort répertorié à proximité":"Calendrier macro contrôlé ; aucun événement fort proche identifié"];
  if(related[0]&&newsOk)reasons.push("Actualité liée : "+String(related[0].title).slice(0,140)+" ("+String(related[0].source)+")");
  const y=term?.yieldCurve;
  if(y?.ok===true&&y.spread10y2y!=null&&Number.isFinite(+y.spread10y2y))reasons.push("Courbe des taux 10 ans/2 ans : "+Number(y.spread10y2y).toFixed(2)+" (contexte, non signal direct)");
@@ -2634,7 +2653,7 @@ async function confirmExpertCandidates(items,threshold=70,onConfirmed=null,lane=
  if(lane==="home"){if(checked.length>=3&&failures>=Math.ceil(checked.length/2)){_homeDeepBudget=Math.max(3,_homeDeepBudget-2);_homeHealthyCycles=0;}else if(checked.length>=3&&failures===0){if(++_homeHealthyCycles>=3){_homeDeepBudget=Math.min(HOME_DEEP_BUDGET,_homeDeepBudget+1);_homeHealthyCycles=0;}}else _homeHealthyCycles=0;}
  if(lane==="scanner"){if(checked.length>=3&&failures>=Math.ceil(checked.length/2)){_deepBudget=Math.max(6,_deepBudget-2);_deepHealthyCycles=0;}else if(checked.length>=3&&failures===0){if(++_deepHealthyCycles>=2){_deepBudget=Math.min(GLOBAL_DEEP_BUDGET,_deepBudget+2);_deepHealthyCycles=0;}}else _deepHealthyCycles=0;}
  const confirmed=new Map(candidates.map((o,i)=>[o,checked[i]]));
- return items.map(o=>confirmed.get(o)||rejectCandidate(o,!o.q?"Cours indisponible":!o.quality?.ok?o.quality?.reason||"Cotation non admissible":!o.macro?.ok?o.macro?.reasons?.find(r=>/incomplet|non confirm|risque élevé|proche ou horaire/.test(r))||"Risque macroéconomique":"Validation approfondie : prochain cycle de rotation"));
+ return items.map(o=>confirmed.get(o)||rejectCandidate(o,!o.q?"Cours indisponible":!o.quality?.ok?o.quality?.reason||"Cotation non admissible":!o.macro?.ok?o.macro?.reasons?.find(r=>/incomplet|non confirm|risque élevé|Publication macro importante|proche ou horaire/.test(r))||"Risque macroéconomique":"Validation approfondie : prochain cycle de rotation"));
 }
 
 function signalDiagnostics(items){
@@ -2757,7 +2776,7 @@ function rememberScannerObservation(o){
 function scannerWatchHTML(plans){
  const now=Date.now(),active=new Set(plans.map(o=>o.symbol)),list=[..._scannerObservations.values()].filter(o=>!active.has(o.symbol)&&(!_scannerAllowed||_scannerAllowed.has(o.symbol))&&now-o.seenAt<=300000).sort((a,b)=>Number(quoteQuality(b.q).ok)-Number(quoteQuality(a.q).ok)||(Number(b.prob)||0)-(Number(a.prob)||0)).slice(0,Math.max(0,10-plans.length));
  if(!list.length)return "";
- return '<div class="scan-card-section">'+list.map(o=>{const q=quoteQuality(o.q),reason=!q.ok?q.reason:!o.macro?.ok?(o.macro?.reasons||[]).find(x=>/incomplet|non confirm|risque élevé|proche ou horaire/i.test(x))||"Risque macro":o.expert?.reason||"Confirmation approfondie en attente";return renderOppPro({...o,observation:true,benter:false,sharedPlan:null,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",price:Number(o.q.regularMarketPrice),raisons:[reason,"Observation uniquement. Aucun ordre confirmé."]});}).join("")+'</div>';
+ return '<div class="scan-card-section">'+list.map(o=>{const q=quoteQuality(o.q),reason=!q.ok?q.reason:!o.macro?.ok?(o.macro?.reasons||[]).find(x=>/incomplet|non confirm|risque élevé|Publication macro importante|proche ou horaire/i.test(x))||"Risque macro":o.expert?.reason||"Confirmation approfondie en attente";return renderOppPro({...o,observation:true,benter:false,sharedPlan:null,direction:"ATTENTE",entry:null,target:null,stop:null,rr:"—",price:Number(o.q.regularMarketPrice),raisons:[reason,"Observation uniquement. Aucun ordre confirmé."]});}).join("")+'</div>';
 }
 function rememberScannerPlan(x){if(tradingPlan(x)){const prior=_scannerPlans.get(x.symbol);if(!prior||tradingPlan(x).quoteAt>=(tradingPlan(prior)?.quoteAt||0))_scannerPlans.set(x.symbol,x);pgiImmediateOpportunity(x);}}
 function validScannerPlans(){for(const [s,x] of _scannerPlans)if(!tradingPlan(x))_scannerPlans.delete(s);return [..._scannerPlans.values()];}
@@ -3507,7 +3526,7 @@ function rememberHomeObservation(o){
  if(!o?.symbol)return;
  const previous=_homeObservations.get(o.symbol);
  const q=o.q||previous?.q||null;
- _homeObservations.set(o.symbol,{quality:o.quality||{ok:false},bias:o.bias||"NEUTRE",name:o.name||previous?.name||o.symbol,symbol:o.symbol,q,score:Number.isFinite(o.score)?o.score:Number.isFinite(o.prob)?o.prob:null,reason:o.expert?.reason||o.raisons?.[0]||"",seenAt:Date.now()});
+ _homeObservations.set(o.symbol,{quality:o.quality||{ok:false},bias:o.bias||"NEUTRE",name:o.name||previous?.name||o.symbol,symbol:o.symbol,q,score:Number.isFinite(o.score)?o.score:Number.isFinite(o.prob)?o.prob:null,reason:!o.macro?.ok?(o.macro?.reasons||[]).find(x=>/incomplet|non confirm|risque élevé|Publication macro importante|proche ou horaire/.test(x))||o.expert?.reason||"":o.expert?.reason||"",seenAt:Date.now()});
 }
 function renderHomeCoreCoverage(active,watch,now=Date.now()){
  const el=document.getElementById("homeCoreCoverageRows");if(!el)return;
@@ -3563,10 +3582,10 @@ function renderHomeMarketWatch(active){
  if(!changed&&now-(el._lastPaint||0)<30000)return;
  el._selectionKey=key;el._lastPaint=now;el.hidden=!chosen.length;
  if(!chosen.length){el.replaceChildren();return;}
- const html='<div class="pgi-home-heading pgi-heading-watch"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Marchés à surveiller</h2><p class="pgi-heading-subtitle">Sélection stable 2 min · cours actualisés toutes les 30 s · aucune entrée validée</p></div></div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">'+chosen.map(o=>{
+ const html='<div class="pgi-home-heading pgi-heading-watch"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Marchés à surveiller</h2><p class="pgi-heading-subtitle">Sélection stable 2 min · pistes actuelles, aucune entrée validée</p></div></div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">'+chosen.map(o=>{
  const q=o.q,status=pgiQuoteDisplayStatus(q,now),fresh=quoteQuality(q,now/1000).ok,bias=fresh?o.bias:"NEUTRE";
  const color=bias==="HAUSSIER"?"#00ff88":bias==="BAISSIER"?"#ff3b6b":"#a8b8d8";
- return '<div style="border:1px solid '+color+'88;border-radius:12px;padding:9px 5px;text-align:center;background:'+color+'0b;overflow-wrap:anywhere"><div style="font-weight:800;font-size:10px;color:'+color+'">'+(bias==="HAUSSIER"?"HAUSSIER · SURVEILLANCE":bias==="BAISSIER"?"BAISSIER · SURVEILLANCE":"SURVEILLANCE · À REVÉRIFIER")+'</div><div style="font-weight:700;font-size:12px;color:#e8eefc">'+esc(o.name)+'</div>'+pgiMiniSparkMarkup(o.symbol,q.marketState)+'<div style="font-size:11px;color:#e8eefc">'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · séance <span style="color:'+opportunityChangeColor(q.regularMarketChangePercent)+'">'+esc(opportunityChangeLabel(q.regularMarketChangePercent))+'</span></div><div class="pgi-quote-status '+status.kind+'">'+esc(status.label)+'</div><div style="font-size:9px;color:#a8b8d8">Cotation '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div><div style="font-size:9px;color:#a8b8d8">Entrée non validée</div>'+financialCardChatButton(o)+'</div>';
+ return '<div style="border:1px solid '+color+'88;border-radius:12px;padding:9px 5px;text-align:center;background:'+color+'0b;overflow-wrap:anywhere"><div style="font-weight:800;font-size:10px;color:'+color+'">'+(bias==="HAUSSIER"?"HAUSSIER · SURVEILLANCE":bias==="BAISSIER"?"BAISSIER · SURVEILLANCE":"SURVEILLANCE · À REVÉRIFIER")+'</div><div style="font-weight:700;font-size:12px;color:#e8eefc">'+esc(o.name)+'</div>'+pgiMiniSparkMarkup(o.symbol,q.marketState)+'<div style="font-size:11px;color:#e8eefc">'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · séance <span style="color:'+opportunityChangeColor(q.regularMarketChangePercent)+'">'+esc(opportunityChangeLabel(q.regularMarketChangePercent))+'</span></div><div class="pgi-quote-status '+status.kind+'">'+esc(status.label)+'</div><div style="font-size:9px;color:#a8b8d8">Cotation '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div><div style="font-size:10px;color:#d4b68a">Pourquoi attendre ?</div><div style="font-size:9px;color:#a8b8d8">'+esc(o.reason||"Confirmation technique ou économique en attente") +'</div>'+financialCardChatButton(o)+'</div>';
  }).join("")+'</div>';
  pgiKeepGraphNodes(el,html);
 }
@@ -3683,11 +3702,11 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
   bar.appendChild(card);
  }
  }
- const history=document.getElementById("homeRecentSignals");if(history){const html=pool.length?"":pgiRecentHomeHTML(_homeRecent);if(history._html!==html){history._html=html;pgiKeepGraphNodes(history,html);}history.hidden=!html;}
+ const history=document.getElementById("homeRecentSignals"),historyPanel=document.getElementById("homeHistoryPanel");if(history&&historyPanel){const html=pgiRecentHomeHTML(_homeRecent);if(history._html!==html){history._html=html;pgiKeepGraphNodes(history,html);}historyPanel.hidden=!html;}
  const conditional=document.getElementById("homeConditionalWatch");if(conditional){const html=pgiConditionalCards(_smartCandidates,ranked);if(conditional._html!==html){conditional._html=html;pgiKeepGraphNodes(conditional,html);}conditional.hidden=!html;}
  try{renderHomeMarketWatch(ranked);}catch(e){console.warn("Surveillance indépendante",e.message);}
  const buys=pool.filter(o=>o.direction==="ACHAT").length,sells=pool.filter(o=>o.direction==="VENTE").length;
- const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" signaux affichés · "+buys+" achat(s) / "+sells+" vente(s) · "+ranked.length+" validés au total"+(buys===0?" · Recherche haussière en cours":sells===0?" · Recherche baissière en cours":"")+" · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Aucun signal confirmé actuellement · "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;const status=bar.querySelector("[data-pgi-empty]");if(status){status.textContent=(_homeJournalUnavailable?"Journal temporairement indisponible. ":"Aucune entrée confirmée actuellement. ")+diagnostic;}}
+ const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" signaux affichés · "+buys+" achat(s) / "+sells+" vente(s) · "+ranked.length+" validés au total"+(buys===0?" · Recherche haussière en cours":sells===0?" · Recherche baissière en cours":"")+" · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Aucun signal confirmé actuellement · "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;const detail=document.getElementById("pgiDetailedHomeStatus");if(detail)detail.textContent=diagnostic+" · "+_serverSignalStatus;const status=bar.querySelector("[data-pgi-empty]");if(status){status.textContent=_homeJournalUnavailable?"Journal temporairement indisponible.":"Aucun point d’entrée confirmé pour le moment.";}}
  // No scanner rendering or result copying from the home engine.
 }
 
