@@ -726,6 +726,8 @@ html{scrollbar-gutter:auto}
 .pgi-voice-status[hidden]{display:none}
 .pgi-speech-replay{margin-top:8px;padding-top:6px;border-top:1px solid #26344c}
 .pgi-replay-btn{font-size:11px;color:#d4b68a;border-color:#bca27b66;cursor:pointer}
+.pgi-reply-voice-status{display:block;color:#a8b8d8;font-size:10px;line-height:1.4;margin-top:5px}
+.pgi-reply-voice-status[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -2122,7 +2124,7 @@ function newsDirBadge(riskScore,title){const r=riskScore==null?null:Number(riskS
 // ══════════════════════════════════════════════════════════════
 // VOICE SYSTEM — Web Speech API (v9.3 — lecture clarifiée)
 // ══════════════════════════════════════════════════════════════
-let _voiceEnabled = localStorage.getItem("pgi_voice") === "1";
+let _voiceEnabled = localStorage.getItem("pgi_voice") !== "0";
 let _voiceSpeaking = false;
 let _cachedVoice = null;
 
@@ -2184,9 +2186,12 @@ function splitIntoSpeechChunks(text,maxLen=110){
 let _speechQueue=[],_speechCurrent=null,_speechSession=0,_speechWatchdog=null,_speechNextTimer=null,_pgiVoiceStarted=false,_pgiVoicePriming=false;
 function pgiVoiceStatus(message){
  document.querySelectorAll(".pgi-voice-status").forEach(el=>{el.textContent=message||"";el.hidden=!message;});
+ for(const box of [document.getElementById("chatBox"),document.getElementById("chartChatBox"),document.getElementById("chartAIResult")]){
+  const el=box?.querySelectorAll(".pgi-reply-voice-status");const last=el?.[el.length-1];if(last){last.textContent=message||"";last.hidden=!message;}
+ }
 }
 function resetFinancialSpeech(){
- _speechSession++;_speechQueue=[];_speechCurrent=null;_voiceSpeaking=false;_pgiVoicePriming=false;
+ _speechSession++;_speechQueue=[];if(_speechCurrent){_speechCurrent.onstart=null;_speechCurrent.onend=null;_speechCurrent.onerror=null;}_speechCurrent=null;_voiceSpeaking=false;_pgiVoicePriming=false;_pgiVoiceStarted=false;
  clearTimeout(_speechWatchdog);clearTimeout(_speechNextTimer);_speechWatchdog=null;_speechNextTimer=null;
  if(window.speechSynthesis?.speaking||window.speechSynthesis?.pending||window.speechSynthesis?.paused)window.speechSynthesis.cancel();
  pgiVoiceStatus("");
@@ -2212,8 +2217,10 @@ function playNextSpeech(){
   clearTimeout(_speechWatchdog);_speechWatchdog=null;_speechCurrent=null;_voiceSpeaking=false;
   // Detach callbacks before cancellation: late interrupted/canceled events cannot consume the next chunk.
   utt.onend=null;utt.onerror=null;utt.onstart=null;
-  if(!error){_pgiVoiceStarted=true;_pgiVoicePriming=false;pgiVoiceStatus(_speechQueue.length?"Lecture en cours…":"Lecture terminée.");if(_speechQueue.length)pgiSpeechSchedule(session,100);return;}
+  if(!error){_pgiVoiceStarted=true;_pgiVoicePriming=false;pgiVoiceStatus(_speechQueue.length?"Lecture en cours…":item.prime?"Voix prête.":"Lecture terminée.");if(_speechQueue.length)pgiSpeechSchedule(session,100);return;}
   if(synth.speaking||synth.pending||synth.paused){try{synth.cancel();}catch{}}
+  // A failed activation message must never erase the actual answer.
+  if(item.prime){_pgiVoiceStarted=false;_pgiVoicePriming=false;pgiVoiceStatus("Voix à réactiver automatiquement à la réponse.");if(_speechQueue.length)pgiSpeechSchedule(session,200);return;}
   if(error!=="not-allowed"&&item.retry<1){
    const parts=splitIntoSpeechChunks(chunk,55);
    _speechQueue.unshift(...parts.map(text=>({text,retry:1})));
@@ -2224,7 +2231,7 @@ function playNextSpeech(){
  };
  utt.onstart=()=>{if(session!==_speechSession||_speechCurrent!==utt)return;started=true;_pgiVoiceStarted=true;_pgiVoicePriming=false;clearTimeout(_speechWatchdog);_speechWatchdog=setTimeout(()=>finish("timeout"),Math.max(30000,chunk.length*350));pgiVoiceStatus("Lecture en cours…");};
  utt.onend=()=>finish();utt.onerror=e=>finish(e?.error||"synthesis-failed");
- _speechWatchdog=setTimeout(()=>{if(!started)finish("start-timeout");},12000);
+ _speechWatchdog=setTimeout(()=>{if(!started)finish("start-timeout");},item.prime?4000:12000);
  try{synth.resume();}catch{}try{synth.speak(utt);}catch{finish("synthesis-failed");}
 }
 function speak(text,force=false){
@@ -2234,10 +2241,10 @@ function speak(text,force=false){
  if(!_speechNextTimer)playNextSpeech();
 }
 
-function pgiPrimeVoice(){
- if(!_voiceEnabled||!window.speechSynthesis||_pgiVoiceStarted||_pgiVoicePriming||_speechCurrent)return;
- // Called synchronously by the question/analysis button or Enter key, before await.
- _pgiVoicePriming=true;speak("Analyse en cours.",true);
+function pgiPrimeVoice(fromCard=false){
+ if(!_voiceEnabled||!window.speechSynthesis||(!fromCard&&_pgiVoiceStarted)||_pgiVoicePriming||_speechCurrent||_speechQueue.length)return;
+ // Card buttons invoke this directly in the trusted click, before navigation or fetch.
+ _pgiVoicePriming=true;_speechQueue.push({text:"Analyse en cours.",retry:0,prime:true});playNextSpeech();
 }
 function financialSpeechExcerpt(text){
  let raw=String(text||"").replace(/\r\n?/g,"\n").replace(/```[\s\S]*?(?:```|$)/g,"\n").replace(/!\[[^\]]*\]\([^)]*\)/g," ").replace(/<https?:\/\/[^>]+>/gi," ");
@@ -2287,17 +2294,18 @@ function financialSpeechExcerpt(text){
  return selected.join("\n");
 }
 function speakFinancialReply(text,scope=""){
- if(!_voiceEnabled||document.hidden)return;
+ if(!_voiceEnabled){pgiVoiceStatus("Voix OFF · activez la voix ou appuyez sur Écouter.");return;}
+ if(document.hidden){pgiVoiceStatus("Page inactive · appuyez sur Écouter pour lire la réponse.");return;}
  if(!window.speechSynthesis){pgiVoiceStatus("Synthèse vocale non disponible dans ce navigateur.");return;}
  // Do not discard an Expert reply just because the chart panel has been refreshed.
- if(scope==="assistantScreen"&&!document.getElementById(scope)?.classList.contains("active"))return;
+ if(scope==="assistantScreen"&&!document.getElementById(scope)?.classList.contains("active")){pgiVoiceStatus("Réponse prête · ouvrez le chat et appuyez sur Écouter.");return;}
  const excerpt=financialSpeechExcerpt(text);if(!excerpt){pgiVoiceStatus("Aucun passage vocal exploitable dans cette réponse.");return;}
- speak(excerpt);
+ pgiVoiceStatus("Lecture automatique en préparation…");speak(excerpt);
 }
 function pgiSpeechReplayHTML(text){
  const excerpt=financialSpeechExcerpt(text);
  if(!excerpt||!window.speechSynthesis)return "";
- return '<div class="pgi-speech-replay"><button type="button" class="tf-btn pgi-replay-btn" data-pgi-replay="'+esc(encodeURIComponent(excerpt))+'">Réécouter la réponse</button></div>';
+ return '<div class="pgi-speech-replay"><button type="button" class="tf-btn pgi-replay-btn" data-pgi-replay="'+esc(encodeURIComponent(excerpt))+'">Écouter / réécouter la réponse</button><span class="pgi-reply-voice-status" role="status" hidden></span></div>';
 }
 document.addEventListener("click",event=>{
  const btn=event.target.closest?.("[data-pgi-replay]");if(!btn)return;
@@ -3118,6 +3126,8 @@ document.addEventListener("click",event=>{
  const btn=event.target.closest?.("[data-pgi-financial-chat]");if(!btn)return;
  event.preventDefault();event.stopPropagation();
  const prompt=btn.dataset.pgiFinancialChat;if(!prompt)return;
+ // All card types share this handler, including every home market/quote/conditional card.
+ pgiPrimeVoice(true);
  showScreen("assistant");
  if(_chatBusy){_pgiPendingCardChat=prompt;return;}
  void sendChat(prompt);
