@@ -1215,7 +1215,7 @@ argent</textarea>
         <b style="font-family:'Montserrat',sans-serif;font-size:13px">💬 Expert Financier</b>
         <div style="font-size:10px;color:#6b7a99;margin-top:2px">Pose tes questions sur cette analyse — réponse d'un expert senior</div>
       </div>
-      <button onclick="clearChartChat()" style="background:none;border:1px solid #1c2d48;border-radius:7px;color:#6b7a99;padding:4px 9px;font-size:10px;cursor:pointer">Effacer</button>
+      <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:flex-start;gap:6px"><div id="voiceBtnExpert"></div><button type="button" onclick="clearChartChat()" style="background:none;border:1px solid #1c2d48;border-radius:7px;color:#6b7a99;padding:4px 9px;font-size:10px;cursor:pointer">Effacer</button></div>
     </div>
     <div id="chartQuickQs" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px"></div>
     <div id="chartChatBox" style="max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:9px;scrollbar-width:thin;scrollbar-color:#1c2d48 transparent"></div>
@@ -2181,12 +2181,12 @@ function splitIntoSpeechChunks(text,maxLen=110){
  const chunks=[];for(const part of String(text||"").split(/\n+|(?<=[.!?;])\s+/)){let buf="";for(const word of part.trim().split(/\s+/).filter(Boolean)){if(buf&&buf.length+word.length+1>maxLen){chunks.push(buf);buf="";}buf+=(buf?" ":"")+word;}if(buf)chunks.push(buf);}
  return chunks.filter(s=>/[\p{L}\p{N}]/u.test(s));
 }
-let _speechQueue=[],_speechCurrent=null,_speechSession=0,_speechWatchdog=null,_speechNextTimer=null;
+let _speechQueue=[],_speechCurrent=null,_speechSession=0,_speechWatchdog=null,_speechNextTimer=null,_pgiVoiceStarted=false,_pgiVoicePriming=false;
 function pgiVoiceStatus(message){
  document.querySelectorAll(".pgi-voice-status").forEach(el=>{el.textContent=message||"";el.hidden=!message;});
 }
 function resetFinancialSpeech(){
- _speechSession++;_speechQueue=[];_speechCurrent=null;_voiceSpeaking=false;
+ _speechSession++;_speechQueue=[];_speechCurrent=null;_voiceSpeaking=false;_pgiVoicePriming=false;
  clearTimeout(_speechWatchdog);clearTimeout(_speechNextTimer);_speechWatchdog=null;_speechNextTimer=null;
  if(window.speechSynthesis?.speaking||window.speechSynthesis?.pending||window.speechSynthesis?.paused)window.speechSynthesis.cancel();
  pgiVoiceStatus("");
@@ -2199,7 +2199,11 @@ function playNextSpeech(){
  if(_speechCurrent||!_speechQueue.length||!synth)return;
  const item=_speechQueue.shift(),chunk=item.text,session=_speechSession;
  let voice=getBestVoice();
- if(item.retry){const alternatives=synth.getVoices().filter(v=>/^fr(?:[-_]|$)/i.test(v.lang||"")&&v.voiceURI!==voice?.voiceURI);voice=alternatives.find(v=>v.localService)||alternatives[0]||null;}
+ // Android browsers sometimes expose voices that cannot actually synthesize. Begin
+ // with the system-selected French voice; fall back to an explicit French voice.
+ const android=/Android/i.test(navigator.userAgent||"");
+ if(android&&!item.retry)voice=null;
+ else if(item.retry&&!android)voice=null;
  let utt;try{utt=new SpeechSynthesisUtterance(chunk);if(voice)utt.voice=voice;utt.lang=voice?.lang||"fr-FR";utt.rate=.96;utt.pitch=1;utt.volume=1;}catch{resetFinancialSpeech();pgiVoiceStatus("Voix indisponible. Utilisez Réécouter après avoir vérifié la synthèse vocale du téléphone.");return;}
  _speechCurrent=utt;_voiceSpeaking=true;
  let started=false;
@@ -2208,20 +2212,20 @@ function playNextSpeech(){
   clearTimeout(_speechWatchdog);_speechWatchdog=null;_speechCurrent=null;_voiceSpeaking=false;
   // Detach callbacks before cancellation: late interrupted/canceled events cannot consume the next chunk.
   utt.onend=null;utt.onerror=null;utt.onstart=null;
-  if(!error){pgiVoiceStatus(_speechQueue.length?"Lecture en cours…":"Lecture terminée.");if(_speechQueue.length)pgiSpeechSchedule(session,100);return;}
+  if(!error){_pgiVoiceStarted=true;_pgiVoicePriming=false;pgiVoiceStatus(_speechQueue.length?"Lecture en cours…":"Lecture terminée.");if(_speechQueue.length)pgiSpeechSchedule(session,100);return;}
   if(synth.speaking||synth.pending||synth.paused){try{synth.cancel();}catch{}}
   if(error!=="not-allowed"&&item.retry<1){
    const parts=splitIntoSpeechChunks(chunk,55);
    _speechQueue.unshift(...parts.map(text=>({text,retry:1})));
    pgiVoiceStatus("Reprise de la lecture…");pgiSpeechSchedule(session,350);return;
   }
-  _speechQueue=[];clearTimeout(_speechNextTimer);_speechNextTimer=null;
+  _speechQueue=[];clearTimeout(_speechNextTimer);_speechNextTimer=null;_pgiVoiceStarted=false;_pgiVoicePriming=false;
   pgiVoiceStatus(error==="not-allowed"?"Lecture bloquée par le navigateur. Appuyez sur Réécouter.":"Lecture interrompue. Appuyez sur Réécouter pour reprendre depuis le début.");
  };
- utt.onstart=()=>{if(session!==_speechSession||_speechCurrent!==utt)return;started=true;clearTimeout(_speechWatchdog);_speechWatchdog=setTimeout(()=>finish("timeout"),Math.max(30000,chunk.length*350));pgiVoiceStatus("Lecture en cours…");};
+ utt.onstart=()=>{if(session!==_speechSession||_speechCurrent!==utt)return;started=true;_pgiVoiceStarted=true;_pgiVoicePriming=false;clearTimeout(_speechWatchdog);_speechWatchdog=setTimeout(()=>finish("timeout"),Math.max(30000,chunk.length*350));pgiVoiceStatus("Lecture en cours…");};
  utt.onend=()=>finish();utt.onerror=e=>finish(e?.error||"synthesis-failed");
  _speechWatchdog=setTimeout(()=>{if(!started)finish("start-timeout");},12000);
- try{if(synth.paused)synth.resume();synth.speak(utt);}catch{finish("synthesis-failed");}
+ try{synth.resume();}catch{}try{synth.speak(utt);}catch{finish("synthesis-failed");}
 }
 function speak(text,force=false){
  if((!_voiceEnabled&&!force)||!window.speechSynthesis)return;
@@ -2230,6 +2234,11 @@ function speak(text,force=false){
  if(!_speechNextTimer)playNextSpeech();
 }
 
+function pgiPrimeVoice(){
+ if(!_voiceEnabled||!window.speechSynthesis||_pgiVoiceStarted||_pgiVoicePriming||_speechCurrent)return;
+ // Called synchronously by the question/analysis button or Enter key, before await.
+ _pgiVoicePriming=true;speak("Analyse en cours.",true);
+}
 function financialSpeechExcerpt(text){
  let raw=String(text||"").replace(/\r\n?/g,"\n").replace(/```[\s\S]*?(?:```|$)/g,"\n").replace(/!\[[^\]]*\]\([^)]*\)/g," ").replace(/<https?:\/\/[^>]+>/gi," ");
  const prose=[],table=[],seen=new Set();let sourceSection=false,tableHeaders=null;
@@ -2278,8 +2287,10 @@ function financialSpeechExcerpt(text){
  return selected.join("\n");
 }
 function speakFinancialReply(text,scope=""){
- if(!_voiceEnabled||!window.speechSynthesis||document.hidden)return;
- if(scope&&!document.getElementById(scope)?.classList.contains("active"))return;
+ if(!_voiceEnabled||document.hidden)return;
+ if(!window.speechSynthesis){pgiVoiceStatus("Synthèse vocale non disponible dans ce navigateur.");return;}
+ // Do not discard an Expert reply just because the chart panel has been refreshed.
+ if(scope==="assistantScreen"&&!document.getElementById(scope)?.classList.contains("active"))return;
  const excerpt=financialSpeechExcerpt(text);if(!excerpt){pgiVoiceStatus("Aucun passage vocal exploitable dans cette réponse.");return;}
  speak(excerpt);
 }
@@ -4118,7 +4129,7 @@ async function sendChat(cardMessage=null){
   const input=document.getElementById("chatInput");
   const box=document.getElementById("chatBox");
   const msg=(typeof cardMessage==="string"?cardMessage:input.value).trim(); if(!msg) return;
-  _chatBusy=true;
+  _chatBusy=true;pgiPrimeVoice();
   chatHistory.push({role:"user",content:msg});
   box.innerHTML+=`<div class="msg user">${esc(msg)}</div>`;
   if(typeof cardMessage!=="string")input.value=""; box.scrollTop=box.scrollHeight;
@@ -4796,7 +4807,7 @@ ${analysisText}`;
   const qBox = document.getElementById("chartQuickQs");
   if(qBox){
     qBox.innerHTML = CHART_QUICK_QUESTIONS.slice(0,6).map(q=>
-      `<button class="pill" onclick="askChartExpert(${JSON.stringify(q)})" style="font-size:10px;padding:4px 9px">${q}</button>`
+      `<button type="button" class="pill" data-pgi-expert-question="${esc(encodeURIComponent(q))}" style="font-size:10px;padding:4px 9px">${esc(q)}</button>`
     ).join("");
   }
   const box = document.getElementById("chartChatBox");
@@ -4807,6 +4818,7 @@ ${analysisText}`;
   setTimeout(()=>{ chatSection?.scrollIntoView({behavior:"smooth",block:"start"}); },300);
 }
 
+document.addEventListener("click",event=>{const btn=event.target.closest?.("[data-pgi-expert-question]");if(btn){event.preventDefault();askChartExpert(decodeURIComponent(btn.dataset.pgiExpertQuestion));}});
 function askChartExpert(question){
   const input = document.getElementById("chartChatInput");
   if(input){ input.value = question; }
@@ -4818,6 +4830,7 @@ async function sendChartChat(){
   const box   = document.getElementById("chartChatBox");
   const msg   = (input?.value||"").trim();
   if(!msg || !box) return;
+  pgiPrimeVoice();
   input.value = "";
   box.innerHTML += `<div class="msg user" style="max-width:85%;align-self:flex-end">${esc(msg)}</div>`;
   box.scrollTop = box.scrollHeight;
@@ -4889,6 +4902,7 @@ function showIndicatorSummary(){
 
 async function analyzeCurrentChart(){
   if(!chartCurrentSymbol||!chartCurrentData.length){document.getElementById("chartAIResult").textContent="Charge d'abord un graphique.";return;}
+  pgiPrimeVoice();
   const el=document.getElementById("chartAIResult");
   el.textContent="⏳ Calcul indicateurs + analyse IA…";el.style.color="#6b7a99";
   try{
@@ -5343,7 +5357,7 @@ document.addEventListener("keydown", e=>{
 initNotes();
 
 setTimeout(()=>{
-  const slots = ["voiceBtnAssistant","voiceBtnCharts"];
+  const slots = ["voiceBtnAssistant","voiceBtnCharts","voiceBtnExpert"];
   slots.forEach(id=>{
     const el = document.getElementById(id);
     if(el) el.appendChild(makeVoiceBtn());
