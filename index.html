@@ -4920,39 +4920,65 @@ function loadLWC(cb,fail){
  _lwcPromise.then(cb).catch(fail||console.warn);
 }
 
+const PGI_FULL_HISTORY_KEY="pgi_full_display_v1",_fullDisplayCache=new Map(),_fullChartFlights=new Map();
+let _fullSaveTimer=null;
+function pgiDisplayCandles(d,symbol,tf){
+ if(!d?.ok||String(d.symbol||"").toUpperCase()!==symbol||d.interval!==tf||typeof d.source!=="string"||!d.source.trim()||!Array.isArray(d.candles))return [];
+ return [...new Map(d.candles.filter(c=>Number.isSafeInteger(c.time)&&c.time>0&&c.time*1000<=Date.now()+30000&&[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(v)&&v>0)&&c.high>=Math.max(c.open,c.close,c.low)&&c.low<=Math.min(c.open,c.close)).map(c=>[c.time,c])).values()].sort((a,b)=>a.time-b.time);
+}
+try{const rows=JSON.parse(localStorage.getItem(PGI_FULL_HISTORY_KEY)||"[]"),now=Date.now();if(Array.isArray(rows))for(const row of rows.slice(0,12)){if(!Array.isArray(row)||typeof row[0]!=="string")continue;const v=row[1];if(v&&Number.isFinite(v.savedAt)&&v.savedAt<=now+30000&&now-v.savedAt<=PGI_DISPLAY_MAX_AGE&&typeof v.symbol==="string"&&typeof v.tf==="string"&&pgiDisplayCandles(v.data,v.symbol,v.tf).length)_fullDisplayCache.set(row[0],v);}}catch{}
+function pgiFullChartKey(symbol,tf){return W()+"|"+symbol+"|"+tf;}
+function pgiFullChartFetch(symbol,tf,key){
+ if(_fullChartFlights.has(key))return _fullChartFlights.get(key);
+ const limit=["1min","5min"].includes(tf)?300:200;
+ const flight=api("/chart?symbol="+encodeURIComponent(symbol)+"&interval="+encodeURIComponent(tf)+"&limit="+limit,{signal:AbortSignal.timeout(45000)}).then(d=>{
+  const candles=pgiDisplayCandles(d,symbol,tf);if(!candles.length)throw Error("Bougies invalides");
+  if(pgiFullChartKey(symbol,tf)===key){
+   const record={symbol,tf,savedAt:Date.now(),data:{...d,candles}},prior=_fullDisplayCache.get(key);
+   if(!prior||prior.data.candles.at(-1).time<=candles.at(-1).time){
+    _fullDisplayCache.set(key,record);if(_fullDisplayCache.size>12){const oldest=[..._fullDisplayCache].sort((a,b)=>a[1].savedAt-b[1].savedAt)[0];if(oldest)_fullDisplayCache.delete(oldest[0]);}
+    if(!_fullSaveTimer)_fullSaveTimer=setTimeout(()=>{_fullSaveTimer=null;try{localStorage.setItem(PGI_FULL_HISTORY_KEY,JSON.stringify([..._fullDisplayCache].sort((a,b)=>b[1].savedAt-a[1].savedAt).slice(0,12)));}catch{}},350);
+   }
+   if(tf==="5min")pgiSeedMiniChart(d,symbol);
+  }
+  return {...d,candles};
+ }).finally(()=>{if(_fullChartFlights.get(key)===flight)_fullChartFlights.delete(key);});
+ _fullChartFlights.set(key,flight);return flight;
+}
 async function loadChart(){
-  const input=document.getElementById("chartSymbolInput");
-  const symbol=(input.value||"").trim().toUpperCase();
-  if(!symbol) return;
-  const req=++_chartRequest,tf=chartCurrentTF;
-  chartCurrentSymbol=symbol;chartCurrentData=[];
-  document.getElementById("chartLoading").style.display="flex";
-  document.getElementById("chartPlaceholder").style.display="none";
-  document.getElementById("chartCanvas").style.display="block";
-  document.getElementById("chartLoadingMsg").textContent="Chargement "+symbol+"…";
-  try{
-    const limit=["1min","5min"].includes(chartCurrentTF)?300:200;
-    const d=await api("/chart?symbol="+encodeURIComponent(symbol)+"&interval="+chartCurrentTF+"&limit="+limit);
-    if(req!==_chartRequest)return;
-    if(!d.ok||!d.candles?.length) throw new Error(d.error||"Aucune donnée");
-    chartCurrentData=[...new Map(d.candles.filter(c=>Number.isFinite(c.time)&&[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(v)&&v>0)&&c.high>=Math.max(c.open,c.close,c.low)&&c.low<=Math.min(c.open,c.close)).map(c=>[c.time,c])).values()].sort((a,b)=>a.time-b.time);
-    if(!chartCurrentData.length)throw Error("Bougies invalides");
-    updateChartStats(d.stats,symbol);
-    await renderChart(chartCurrentData);
-    if(req!==_chartRequest)return;
-    // v9.2: synchronise le prix affiché avec getQuotes() — exactement la
-    // meme source que les cartes Smart Bar / COURS / Scanner / Marches —
-    // pour garantir que le prix vu ici est identique partout sur le site.
-    document.getElementById("chartLoadingMsg").textContent="Synchronisation prix live…";
-    await syncChartWithLivePrice(symbol, true);
-    if(req!==_chartRequest)return;
-    document.getElementById("chartSource").textContent="Source : "+d.source+" · "+chartCurrentData.length+" bougies · "+tf+" · Dernière bougie : "+flashDate(chartCurrentData.at(-1).time*1000);
-  }catch(e){
-    if(req!==_chartRequest)return;
-    document.getElementById("chartPlaceholder").style.display="flex";
-    document.getElementById("chartCanvas").style.display="none";
-    document.getElementById("chartPlaceholder").innerHTML=`<span style='font-size:22px'>⚠️</span><span style='color:#ff3b6b;font-size:12px'>${esc(e.message)}</span>`;
-  }finally{ if(req===_chartRequest)document.getElementById("chartLoading").style.display="none"; }
+ const input=document.getElementById("chartSymbolInput"),symbol=(input.value||"").trim().toUpperCase();
+ if(!symbol)return;
+ const req=++_chartRequest,tf=chartCurrentTF,key=pgiFullChartKey(symbol,tf);
+ chartCurrentSymbol=symbol;chartCurrentData=[];
+ const loading=document.getElementById("chartLoading"),placeholder=document.getElementById("chartPlaceholder"),canvas=document.getElementById("chartCanvas"),source=document.getElementById("chartSource");
+ loading.style.display="flex";placeholder.style.display="none";canvas.style.display="block";source.textContent="";
+ document.getElementById("chartLoadingMsg").textContent="Chargement "+symbol+"…";
+ document.getElementById("chartStatsBar").style.display="none";
+ loadLWC(()=>{},()=>{});
+ const network=pgiFullChartFetch(symbol,tf,key).then(data=>({data}),error=>({error}));
+ let shownCached=false;
+ try{
+  const cached=_fullDisplayCache.get(key);
+  if(cached&&Date.now()-cached.savedAt<=PGI_DISPLAY_MAX_AGE){
+   const bars=pgiDisplayCandles(cached.data,symbol,tf);
+   if(bars.length){try{
+    updateChartStats(cached.data.stats,symbol);await renderChart(bars);
+    if(req!==_chartRequest)return;shownCached=true;loading.style.display="none";
+    source.textContent="Historique mémorisé · "+cached.data.source+" · "+tf+" · Dernière bougie : "+flashDate(bars.at(-1).time*1000)+" · Actualisation en cours";
+   }catch{if(req!==_chartRequest)return;}}
+  }
+  const outcome=await network;if(req!==_chartRequest)return;
+  if(outcome.error)throw outcome.error;
+  const d=outcome.data;chartCurrentData=d.candles;
+  updateChartStats(d.stats,symbol);await renderChart(chartCurrentData);
+  if(req!==_chartRequest)return;
+  source.textContent="Source : "+d.source+" · "+chartCurrentData.length+" bougies · "+tf+" · Dernière bougie : "+flashDate(chartCurrentData.at(-1).time*1000);
+  loading.style.display="none";void syncChartWithLivePrice(symbol,true);
+ }catch(e){
+  if(req!==_chartRequest)return;chartCurrentData=[];
+  if(shownCached){source.textContent=source.textContent.replace("Actualisation en cours","Actualisation indisponible · historique uniquement");}
+  else{placeholder.style.display="flex";canvas.style.display="none";placeholder.innerHTML='<span style="font-size:22px">⚠️</span><span style="color:#ff3b6b;font-size:12px">'+esc(e.message)+'</span>';}
+ }finally{if(req===_chartRequest)loading.style.display="none";}
 }
 
 // v9.2: prix live unifie — appelle getQuotes() (meme fonction que Smart Bar,
@@ -5027,7 +5053,7 @@ function renderChart(candles){
       const vS=chartInstance.addHistogramSeries({color:"rgba(0,212,255,.16)",priceFormat:{type:"volume"},priceScaleId:"vol",scaleMargins:{top:.82,bottom:0}});
       chartInstance.priceScale("vol").applyOptions({scaleMargins:{top:.86,bottom:0}});
       vS.setData(sorted.map(c=>({time:c.time,value:c.volume||0,color:c.close>=c.open?"rgba(0,255,136,.2)":"rgba(255,59,107,.2)"})));
-      if(INDICATORS.ma20){const s=chartInstance.addLineSeries({color:"#00d4ff",lineWidth:1.2,priceLineVisible:false,lastValueVisible:false,title:"MA20"});s.setData(times.map((t,i)=>calcSMA(closes,20)[i]!=null?{time:t,value:calcSMA(closes,20)[i]}:null).filter(Boolean));}
+      if(INDICATORS.ma20){const s20=calcSMA(closes,20);const s=chartInstance.addLineSeries({color:"#00d4ff",lineWidth:1.2,priceLineVisible:false,lastValueVisible:false,title:"MA20"});s.setData(times.map((t,i)=>s20[i]!=null?{time:t,value:s20[i]}:null).filter(Boolean));}
       if(INDICATORS.ma50){const s50=calcSMA(closes,50);const s=chartInstance.addLineSeries({color:"#ff8a00",lineWidth:1.2,priceLineVisible:false,lastValueVisible:false,title:"MA50"});s.setData(times.map((t,i)=>s50[i]!=null?{time:t,value:s50[i]}:null).filter(Boolean));}
       if(INDICATORS.ma200){const s200=calcSMA(closes,200);const s=chartInstance.addLineSeries({color:"#ff34d2",lineWidth:1,priceLineVisible:false,lastValueVisible:false,title:"MA200"});s.setData(times.map((t,i)=>s200[i]!=null?{time:t,value:s200[i]}:null).filter(Boolean));}
       if(INDICATORS.ema){const e21=calcEMA(closes,21);const s=chartInstance.addLineSeries({color:"#8b5cf6",lineWidth:1,lineStyle:1,priceLineVisible:false,lastValueVisible:false,title:"EMA21"});s.setData(times.map((t,i)=>e21[i]!=null?{time:t,value:e21[i]}:null).filter(Boolean));}
@@ -5178,7 +5204,7 @@ function showIndicatorSummary(){
 }
 
 async function analyzeCurrentChart(){
-  if(!chartCurrentSymbol||!chartCurrentData.length){document.getElementById("chartAIResult").textContent="Charge d'abord un graphique.";return;}
+  if(!chartCurrentSymbol||!chartCurrentData.length){document.getElementById("chartAIResult").textContent="Attendez l’actualisation des données du graphique avant de lancer une analyse.";return;}
   const el=document.getElementById("chartAIResult");
   el.textContent="⏳ Calcul indicateurs + analyse IA…";el.style.color="#6b7a99";
   try{
