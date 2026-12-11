@@ -2170,7 +2170,7 @@ function pgiNeuralWorker(){
  if(_pgiNeuralWorker)return _pgiNeuralWorker;
  if(Date.now()<_pgiNeuralFailedUntil)throw Error("Moteur neuronal temporairement indisponible");
  if(!window.Worker)throw Error("Web Worker indisponible");
- const w=new Worker(new URL("pgi-neural-voice.js?v=10.2",document.baseURI));_pgiNeuralWorker=w;
+ const w=new Worker(new URL("pgi-neural-voice.js?v=10.3",document.baseURI));_pgiNeuralWorker=w;
  w.onmessage=e=>{
   const m=e.data;if(_pgiNeuralWorker!==w)return;
   if(m?.type==="ready"){_pgiNeuralReady=true;return;}
@@ -2246,7 +2246,7 @@ addEventListener("message",e=>{
  const {id,text}=e.data;
  try{
   if(!ready||typeof text!=="string"||text.length>22000)throw Error("Moteur non prêt");
-  let wav=meSpeak.speak(text,{voice:"fr",speed:134,pitch:49,amplitude:100,rawdata:true});
+  let wav=meSpeak.speak(text,{voice:"fr",speed:140,pitch:49,amplitude:100,rawdata:true});
   if(ArrayBuffer.isView(wav))wav=wav.buffer.slice(wav.byteOffset,wav.byteOffset+wav.byteLength);
   if(Array.isArray(wav))wav=new Uint8Array(wav).buffer;
   if(!(wav instanceof ArrayBuffer)||wav.byteLength<44)throw Error("Audio vide");
@@ -2300,7 +2300,6 @@ async function pgiLocalWav(text){
  _pgiLocalCache={text,wav:wav.slice(0)};return wav;
 }
 function pgiStopLocalAudio(){
- _pgiBufferedPlayback=null;
  _pgiLocalEpoch++;_pgiLocalQueue=[];_pgiLocalBusy=false;_pgiAudioToken++;_pgiPlaybackEngine="";
  if(_pgiLocalSource){try{_pgiLocalSource.onended=null;_pgiLocalSource.stop();}catch{} _pgiLocalSource=null;}
  if(_pgiLocalAudio){try{_pgiLocalAudio.onended=null;_pgiLocalAudio.pause();}catch{} _pgiLocalAudio=null;}
@@ -2314,7 +2313,7 @@ function pgiQueueLocalAudio(text){
 async function pgiRunLocalAudio(){
  if(_pgiPaused||_pgiLocalBusy||!_pgiLocalQueue.length)return;
  const epoch=_pgiLocalEpoch,text=_pgiLocalQueue.shift();_pgiLocalBusy=true;let engine="voix française naturelle";
- const done=()=>{if(epoch!==_pgiLocalEpoch)return;_pgiBufferedPlayback=null;_pgiLocalSource=null;_pgiLocalAudio=null;if(_pgiLocalURL){URL.revokeObjectURL(_pgiLocalURL);_pgiLocalURL=null;}_pgiLocalBusy=false;if(_pgiLocalQueue.length){pgiRunLocalAudio();pgiRefreshPause();}else{if(!pgiVoiceActive())_pgiPaused=false;pgiVoiceStatus("Lecture terminée · "+engine+".");}};
+ const done=()=>{if(epoch!==_pgiLocalEpoch)return;_pgiLocalSource=null;_pgiLocalAudio=null;if(_pgiLocalURL){URL.revokeObjectURL(_pgiLocalURL);_pgiLocalURL=null;}_pgiLocalBusy=false;if(_pgiLocalQueue.length){pgiRunLocalAudio();pgiRefreshPause();}else{if(!pgiVoiceActive())_pgiPaused=false;pgiVoiceStatus("Lecture terminée · "+engine+".");}};
  try{
   pgiVoiceStatus("Préparation de la voix française naturelle…");
   const spoken=await pgiNaturalWav(text);if(epoch!==_pgiLocalEpoch)return;
@@ -2327,9 +2326,8 @@ async function pgiRunLocalAudio(){
     const buffer=await ctx.decodeAudioData(wav.slice(0));if(epoch!==_pgiLocalEpoch)return;
      if(_pgiPaused&&!(await pgiWaitForResume(epoch)))return;
      if(epoch!==_pgiLocalEpoch)return;
-    _pgiBufferedPlayback={buffer,ctx,offset:0,startedAt:0,epoch,done,engine,source:null};
-    pgiStartBufferedVoice(_pgiBufferedPlayback);return;
-   }catch{if(epoch!==_pgiLocalEpoch)return;_pgiBufferedPlayback=null;}
+    const source=ctx.createBufferSource();source.buffer=buffer;source.connect(ctx.destination);source.onended=done;_pgiLocalSource=source;source.start();pgiVoiceStatus("Lecture en cours · "+engine+".");return;
+   }catch{if(epoch!==_pgiLocalEpoch)return;}
   }
   const audio=new Audio();_pgiLocalAudio=audio;_pgiLocalURL=URL.createObjectURL(new Blob([wav],{type:"audio/wav"}));audio.src=_pgiLocalURL;audio.onended=done;
   if(!_pgiPaused)pgiPlayAudioElement(audio,epoch,engine);
@@ -2501,6 +2499,24 @@ function pgiSpokenParentheses(text){
   return ", "+note.replace(/^[,;:. ]+|[,;:. ]+$/g,"")+", ";
  }).replace(/[()]/g,", ");
 }
+// French financial terminology, especially sovereign bond maturities and time horizons.
+function pgiSpokenFinancialTerms(text){
+ let t=text;
+ const years=n=>Number(n)===1?"un an":pgiFrenchInteger(n)+" ans";
+ // Yield curve spread: preserve the order of the two maturities.
+ t=t.replace(/\b(?:spread|écart)\s+(\d+)\s*[yY]\s*[-–−/]\s*(\d+)\s*[yY]\b/gi,(_,a,b)=>"écart de rendement entre "+years(a)+" et "+years(b));
+ t=t.replace(/\b(?:US|USA|U\.S\.)\s*[- ]?\s*(\d+)\s*[yY]\b/gi,(_,n)=>"taux américain à "+years(n));
+ t=t.replace(/\b(?:DE|GER)\s*[- ]?\s*(\d+)\s*[yY]\b/g,(_,n)=>"taux allemand à "+years(n));
+ t=t.replace(/\b(?:FR|OAT)\s*[- ]?\s*(\d+)\s*[yY]\b/g,(_,n)=>"taux français à "+years(n));
+ t=t.replace(/\b(?:UK|GILT)\s*[- ]?\s*(\d+)\s*[yY]\b/gi,(_,n)=>"taux britannique à "+years(n));
+ t=t.replace(/\b(?:US\s+)?Treasur(?:y|ies)\s+(?:à\s+)?(\d+)\s*[yY]\b/gi,(_,n)=>"emprunt du Trésor américain à "+years(n));
+ t=t.replace(/\b(\d+)\s*[yY]\s+(?:US\s+)?Treasur(?:y|ies)\b/gi,(_,n)=>"emprunt du Trésor américain à "+years(n));
+ t=t.replace(/\b(\d+)\s*[yY]\b/g,(_,n)=>years(n));
+ t=t.replace(/\b(\d+)\s*[wW]\b/g,(_,n)=>Number(n)===1?"une semaine":pgiFrenchInteger(n)+" semaines");
+ t=t.replace(/\b(YTD|MTD|QTD|YoY|MoM|QoQ)\b/gi,m=>({ytd:"depuis le début de l’année",mtd:"depuis le début du mois",qtd:"depuis le début du trimestre",yoy:"sur un an",mom:"sur un mois",qoq:"sur un trimestre"})[m.toLowerCase()]);
+ t=t.replace(/\b(?:yield curve|inverted yield curve|yield|spread|hawkish|dovish|bullish|bearish|risk[- ]on|risk[- ]off|upside|downside|momentum|pullback|retest|support level|resistance level|market cap)\b/gi,m=>({ "yield curve":"courbe des taux","inverted yield curve":"courbe des taux inversée",yield:"rendement",spread:"écart",hawkish:"favorable à une politique monétaire restrictive",dovish:"favorable à une politique monétaire accommodante",bullish:"haussier",bearish:"baissier","risk-on":"appétit pour le risque","risk on":"appétit pour le risque","risk-off":"aversion au risque","risk off":"aversion au risque",upside:"potentiel de hausse",downside:"risque de baisse",momentum:"dynamique des prix",pullback:"repli temporaire",retest:"nouveau test du niveau","support level":"niveau de support","resistance level":"niveau de résistance","market cap":"capitalisation boursière"})[m.toLowerCase()]||m);
+ return t;
+}
 function cleanTextForSpeech(text){
  let t=String(text||"").normalize("NFC").replace(/\r\n?/g,"\n").replace(/[\u00a0\u202f]/g," ");
  // Suppression du code et des sources brutes, pas des intitulés des liens.
@@ -2511,6 +2527,7 @@ function cleanTextForSpeech(text){
  }tableHeader=null;return line.replace(/^\s{0,3}(?:#{1,6}\s*|[-+]\s+(?!\d|[.,]\d)|\*\s+|>\s+(?![+\-−]?\s*\d|[.,]\d)|\d+[.)]\s+)/,"");}).join("\n");
  t=t.replace(/↑|↗/g," hausse ").replace(/↓|↘/g," baisse ").replace(/→/g," vers ").replace(/~(?=\s*[+\-−]?\d)/g," environ ");
  t=t.replace(/[\u{1F1E6}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u200D\u20E3]/gu," ").replace(/[\*_`~#|]/g," ").replace(/\[(?:\d+(?:\s*,\s*\d+)*|source\s*\d+)\]/gi," ").replace(/[•·►▲▼✓✗]/g,". ");
+ t=pgiSpokenFinancialTerms(t);
  // Symboles financiers avant la suppression des signes.
  for(const [sym,name] of Object.entries(SPOKEN_TICKERS))t=t.split(sym).join(name);
  t=t.replace(/\b([A-Z]{3})(?:\/|)([A-Z]{3})=X\b/g,(_,x,y)=>(SPOKEN_FINANCE[x]||x)+" contre "+(SPOKEN_FINANCE[y]||y));
@@ -2535,7 +2552,6 @@ function splitIntoSpeechChunks(text,maxLen=110){
 }
 let _speechQueue=[],_speechCurrent=null,_speechSession=0,_speechNextTimer=null;
 // Pause/resume without resetting the original voice, audio buffer or queue.
-let _pgiBufferedPlayback=null,_pgiLastSpokenText="";
 let _pgiPaused=false,_pgiPauseWaiters=[],_pgiDeferredSpeech=null,_pgiWatchAction=null,_pgiWatchDeadline=0,_pgiWatchRemaining=0,_pgiAudioToken=0,_pgiPlaybackEngine="";
 function pgiVoiceActive(){return !!(_pgiLocalBusy||_pgiLocalQueue.length||_speechCurrent||_speechQueue.length||_speechNextTimer||_pgiDeferredSpeech);}
 function pgiRefreshPause(){
@@ -2552,7 +2568,6 @@ function pgiArmWatch(action,delay){
  _speechWatchdog=setTimeout(()=>{pgiClearWatch();action();},delay);
 }
 function pgiLocalPlaybackError(error){
- _pgiBufferedPlayback=null;
  if(_pgiLocalURL){URL.revokeObjectURL(_pgiLocalURL);_pgiLocalURL=null;}
  _pgiLocalAudio=null;_pgiLocalSource=null;_pgiLocalBusy=false;_pgiLocalQueue=[];_pgiPaused=false;pgiReleasePause();
  pgiVoiceStatus(error?.name==="NotAllowedError"?"Audio prêt · appuyez sur Écouter pour autoriser le son.":"Voix locale indisponible : "+String(error?.message||"erreur audio")+". Appuyez sur Écouter.");
@@ -2565,43 +2580,18 @@ function pgiPlayAudioElement(audio,epoch,engine){
   if(token===_pgiAudioToken)pgiVoiceStatus("Lecture en cours · "+engine+".");
  }).catch(failed);}catch(e){failed(e);}
 }
-function pgiStartBufferedVoice(p){
- if(!p||p!==_pgiBufferedPlayback||p.epoch!==_pgiLocalEpoch||_pgiPaused)return;
- if(p.offset>=p.buffer.duration){p.done();return;}
- const src=p.ctx.createBufferSource();src.buffer=p.buffer;src.connect(p.ctx.destination);
- p.source=src;_pgiLocalSource=src;p.startedAt=p.ctx.currentTime;
- src.onended=()=>{if(_pgiBufferedPlayback!==p||p.source!==src)return;p.source=null;try{src.disconnect();}catch{}p.done();};
- try{src.start(0,p.offset);}catch(e){src.onended=null;p.source=null;_pgiLocalSource=null;try{src.disconnect();}catch{}throw e;}
- pgiVoiceStatus("Lecture en cours · "+p.engine+".");
-}
-function pgiPauseBufferedVoice(){
- const p=_pgiBufferedPlayback;if(!p?.source)return false;
- const src=p.source;
- p.offset=Math.min(p.buffer.duration,Math.max(0,p.offset+Math.max(0,p.ctx.currentTime-p.startedAt)));
- p.source=null;_pgiLocalSource=null;src.onended=null;
- try{src.stop();}catch{}try{src.disconnect();}catch{}
- return true;
-}
-function pgiResumeBufferedVoice(){
- const p=_pgiBufferedPlayback;if(!p||p.source)return false;
- try{
-  if(p.ctx.state!=="running")p.ctx.resume().catch(()=>{});
-  pgiStartBufferedVoice(p);
- }catch(e){pgiLocalPlaybackError(e);}
- return true;
-}
 function pgiPauseVoice(){
  if(!pgiVoiceActive())return;
  if(!_pgiPaused){
   _pgiPaused=true;
   if(_speechWatchdog){_pgiWatchRemaining=Math.max(100,_pgiWatchDeadline-Date.now());clearTimeout(_speechWatchdog);_speechWatchdog=null;}
-  if(!pgiPauseBufferedVoice()&&_pgiLocalSource&&_pgiAudioCtx)try{_pgiAudioCtx.suspend().catch(()=>{});}catch{}
+  if(_pgiLocalSource&&_pgiAudioCtx)try{_pgiAudioCtx.suspend().catch(()=>{});}catch{}
   if(_pgiLocalAudio){_pgiAudioToken++;try{_pgiLocalAudio.pause();}catch{}}
   if(_speechCurrent)try{window.speechSynthesis?.pause();}catch{}
   pgiVoiceStatus("Lecture en pause.");return;
  }
  _pgiPaused=false;
- if(!pgiResumeBufferedVoice()&&_pgiAudioCtx&&(_pgiLocalSource||_pgiAudioCtx.state==="suspended"))try{_pgiAudioCtx.resume().catch(()=>{});}catch{}
+ if(_pgiAudioCtx&&(_pgiLocalSource||_pgiAudioCtx.state==="suspended"))try{_pgiAudioCtx.resume().catch(()=>{});}catch{}
  if(_pgiLocalAudio)pgiPlayAudioElement(_pgiLocalAudio,_pgiLocalEpoch,_pgiPlaybackEngine);
  if(_speechCurrent){try{window.speechSynthesis?.resume();}catch{}if(_pgiWatchAction)pgiArmWatch(_pgiWatchAction,Math.max(100,_pgiWatchRemaining));}
  pgiReleasePause();
@@ -2626,7 +2616,7 @@ function pgiSpeechErrorLabel(code){
 }
 function resetFinancialSpeech(){
  const wasPaused=_pgiPaused;
- pgiStopLocalAudio();_pgiLastSpokenText="";_pgiPaused=false;_pgiDeferredSpeech=null;pgiReleasePause();
+ pgiStopLocalAudio();_pgiPaused=false;_pgiDeferredSpeech=null;pgiReleasePause();
  if(wasPaused&&_pgiAudioCtx)try{_pgiAudioCtx.resume().catch(()=>{});}catch{}
  _speechSession++;_speechQueue=[];clearTimeout(_speechNextTimer);_speechNextTimer=null;
  pgiClearWatch();_speechFailedKeys.clear();_speechPreferredKey=null;
@@ -2660,7 +2650,7 @@ function pgiPlaySpeechChunk(chunk,session,attempted,retries){
   utt=new SpeechSynthesisUtterance(chunk);
   if(selected.voice)utt.voice=selected.voice;
   if(selected.lang)utt.lang=selected.lang;
-  utt.rate=.83;utt.pitch=1;utt.volume=1;
+  utt.rate=.87;utt.pitch=1;utt.volume=1;
  }catch{
   _speechFailedKeys.add(selected.key);
   pgiScheduleSpeech(session,180,()=>pgiPlaySpeechChunk(chunk,session,attempted,retries+1));return;
@@ -2713,8 +2703,8 @@ function pgiPlaySpeechChunk(chunk,session,attempted,retries){
 }
 function speak(text,force=false){
  if(!_voiceEnabled&&!force)return;
- const cleaned=cleanTextForSpeech(text);if(cleaned&&!pgiVoiceActive())_pgiLastSpokenText=cleaned;if(!cleaned){pgiVoiceStatus("Aucun passage vocal exploitable.");return;}
- if(pgiPreferLocalVoice()||_pgiLocalBusy){if(cleaned.length<=2800)pgiQueueLocalAudio(cleaned);else for(const chunk of splitIntoSpeechChunks(cleaned,2400))pgiQueueLocalAudio(chunk);return;}
+ const cleaned=cleanTextForSpeech(text);if(!cleaned){pgiVoiceStatus("Aucun passage vocal exploitable.");return;}
+ if(pgiPreferLocalVoice()||_pgiLocalBusy){if(cleaned.length<=600)pgiQueueLocalAudio(cleaned);else {const chunks=splitIntoSpeechChunks(cleaned,600),groups=[];let group="";for(const chunk of chunks){if(group&&group.length+chunk.length+1>600){groups.push(group);group="";}group+=(group?"\n":"")+chunk;}if(group)groups.push(group);for(const chunk of groups)pgiQueueLocalAudio(chunk);}return;}
  const chunks=splitIntoSpeechChunks(cleaned);if(!chunks.length){pgiVoiceStatus("Aucun passage vocal exploitable.");return;}
  _speechQueue.push(...chunks);if(!_speechNextTimer&&!_speechCurrent)playNextSpeech();pgiRefreshPause();
 }
@@ -2784,7 +2774,6 @@ document.addEventListener("click",event=>{
  event.preventDefault();
  try{
   const excerpt=decodeURIComponent(btn.dataset.pgiReplay);
-  if(_pgiPaused&&pgiVoiceActive()&&cleanTextForSpeech(excerpt)===_pgiLastSpokenText){pgiPauseVoice();return;}
   resetFinancialSpeech();pgiUnlockAudio();
   pgiVoiceStatus("Démarrage de la lecture…");
   speak(excerpt,true);
