@@ -36,31 +36,41 @@ async function init(){
  try{await bootPromise;}catch(e){bootPromise=null;session=null;throw e;}
 }
 async function phonemes(text){
- let ids=null;
+ const groups=[];
  const module=await createPiperPhonemize({
   noInitialRun:true,
   wasmBinary:new Uint8Array(phonWasm),
   getPreloadedPackage:()=>phonData.slice(0),
   locateFile:name=>PHON+name,
-  print:line=>{try{const data=JSON.parse(line);if(Array.isArray(data.phoneme_ids))ids=data.phoneme_ids;}catch{}},
+  print:line=>{try{const data=JSON.parse(line);if(Array.isArray(data.phoneme_ids)&&data.phoneme_ids.length)groups.push(data.phoneme_ids);}catch{}},
   printErr:()=>{}
  });
  module.callMain(["-l",modelConfig.espeak.voice,"--input",JSON.stringify([{text}]),"--espeak_data","/espeak-ng-data"]);
- if(!ids?.length)throw Error("Phonèmes français non disponibles");
- return ids;
+ if(!groups.length)throw Error("Phonèmes français non disponibles");
+ return groups;
 }
+// Preserve punctuation and line boundaries for clear, separate spoken phrases.
 function passages(text){
- const parts=String(text).replace(/\s+/g," ").trim().split(/(?<=[.!?;:])\s+/);
- const out=[];let chunk="";
- for(const part of parts){for(const word of part.split(/\s+/)){if(!word)continue;if(chunk&&chunk.length+word.length+1>260){out.push(chunk);chunk="";}chunk+=(chunk?" ":"")+word;}if(chunk.length>100){out.push(chunk);chunk="";}}
- if(chunk)out.push(chunk);return out;
+ const parts=String(text).trim().split(/\n+|(?<=[.!?;:])\s+/);
+ const out=[];
+ for(const part of parts){
+  let chunk="";
+  for(const word of part.trim().split(/\s+/)){if(!word)continue;if(chunk&&chunk.length+word.length+1>260){out.push(chunk);chunk="";}chunk+=(chunk?" ":"")+word;}
+  if(chunk)out.push(chunk);
+ }
+ return out;
 }
 async function infer(text){
- const ids=await phonemes(text),inf=modelConfig.inference;
+ const groups=await phonemes(text),parts=[];
+ for(const ids of groups)parts.push(await inferPhonemes(ids));
+ return parts;
+}
+async function inferPhonemes(ids){
+ const inf=modelConfig.inference;
  const feeds={
   input:new ort.Tensor("int64",BigInt64Array.from(ids,BigInt),[1,ids.length]),
   input_lengths:new ort.Tensor("int64",BigInt64Array.of(BigInt(ids.length)),[1]),
-  scales:new ort.Tensor("float32",Float32Array.of(inf.noise_scale,inf.length_scale,inf.noise_w),[3])
+  scales:new ort.Tensor("float32",Float32Array.of(inf.noise_scale,(inf.length_scale||1)*1.15,inf.noise_w),[3])
  };
  if(session.inputNames.includes("sid"))feeds.sid=new ort.Tensor("int64",BigInt64Array.of(0n),[1]);
  const result=await session.run(feeds);
@@ -72,7 +82,7 @@ async function infer(text){
  return pcm;
 }
 function wav(parts,sr){
- const gap=Math.round(sr*.13),count=parts.reduce((sum,p)=>sum+p.length,0)+gap*Math.max(0,parts.length-1);
+ const gap=Math.round(sr*.23),count=parts.reduce((sum,p)=>sum+p.length,0)+gap*Math.max(0,parts.length-1);
  if(count<1||count>sr*600)throw Error("Durée audio invalide");
  const bytes=new ArrayBuffer(44+count*2),v=new DataView(bytes);
  const str=(i,s)=>{for(let j=0;j<s.length;j++)v.setUint8(i+j,s.charCodeAt(j));};
@@ -84,7 +94,7 @@ async function synth(text,id){
  await init();
  const chunks=passages(text),parts=[];
  if(!chunks.length)throw Error("Texte vocal vide");
- for(let i=0;i<chunks.length;i++){status("synthesizing",{id,index:i+1,total:chunks.length});parts.push(await infer(chunks[i]));}
+ for(let i=0;i<chunks.length;i++){status("synthesizing",{id,index:i+1,total:chunks.length});parts.push(...await infer(chunks[i]));}
  const bytes=wav(parts,modelConfig.audio.sample_rate);last={text,wav:bytes.slice(0)};
  self.postMessage({type:"wav",id,wav:bytes},[bytes]);
 }
