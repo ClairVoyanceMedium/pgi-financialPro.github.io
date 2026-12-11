@@ -2515,6 +2515,70 @@ function pgiSpokenFinancialTerms(text){
  t=t.replace(/\b(\d+)\s*[wW]\b/g,(_,n)=>Number(n)===1?"une semaine":pgiFrenchInteger(n)+" semaines");
  t=t.replace(/\b(YTD|MTD|QTD|YoY|MoM|QoQ)\b/gi,m=>({ytd:"depuis le début de l’année",mtd:"depuis le début du mois",qtd:"depuis le début du trimestre",yoy:"sur un an",mom:"sur un mois",qoq:"sur un trimestre"})[m.toLowerCase()]);
  t=t.replace(/\b(?:yield curve|inverted yield curve|yield|spread|hawkish|dovish|bullish|bearish|risk[- ]on|risk[- ]off|upside|downside|momentum|pullback|retest|support level|resistance level|market cap)\b/gi,m=>({ "yield curve":"courbe des taux","inverted yield curve":"courbe des taux inversée",yield:"rendement",spread:"écart",hawkish:"favorable à une politique monétaire restrictive",dovish:"favorable à une politique monétaire accommodante",bullish:"haussier",bearish:"baissier","risk-on":"appétit pour le risque","risk on":"appétit pour le risque","risk-off":"aversion au risque","risk off":"aversion au risque",upside:"potentiel de hausse",downside:"risque de baisse",momentum:"dynamique des prix",pullback:"repli temporaire",retest:"nouveau test du niveau","support level":"niveau de support","resistance level":"niveau de résistance","market cap":"capitalisation boursière"})[m.toLowerCase()]||m);
+
+ // Calendar vocabulary: translate complete event labels before standalone abbreviations.
+ const calendarPhrases=[
+ [/(\bCore CPI\b|\bCore Consumer Price Index\b)/gi,"indice des prix à la consommation hors alimentation et énergie"],
+ [/(\bCore PCE(?: Price Index)?\b|\bCore Personal Consumption Expenditures Price Index\b)/gi,"indice des prix des dépenses de consommation hors alimentation et énergie"],
+ [/\b(?:Non[- ]?farm Payrolls?|Non[- ]?farm Employment Change)\b/gi,"variation de l’emploi salarié non agricole"],
+ [/\b(?:Initial Jobless Claims|Initial Unemployment Claims)\b/gi,"nouvelles demandes d’allocation chômage"],
+ [/\bContinuing (?:Jobless|Unemployment) Claims\b/gi,"demandes d’allocation chômage en cours"],
+ [/\b(?:JOLTS Job Openings|Job Openings)\b/gi,"offres d’emploi à pourvoir"],
+ [/\bAverage Hourly Earnings\b/gi,"salaire horaire moyen"],
+ [/\bUnemployment Rate\b/gi,"taux de chômage"],
+ [/\bLabor Force Participation Rate\b/gi,"taux d’activité"],
+ [/\b(?:Consumer Price Index|CPI)\b/g,"indice des prix à la consommation"],
+ [/\b(?:Producer Price Index|PPI)\b/g,"indice des prix à la production"],
+ [/\b(?:PCE Price Index|Personal Consumption Expenditures Price Index)\b/gi,"indice des prix des dépenses de consommation"],
+ [/\bPersonal Consumption Expenditures\b/gi,"dépenses de consommation des ménages"],
+ [/\bGross Domestic Product\b/gi,"produit intérieur brut"],
+ [/\b(?:Manufacturing PMI|Manufacturing Purchasing Managers Index)\b/gi,"indice des directeurs d’achat du secteur manufacturier"],
+ [/\b(?:Services PMI|Services Purchasing Managers Index)\b/gi,"indice des directeurs d’achat du secteur des services"],
+ [/\bComposite PMI\b/gi,"indice composite des directeurs d’achat"],
+ [/\bISM Manufacturing(?: PMI)?\b/gi,"indice manufacturier de l’Institut américain de gestion des approvisionnements"],
+ [/\bISM (?:Services|Non[- ]?Manufacturing)(?: PMI)?\b/gi,"indice des services de l’Institut américain de gestion des approvisionnements"],
+ [/\b(?:Interest Rate Decision|Policy Rate Decision)\b/gi,"décision sur les taux directeurs"],
+ [/\bFOMC Minutes\b/gi,"compte rendu du comité de politique monétaire de la Réserve fédérale américaine"],
+ [/\b(?:Retail Sales|Retail Trade)\b/gi,"ventes au détail"],
+ [/\bIndustrial Production\b/gi,"production industrielle"],
+ [/\b(?:Durable Goods Orders|Durable Goods)\b/gi,"commandes de biens durables"],
+ [/\bFactory Orders\b/gi,"commandes à l’industrie"],
+ [/\b(?:Consumer Confidence|Consumer Sentiment)\b/gi,"confiance des consommateurs"],
+ [/\b(?:Trade Balance|Balance of Trade)\b/gi,"balance commerciale"],
+ [/\bCurrent Account\b/gi,"balance des transactions courantes"],
+ [/\bBuilding Permits\b/gi,"permis de construire"],
+ [/\bHousing Starts\b/gi,"mises en chantier de logements"],
+ [/\bExisting Home Sales\b/gi,"ventes de logements existants"],
+ [/\bNew Home Sales\b/gi,"ventes de logements neufs"],
+ [/\b(?:EIA Crude Oil Inventories|Crude Oil Inventories)\b/gi,"stocks de pétrole brut"],
+ [/\bNatural Gas Storage\b/gi,"stocks de gaz naturel"],
+ [/\b(?:Actual|Forecast|Consensus|Previous|Revised)\b/gi,m=>({actual:"valeur publiée",forecast:"prévision",consensus:"consensus",previous:"valeur précédente",revised:"valeur révisée"})[m.toLowerCase()]],
+ [/\b(?:High Impact|Medium Impact|Low Impact)\b/gi,m=>({ "high impact":"impact élevé","medium impact":"impact modéré","low impact":"impact faible"})[m.toLowerCase()]]
+ ];
+ for(const [pattern,replacement] of calendarPhrases)t=t.replace(pattern,replacement);
+ // Country labels: retain capitalization to avoid replacing ordinary French words.
+ t=t.replace(/\b(?:taux|rendements|marchés|indices|chiffres|emplois)\s+(?:US|USA|U\.S\.?)(?![\p{L}\d])/gu,m=>m.replace(/(?:US|USA|U\.S\.?)$/,"américains"));
+ t=t.replace(/\b(?:obligations|actions|statistiques|données|publications)\s+(?:US|USA|U\.S\.?)(?![\p{L}\d])/gu,m=>m.replace(/(?:US|USA|U\.S\.?)$/,"américaines"));
+ t=t.replace(/\b(?:inflation|croissance|économie|séance|bourse|dette)\s+(?:US|USA|U\.S\.?)(?![\p{L}\d])/gu,m=>m.replace(/(?:US|USA|U\.S\.?)$/,"américaine"));
+ t=t.replace(/\b(?:dollar|marché|indice|PIB|emploi|rendement)\s+(?:US|USA|U\.S\.?)(?![\p{L}\d])/gu,m=>m.replace(/(?:US|USA|U\.S\.?)$/,"américain"));
+ t=t.replace(/\b(?:US|USA)\b|\bU\.S\.(?:A\.)?/g,"États-Unis");
+ t=t.replace(/\bUK\b|\bU\.K\./g,"Royaume-Uni");
+ t=t.replace(/\bEU\b/g,"Union européenne").replace(/\bEZ\b/g,"zone euro");
+ // Regional calendar labels are only decoded in an explicit country/zone field.
+ const countries={GB:"Royaume-Uni",JP:"Japon",CH:"Suisse",CA:"Canada",AU:"Australie",NZ:"Nouvelle-Zélande",CN:"Chine",HK:"Hong Kong",IN:"Inde",KR:"Corée du Sud",BR:"Brésil",MX:"Mexique",FR:"France",DE:"Allemagne",NL:"Pays-Bas",IT:"Italie",ES:"Espagne"};
+ t=t.replace(/\b(pays|zone|région)\s*:\s*([A-Z]{2})\b/gi,(m,label,code)=>countries[code]?label+" : "+countries[code]:m);
+ const terms={
+ BOJ:"Banque du Japon",BOE:"Banque d’Angleterre",BOC:"Banque du Canada",RBA:"Banque centrale australienne",RBNZ:"Banque centrale de Nouvelle-Zélande",SNB:"Banque nationale suisse",BNS:"Banque nationale suisse",ECB:"Banque centrale européenne",FOMC:"comité de politique monétaire de la Réserve fédérale américaine",NFP:"variation de l’emploi salarié non agricole aux États-Unis",PCE:"dépenses de consommation des ménages",PCEPI:"indice des prix des dépenses de consommation",GDP:"produit intérieur brut",HICP:"indice harmonisé des prix à la consommation",JOLTS:"enquête américaine sur les offres d’emploi et les mouvements de personnel",OPEC:"Organisation des pays exportateurs de pétrole",OPEP:"Organisation des pays exportateurs de pétrole",OAT:"obligation d’État française",BUND:"obligation d’État allemande",GILT:"obligation d’État britannique",UST:"titres du Trésor américain",WTI:"pétrole brut de référence américain",PMI:"indice des directeurs d’achat",ISM:"indice de conjoncture de l’Institut américain de gestion des approvisionnements",EPS:"bénéfice par action",ROE:"rentabilité des capitaux propres",ROA:"rentabilité des actifs",EBITDA:"résultat avant intérêts, impôts, dépréciations et amortissements",EBIT:"résultat avant intérêts et impôts",PER:"ratio cours sur bénéfice",FCF:"flux de trésorerie disponible",DCF:"actualisation des flux de trésorerie",ATH:"plus haut historique",ATL:"plus bas historique",TP:"objectif de gain",SL:"stop de protection",RR:"ratio gain risque",ROI:"retour sur investissement",ROIC:"rentabilité des capitaux investis"
+ };
+ t=t.replace(/\b(?:BOJ|BoJ|BOE|BoE|BOC|BoC|RBA|RBNZ|SNB|BNS|ECB|FOMC|NFP|PCEPI|PCE|GDP|HICP|JOLTS|OPEC|OPEP|OAT|BUND|GILT|UST|WTI|PMI|ISM|EPS|ROE|ROA|EBITDA|EBIT|PER|FCF|DCF|ATH|ATL|TP|SL|RR|ROI|ROIC)\b/g,m=>terms[m.toUpperCase()]||m);
+ t=t.replace(/\bP\/E\b/g,"ratio cours sur bénéfice");
+ t=t.replace(/\b(?:Treasury bonds?|Treasur(?:y|ies)|T[- ]?Notes?|T[- ]?Bills?|T[- ]?Bonds?)\b/gi,m=>/^T[- ]?Bills?$/i.test(m)?"bons du Trésor américain à court terme":"titres du Trésor américain");
+ t=t.replace(/\b(?:S\s*&\s*P\s*500|SPX)\b|\^GSPC\b/gi,"indice des cinq cents grandes entreprises américaines");
+ t=t.replace(/\b(?:Dollar Index|DXY)\b|\bDX-Y\.NYB\b/gi,"indice du dollar américain");
+ t=t.replace(/\^?VIX\b/g,"indice de volatilité des actions américaines");
+ t=t.replace(/\b(?:Forex|Equities|Stocks|Bonds|Commodities|Futures|Long position|Short position|Entry|Target|Trailing stop|Break[- ]?even|Breakdown|Liquidity|Leverage|Earnings|Volatility|Previous close|Market closed|Market open)\b/gi,m=>({
+ forex:"marché des changes",equities:"actions",stocks:"actions",bonds:"obligations",commodities:"matières premières",futures:"contrats à terme","long position":"position acheteuse","short position":"position vendeuse",entry:"entrée",target:"objectif","trailing stop":"stop de protection suiveur","break-even":"seuil de rentabilité","break even":"seuil de rentabilité",breakeven:"seuil de rentabilité",breakdown:"cassure baissière",liquidity:"liquidité",leverage:"effet de levier",earnings:"résultats financiers",volatility:"volatilité","previous close":"clôture précédente","market closed":"marché fermé","market open":"marché ouvert"
+ })[m.toLowerCase()]||m);
  return t;
 }
 function cleanTextForSpeech(text){
