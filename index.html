@@ -2218,6 +2218,7 @@ async function pgiNaturalWav(text){
 }
 
 function pgiUnlockAudio(){
+ if(_pgiPaused)return;
  if(pgiPreferLocalVoice())pgiWarmNeural();
  try{
   const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
@@ -2299,7 +2300,7 @@ async function pgiLocalWav(text){
  _pgiLocalCache={text,wav:wav.slice(0)};return wav;
 }
 function pgiStopLocalAudio(){
- _pgiLocalEpoch++;_pgiLocalQueue=[];_pgiLocalBusy=false;
+ _pgiLocalEpoch++;_pgiLocalQueue=[];_pgiLocalBusy=false;_pgiAudioToken++;_pgiPlaybackEngine="";
  if(_pgiLocalSource){try{_pgiLocalSource.onended=null;_pgiLocalSource.stop();}catch{} _pgiLocalSource=null;}
  if(_pgiLocalAudio){try{_pgiLocalAudio.onended=null;_pgiLocalAudio.pause();}catch{} _pgiLocalAudio=null;}
  if(_pgiLocalURL){URL.revokeObjectURL(_pgiLocalURL);_pgiLocalURL=null;}
@@ -2307,30 +2308,32 @@ function pgiStopLocalAudio(){
 function pgiPreferLocalVoice(){return /Android/i.test(navigator.userAgent||"")||!window.speechSynthesis;}
 function pgiQueueLocalAudio(text){
  if(!text.trim())return;
- _pgiLocalQueue.push(text);if(!_pgiLocalBusy)pgiRunLocalAudio();
+ _pgiLocalQueue.push(text);if(!_pgiLocalBusy)pgiRunLocalAudio();pgiRefreshPause();
 }
 async function pgiRunLocalAudio(){
- if(_pgiLocalBusy||!_pgiLocalQueue.length)return;
+ if(_pgiPaused||_pgiLocalBusy||!_pgiLocalQueue.length)return;
  const epoch=_pgiLocalEpoch,text=_pgiLocalQueue.shift();_pgiLocalBusy=true;let engine="voix française naturelle";
- const done=()=>{if(epoch!==_pgiLocalEpoch)return;_pgiLocalSource=null;_pgiLocalAudio=null;if(_pgiLocalURL){URL.revokeObjectURL(_pgiLocalURL);_pgiLocalURL=null;}_pgiLocalBusy=false;if(_pgiLocalQueue.length)pgiRunLocalAudio();else pgiVoiceStatus("Lecture terminée · "+engine+".");};
+ const done=()=>{if(epoch!==_pgiLocalEpoch)return;_pgiLocalSource=null;_pgiLocalAudio=null;if(_pgiLocalURL){URL.revokeObjectURL(_pgiLocalURL);_pgiLocalURL=null;}_pgiLocalBusy=false;if(_pgiLocalQueue.length){pgiRunLocalAudio();pgiRefreshPause();}else{if(!pgiVoiceActive())_pgiPaused=false;pgiVoiceStatus("Lecture terminée · "+engine+".");}};
  try{
   pgiVoiceStatus("Préparation de la voix française naturelle…");
   const spoken=await pgiNaturalWav(text);if(epoch!==_pgiLocalEpoch)return;
-  const wav=spoken.wav;engine=spoken.engine;
+  const wav=spoken.wav;engine=spoken.engine;_pgiPlaybackEngine=engine;
+   if(_pgiPaused&&!(await pgiWaitForResume(epoch)))return;
+   if(epoch!==_pgiLocalEpoch)return;
   const ctx=_pgiAudioCtx;
   if(ctx?.state==="running"){
    try{
     const buffer=await ctx.decodeAudioData(wav.slice(0));if(epoch!==_pgiLocalEpoch)return;
+     if(_pgiPaused&&!(await pgiWaitForResume(epoch)))return;
+     if(epoch!==_pgiLocalEpoch)return;
     const source=ctx.createBufferSource();source.buffer=buffer;source.connect(ctx.destination);source.onended=done;_pgiLocalSource=source;source.start();pgiVoiceStatus("Lecture en cours · "+engine+".");return;
    }catch{if(epoch!==_pgiLocalEpoch)return;}
   }
   const audio=new Audio();_pgiLocalAudio=audio;_pgiLocalURL=URL.createObjectURL(new Blob([wav],{type:"audio/wav"}));audio.src=_pgiLocalURL;audio.onended=done;
-  await audio.play();if(epoch!==_pgiLocalEpoch){audio.pause();return;}pgiVoiceStatus("Lecture en cours · "+engine+".");
+  if(!_pgiPaused)pgiPlayAudioElement(audio,epoch,engine);
  }catch(error){
   if(epoch!==_pgiLocalEpoch)return;
-  if(_pgiLocalURL){URL.revokeObjectURL(_pgiLocalURL);_pgiLocalURL=null;}
-  _pgiLocalAudio=null;_pgiLocalSource=null;_pgiLocalBusy=false;_pgiLocalQueue=[];
-  pgiVoiceStatus(error?.name==="NotAllowedError"?"Audio prêt · appuyez sur Écouter pour autoriser le son.":"Voix locale indisponible : "+String(error?.message||"erreur audio")+". Appuyez sur Écouter.");
+  pgiLocalPlaybackError(error);
  }
 }
 function pgiFallbackSpeech(chunk){
@@ -2409,7 +2412,60 @@ function splitIntoSpeechChunks(text,maxLen=110){
  return chunks.filter(s=>/[\p{L}\p{N}]/u.test(s));
 }
 let _speechQueue=[],_speechCurrent=null,_speechSession=0,_speechNextTimer=null;
+// Pause/resume without resetting the original voice, audio buffer or queue.
+let _pgiPaused=false,_pgiPauseWaiters=[],_pgiDeferredSpeech=null,_pgiWatchAction=null,_pgiWatchDeadline=0,_pgiWatchRemaining=0,_pgiAudioToken=0,_pgiPlaybackEngine="";
+function pgiVoiceActive(){return !!(_pgiLocalBusy||_pgiLocalQueue.length||_speechCurrent||_speechQueue.length||_speechNextTimer||_pgiDeferredSpeech);}
+function pgiRefreshPause(){
+ const active=pgiVoiceActive();
+ document.querySelectorAll("[data-pgi-pause]").forEach(b=>{b.disabled=!active;b.textContent=_pgiPaused?"Reprendre":"Pause";b.setAttribute("aria-pressed",String(_pgiPaused));b.title=_pgiPaused?"Reprendre au même endroit":"Mettre la lecture en pause";});
+}
+function pgiReleasePause(){const q=_pgiPauseWaiters;_pgiPauseWaiters=[];q.forEach(resolve=>resolve());}
+async function pgiWaitForResume(epoch){while(_pgiPaused&&epoch===_pgiLocalEpoch)await new Promise(resolve=>_pgiPauseWaiters.push(resolve));return epoch===_pgiLocalEpoch;}
+function pgiClearWatch(){clearTimeout(_speechWatchdog);_speechWatchdog=null;_pgiWatchAction=null;_pgiWatchDeadline=0;_pgiWatchRemaining=0;}
+function pgiArmWatch(action,delay){
+ pgiClearWatch();_pgiWatchAction=action;_pgiWatchRemaining=delay;
+ if(_pgiPaused)return;
+ _pgiWatchDeadline=Date.now()+delay;
+ _speechWatchdog=setTimeout(()=>{pgiClearWatch();action();},delay);
+}
+function pgiLocalPlaybackError(error){
+ if(_pgiLocalURL){URL.revokeObjectURL(_pgiLocalURL);_pgiLocalURL=null;}
+ _pgiLocalAudio=null;_pgiLocalSource=null;_pgiLocalBusy=false;_pgiLocalQueue=[];_pgiPaused=false;pgiReleasePause();
+ pgiVoiceStatus(error?.name==="NotAllowedError"?"Audio prêt · appuyez sur Écouter pour autoriser le son.":"Voix locale indisponible : "+String(error?.message||"erreur audio")+". Appuyez sur Écouter.");
+}
+function pgiPlayAudioElement(audio,epoch,engine){
+ const token=++_pgiAudioToken;
+ const failed=e=>{if(epoch===_pgiLocalEpoch&&_pgiLocalAudio===audio&&token===_pgiAudioToken&&!_pgiPaused)pgiLocalPlaybackError(e);};
+ try{Promise.resolve(audio.play()).then(()=>{
+  if(epoch!==_pgiLocalEpoch||_pgiLocalAudio!==audio||_pgiPaused){audio.pause();return;}
+  if(token===_pgiAudioToken)pgiVoiceStatus("Lecture en cours · "+engine+".");
+ }).catch(failed);}catch(e){failed(e);}
+}
+function pgiPauseVoice(){
+ if(!pgiVoiceActive())return;
+ if(!_pgiPaused){
+  _pgiPaused=true;
+  if(_speechWatchdog){_pgiWatchRemaining=Math.max(100,_pgiWatchDeadline-Date.now());clearTimeout(_speechWatchdog);_speechWatchdog=null;}
+  if(_pgiLocalSource&&_pgiAudioCtx)try{_pgiAudioCtx.suspend().catch(()=>{});}catch{}
+  if(_pgiLocalAudio){_pgiAudioToken++;try{_pgiLocalAudio.pause();}catch{}}
+  if(_speechCurrent)try{window.speechSynthesis?.pause();}catch{}
+  pgiVoiceStatus("Lecture en pause.");return;
+ }
+ _pgiPaused=false;
+ if(_pgiAudioCtx&&(_pgiLocalSource||_pgiAudioCtx.state==="suspended"))try{_pgiAudioCtx.resume().catch(()=>{});}catch{}
+ if(_pgiLocalAudio)pgiPlayAudioElement(_pgiLocalAudio,_pgiLocalEpoch,_pgiPlaybackEngine);
+ if(_speechCurrent){try{window.speechSynthesis?.resume();}catch{}if(_pgiWatchAction)pgiArmWatch(_pgiWatchAction,Math.max(100,_pgiWatchRemaining));}
+ pgiReleasePause();
+ const pending=_pgiDeferredSpeech;_pgiDeferredSpeech=null;
+ if(pending&&pending.session===_speechSession)pending.action();
+ else if(!_speechCurrent&&!_speechNextTimer&&_speechQueue.length)playNextSpeech();
+ if(!_pgiLocalBusy&&_pgiLocalQueue.length)pgiRunLocalAudio();
+ pgiVoiceStatus(pgiVoiceActive()?"Lecture reprise.":"Lecture terminée.");
+}
+document.addEventListener("click",event=>{const btn=event.target.closest?.("[data-pgi-pause]");if(!btn)return;event.preventDefault();event.stopPropagation();pgiPauseVoice();});
 function pgiVoiceStatus(message){
+ if(_pgiPaused&&message)message="Lecture en pause.";
+ pgiRefreshPause();
  document.querySelectorAll(".pgi-voice-status").forEach(el=>{el.textContent=message||"";el.hidden=!message;});
  for(const box of [document.getElementById("chatBox"),document.getElementById("chartChatBox"),document.getElementById("chartAIResult")]){
   const el=box?.querySelectorAll(".pgi-reply-voice-status");const last=el?.[el.length-1];if(last){last.textContent=message||"";last.hidden=!message;}
@@ -2420,9 +2476,11 @@ function pgiSpeechErrorLabel(code){
  return (map[code]||"Erreur de synthèse vocale.")+" ("+String(code||"unknown").slice(0,50)+")";
 }
 function resetFinancialSpeech(){
- pgiStopLocalAudio();
+ const wasPaused=_pgiPaused;
+ pgiStopLocalAudio();_pgiPaused=false;_pgiDeferredSpeech=null;pgiReleasePause();
+ if(wasPaused&&_pgiAudioCtx)try{_pgiAudioCtx.resume().catch(()=>{});}catch{}
  _speechSession++;_speechQueue=[];clearTimeout(_speechNextTimer);_speechNextTimer=null;
- clearTimeout(_speechWatchdog);_speechWatchdog=null;_speechFailedKeys.clear();_speechPreferredKey=null;
+ pgiClearWatch();_speechFailedKeys.clear();_speechPreferredKey=null;
  if(_speechCurrent){_speechCurrent.onend=null;_speechCurrent.onerror=null;_speechCurrent.onstart=null;_speechCurrent.onboundary=null;}
  _speechCurrent=null;_voiceSpeaking=false;
  const synth=window.speechSynthesis;
@@ -2431,16 +2489,17 @@ function resetFinancialSpeech(){
 }
 function pgiScheduleSpeech(session,delay,action){
  clearTimeout(_speechNextTimer);
- _speechNextTimer=setTimeout(()=>{_speechNextTimer=null;if(session===_speechSession)action();},delay);
+ _speechNextTimer=setTimeout(()=>{_speechNextTimer=null;if(session!==_speechSession)return;if(_pgiPaused){_pgiDeferredSpeech={session,action};pgiRefreshPause();return;}action();},delay);pgiRefreshPause();
 }
 function playNextSpeech(){
- if(_speechCurrent||!_speechQueue.length||!window.speechSynthesis)return;
+ if(_pgiPaused||_speechCurrent||!_speechQueue.length||!window.speechSynthesis)return;
  const chunk=_speechQueue.shift(),session=_speechSession;
  pgiPlaySpeechChunk(chunk,session,new Set(),0);
 }
 function pgiPlaySpeechChunk(chunk,session,attempted,retries){
  const synth=window.speechSynthesis;
  if(!synth||session!==_speechSession)return;
+ if(_pgiPaused){_pgiDeferredSpeech={session,action:()=>pgiPlaySpeechChunk(chunk,session,attempted,retries)};pgiRefreshPause();return;}
  const candidates=pgiVoiceCandidates();
  const selected=candidates.find(v=>!attempted.has(v.key)&&!_speechFailedKeys.has(v.key))||candidates.find(v=>!attempted.has(v.key));
  if(!selected||retries>=6){
@@ -2457,11 +2516,11 @@ function pgiPlaySpeechChunk(chunk,session,attempted,retries){
   _speechFailedKeys.add(selected.key);
   pgiScheduleSpeech(session,180,()=>pgiPlaySpeechChunk(chunk,session,attempted,retries+1));return;
  }
- _speechCurrent=utt;_voiceSpeaking=true;
+ _speechCurrent=utt;_voiceSpeaking=true;pgiRefreshPause();
  let started=false,lastBoundary=0;
  const finish=(error="")=>{
   if(session!==_speechSession||_speechCurrent!==utt)return;
-  clearTimeout(_speechWatchdog);_speechWatchdog=null;
+  pgiClearWatch();
   _speechCurrent=null;_voiceSpeaking=false;
   utt.onend=null;utt.onerror=null;utt.onstart=null;utt.onboundary=null;
   if(error){
@@ -2485,19 +2544,19 @@ function pgiPlaySpeechChunk(chunk,session,attempted,retries){
    pgiScheduleSpeech(session,300,()=>pgiPlaySpeechChunk(remaining||chunk,session,attempted,retries+1));return;
   }
   _speechPreferredKey=selected.key;_speechFailedKeys.delete(selected.key);
-  if(!_speechQueue.length){pgiVoiceStatus("Lecture terminée.");return;}
+  if(!_speechQueue.length){if(!pgiVoiceActive())_pgiPaused=false;pgiVoiceStatus("Lecture terminée.");return;}
   pgiScheduleSpeech(session,70,playNextSpeech);
  };
  utt.onstart=()=>{
   if(session!==_speechSession||_speechCurrent!==utt)return;
   started=true;pgiVoiceStatus("Lecture en cours…");
-  clearTimeout(_speechWatchdog);
-  _speechWatchdog=setTimeout(()=>finish("timeout"),35000);
+  pgiArmWatch(()=>finish("timeout"),35000);
+  if(_pgiPaused)try{synth.pause();}catch{}
  };
  utt.onboundary=e=>{if(Number.isFinite(e.charIndex))lastBoundary=Math.max(lastBoundary,e.charIndex);};
  utt.onend=()=>finish();
  utt.onerror=e=>finish(e?.error||"synthesis-failed");
- _speechWatchdog=setTimeout(()=>finish("start-timeout"),9000);
+ pgiArmWatch(()=>finish("start-timeout"),9000);
  try{
   if(synth.paused)synth.resume();
   synth.speak(utt);
@@ -2508,7 +2567,7 @@ function speak(text,force=false){
  const cleaned=cleanTextForSpeech(text);if(!cleaned){pgiVoiceStatus("Aucun passage vocal exploitable.");return;}
  if(pgiPreferLocalVoice()||_pgiLocalBusy){pgiQueueLocalAudio(cleaned);return;}
  const chunks=splitIntoSpeechChunks(cleaned);if(!chunks.length){pgiVoiceStatus("Aucun passage vocal exploitable.");return;}
- _speechQueue.push(...chunks);if(!_speechNextTimer&&!_speechCurrent)playNextSpeech();
+ _speechQueue.push(...chunks);if(!_speechNextTimer&&!_speechCurrent)playNextSpeech();pgiRefreshPause();
 }
 
 function financialSpeechExcerpt(text){
@@ -2569,14 +2628,14 @@ function speakFinancialReply(text,scope=""){
 function pgiSpeechReplayHTML(text){
  const excerpt=financialSpeechExcerpt(text);
  if(!excerpt)return "";
- return '<div class="pgi-speech-replay"><button type="button" class="tf-btn pgi-replay-btn" data-pgi-replay="'+esc(encodeURIComponent(excerpt))+'">Écouter / réécouter la réponse</button><span class="pgi-reply-voice-status" role="status" hidden></span></div>';
+ return '<div class="pgi-speech-replay"><button type="button" class="tf-btn pgi-replay-btn" data-pgi-replay="'+esc(encodeURIComponent(excerpt))+'">Écouter / réécouter la réponse</button> <button type="button" class="tf-btn pgi-replay-btn" data-pgi-pause aria-pressed="'+String(_pgiPaused)+'" '+(pgiVoiceActive()?"":"disabled")+'>'+(_pgiPaused?"Reprendre":"Pause")+'</button><span class="pgi-reply-voice-status" role="status" hidden></span></div>';
 }
 document.addEventListener("click",event=>{
  const btn=event.target.closest?.("[data-pgi-replay]");if(!btn)return;
  event.preventDefault();
  try{
   const excerpt=decodeURIComponent(btn.dataset.pgiReplay);
-  pgiUnlockAudio();resetFinancialSpeech();
+  resetFinancialSpeech();pgiUnlockAudio();
   pgiVoiceStatus("Démarrage de la lecture…");
   speak(excerpt,true);
  }catch{pgiVoiceStatus("Impossible de relire cette réponse.");}
@@ -2608,7 +2667,7 @@ function makeVoiceBtn(){
   btn.textContent = _voiceEnabled ? "🔊 Voix ON" : "🔇 Voix OFF";
   btn.style.cssText = `border-color:${_voiceEnabled?"#00ff88":"#1c2d48"};color:${_voiceEnabled?"#00ff88":"#6b7a99"};${_voiceEnabled?"box-shadow:0 0 10px rgba(0,255,136,.3)":""}`;
   btn.type="button";btn.title="Moteur vocal "+PGI_LOCAL_VOICE_VERSION+" · voix française naturelle";btn.onclick = toggleVoice;
-  const wrap=document.createElement("span");wrap.className="pgi-voice-control";wrap.appendChild(btn);const status=document.createElement("span");status.className="pgi-voice-status";status.setAttribute("role","status");status.hidden=true;wrap.appendChild(status);return wrap;
+  const wrap=document.createElement("span");wrap.className="pgi-voice-control";wrap.appendChild(btn);const pause=document.createElement("button");pause.type="button";pause.className="tf-btn pgi-replay-btn";pause.setAttribute("data-pgi-pause","");pause.setAttribute("aria-pressed",String(_pgiPaused));pause.textContent=_pgiPaused?"Reprendre":"Pause";pause.disabled=!pgiVoiceActive();wrap.appendChild(pause);const status=document.createElement("span");status.className="pgi-voice-status";status.setAttribute("role","status");status.hidden=true;wrap.appendChild(status);return wrap;
 }
 // ═══════════════════════════════════════════════════════════
 // SCANNER PRO — Multi-facteurs, haute précision
