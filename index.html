@@ -1532,10 +1532,40 @@ const SCREENS_MAP = {
 };
 let _chartLiveInterval = null;
 const _miniSparkCache=new Map(),_miniSparkFlight=new Set();let _miniSparkCalls=[],_miniTickerCalls=[];
+const PGI_CHART_PERF_VERSION="11.0",PGI_MINI_HISTORY_KEY="pgi_mini_display_v1",PGI_DISPLAY_MAX_AGE=7*86400000;
+const _miniDisplayCache=new Map(),_miniSVGCache=new Map();let _miniSaveTimer=null,_miniPumpTimer=null;
+function pgiValidStoredMini(v,now){
+ return v&&typeof v.source==="string"&&v.source.trim()&&Number.isFinite(v.fetchedAt)&&v.fetchedAt<=now+30000&&now-v.fetchedAt<=PGI_DISPLAY_MAX_AGE&&Number.isFinite(v.lastEnd)&&v.lastEnd<=now+30000&&Array.isArray(v.bars)&&v.bars.length>=2&&v.bars.length<=36&&v.bars.every((b,i)=>Number.isSafeInteger(b.t)&&b.t>0&&Number.isFinite(b.v)&&b.v>0&&Number.isFinite(b.open)&&b.open>0&&(!i||b.t>v.bars[i-1].t))&&v.lastEnd===(v.bars.at(-1).t+300)*1000;
+}
+try{const rows=JSON.parse(localStorage.getItem(PGI_MINI_HISTORY_KEY)||"[]");if(Array.isArray(rows))for(const row of rows.slice(0,64)){if(Array.isArray(row)&&typeof row[0]==="string"&&pgiValidStoredMini(row[1],Date.now()))_miniDisplayCache.set(row[0],{...row[1],displayOnly:true});}}catch{}
+function pgiRememberMiniDisplay(key,record){
+ if(!pgiValidStoredMini(record,Date.now()))return;
+ const prev=_miniDisplayCache.get(key);if(prev&&(prev.lastEnd>record.lastEnd||prev.lastEnd===record.lastEnd&&prev.observedAt>record.observedAt))return;
+ _miniDisplayCache.set(key,{...record,displayOnly:true,failed:false});
+ if(_miniDisplayCache.size>64){const oldest=[..._miniDisplayCache].sort((a,b)=>a[1].fetchedAt-b[1].fetchedAt)[0];if(oldest)_miniDisplayCache.delete(oldest[0]);}
+ if(!_miniSaveTimer)_miniSaveTimer=setTimeout(()=>{_miniSaveTimer=null;try{localStorage.setItem(PGI_MINI_HISTORY_KEY,JSON.stringify([..._miniDisplayCache].sort((a,b)=>b[1].fetchedAt-a[1].fetchedAt).slice(0,64)));}catch{}},350);
+}
+function pgiMiniDisplayRecord(key){
+ const live=_miniSparkCache.get(key),stored=_miniDisplayCache.get(key);
+ if(live?.bars&&(!stored||live.lastEnd>=stored.lastEnd))return live;
+ if(stored&&pgiValidStoredMini(stored,Date.now()))return live?.failed?{...stored,failed:true}:stored;
+ return live;
+}
+function pgiMiniSVGReady(record,state,now,symbol,compact){
+ if(!record?.bars)return "";
+ const key=[pgiMiniSparkKey(symbol),record.lastEnd,record.fetchedAt,!!record.failed,!!record.displayOnly,state,compact,Math.floor(now/60000)].join("|");
+ if(_miniSVGCache.has(key))return _miniSVGCache.get(key);
+ const html=pgiMiniSparkSVG(record,state,now,symbol,compact);_miniSVGCache.set(key,html);
+ if(_miniSVGCache.size>220)_miniSVGCache.delete(_miniSVGCache.keys().next().value);
+ return html;
+}
+function pgiScheduleMiniPump(delay=60){if(_miniPumpTimer||document.hidden)return;_miniPumpTimer=setTimeout(()=>{_miniPumpTimer=null;pgiMiniSparkPump();},delay);}
 function pgiMiniSparkMarkup(symbol,state="",variant=""){
  const sym=String(symbol||"").trim().toUpperCase();
  if(!/^[A-Z0-9.^=\-]{1,32}$/.test(sym))return "";
- return '<span class="pgi-mini-spark '+(variant==="ticker"?"ticker":variant==="detail"?"detail":"")+'" data-mini-symbol="'+esc(sym)+'" data-mini-state="'+esc(String(state||"").toUpperCase())+'" aria-label="Historique du cours de '+esc(sym)+'"><span class="pgi-mini-placeholder">Historique en attente</span></span>';
+ const marketState=String(state||"").toUpperCase(),record=pgiMiniDisplayRecord(pgiMiniSparkKey(sym));
+ const initial=record?.bars?pgiMiniSVGReady(record,marketState,Date.now(),sym,variant==="ticker"):'<span class="pgi-mini-placeholder">Chargement de l’historique…</span>';
+ return '<span class="pgi-mini-spark '+(variant==="ticker"?"ticker":variant==="detail"?"detail":"")+'" data-mini-symbol="'+esc(sym)+'" data-mini-state="'+esc(marketState)+'" aria-label="Historique du cours de '+esc(sym)+'">'+initial+'</span>';
 }
 function pgiDataAge(ms){
  if(!Number.isFinite(ms)||ms< -30000)return "âge non confirmé";
@@ -1595,7 +1625,7 @@ function pgiMiniSparkSVG(record,state="",now=Date.now(),symbol="",compact=false)
  const age=now-record.lastEnd,minutes=Math.round(duration/60),period=minutes>=60?Math.floor(minutes/60)+" h"+(minutes%60?" "+minutes%60+" min":""):minutes+" min";
  const date=new Intl.DateTimeFormat("fr-FR",{timeZone:"Europe/Paris",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(record.lastEnd));
  const clock=t=>new Intl.DateTimeFormat("fr-FR",{timeZone:"Europe/Paris",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(t));
- const status=state==="CLOSED"?"Dernière séance":record.delayMinutes>0?"Flux graphique différé":age>480000?"Historique ancien":record.providerTimeUnknown?"Heure fournisseur non confirmée":"Bougies clôturées";
+ const status=record.displayOnly?"Historique mémorisé":state==="CLOSED"?"Dernière séance":record.delayMinutes>0?"Flux graphique différé":age>480000?"Historique ancien":record.providerTimeUnknown?"Heure fournisseur non confirmée":"Bougies clôturées";
  const desc=status+" · "+period+" · variation "+opportunityChangeLabel(change)+" · clôture "+date+" (Paris) · âge "+pgiDataAge(age)+" · "+record.source+(record.exchange?" · "+record.exchange:"")+(record.failed?" · actualisation indisponible":"");
  const baseline=y(first.open).toFixed(2);
  const prices=pgiMiniPriceLabels(lo,hi,last.v,symbol);
@@ -1619,40 +1649,42 @@ function pgiSeedMiniChart(d,symbol){
  const data=pgiMiniSparkData(d,symbol);if(!data)return;
  const key=pgiMiniSparkKey(symbol),prior=_miniSparkCache.get(key);
  if(prior?.lastEnd>data.lastEnd||(prior?.lastEnd===data.lastEnd&&prior.observedAt>=data.observedAt&&!prior.failed))return;
- _miniSparkCache.set(key,{...data,nextAt:pgiMiniSparkNextAt(data)});
+ const record={...data,nextAt:pgiMiniSparkNextAt(data)};_miniSparkCache.set(key,record);pgiRememberMiniDisplay(key,record);pgiScheduleMiniPump();
 }
 async function pgiMiniSparkFetch(symbol,key,ticker=false){
  _miniSparkCalls.push(Date.now());if(ticker)_miniTickerCalls.push(Date.now());_miniSparkFlight.add(key);
  try{const d=await api("/chart?symbol="+encodeURIComponent(symbol)+"&interval=5min&limit=180",{signal:AbortSignal.timeout(10000)});if(pgiMiniSparkKey(symbol)!==key)return;
  const data=pgiMiniSparkData(d,symbol);if(!data)throw Error("Historique non confirmé");const prior=_miniSparkCache.get(key);
  if(prior?.lastEnd>data.lastEnd)_miniSparkCache.set(key,{...prior,nextAt:Date.now()+180000,failed:true});
- else _miniSparkCache.set(key,{...data,nextAt:pgiMiniSparkNextAt(data)});
- }catch{const prior=_miniSparkCache.get(key);_miniSparkCache.set(key,{...prior,failed:true,fetchedAt:Date.now(),nextAt:Date.now()+180000});}
- finally{_miniSparkFlight.delete(key);if(!document.hidden)pgiMiniSparkPump();}
+ else {const record={...data,nextAt:pgiMiniSparkNextAt(data)};_miniSparkCache.set(key,record);pgiRememberMiniDisplay(key,record);}
+ }catch{if(pgiMiniSparkKey(symbol)===key){const prior=_miniSparkCache.get(key);_miniSparkCache.set(key,{...prior,failed:true,fetchedAt:Date.now(),nextAt:Date.now()+180000});}}
+ finally{_miniSparkFlight.delete(key);pgiScheduleMiniPump();}
 }
 function pgiMiniSparkPump(){
  if(document.hidden)return;
  const now=Date.now();_miniSparkCalls=_miniSparkCalls.filter(t=>now-t<60000);_miniTickerCalls=_miniTickerCalls.filter(t=>now-t<60000);
- const all=[...document.querySelectorAll("[data-mini-symbol]")],nodes=all.filter(pgiMiniSparkVisible),requests=new Map();
+ const all=[...document.querySelectorAll("[data-mini-symbol]")],requests=new Map(),candidates=[];
  const home=document.getElementById("homeScreen")?.classList.contains("active"),track=document.getElementById("oppBandTrack"),trackRect=track?.getBoundingClientRect();
  const tickerOn=home&&trackRect&&trackRect.bottom>=0&&trackRect.top<=window.innerHeight+150&&trackRect.width>0;
- const upcoming=tickerOn?all.filter(el=>el.classList.contains("ticker")&&el.isConnected&&el.getBoundingClientRect().right>trackRect.left).sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left):[];
- const visibleSet=new Set(nodes),candidates=[...new Set([...nodes,...upcoming])];
- for(const el of candidates){
-  const symbol=el.dataset.miniSymbol,key=pgiMiniSparkKey(symbol),record=_miniSparkCache.get(key),ticker=el.classList.contains("ticker");
-  const stamp=key+"|"+String(record?.fetchedAt||0)+"|"+String(!!record?.failed)+"|"+String(record?.lastEnd?Math.floor(Math.max(0,now-record.lastEnd)/60000):0)+"|"+el.dataset.miniState;
-  if((visibleSet.has(el)||ticker)&&el._miniStamp!==stamp){el._miniStamp=stamp;el.innerHTML=record?.bars?pgiMiniSparkSVG(record,el.dataset.miniState,now,symbol,ticker):record?.failed?'<span class="pgi-mini-placeholder">Historique indisponible</span>':'<span class="pgi-mini-placeholder">Chargement…</span>';}
-  if(_miniSparkFlight.has(key)||record?.nextAt>now)continue;
-  const priority=ticker?(visibleSet.has(el)?0:2):el.closest("#smartBar,.opp-pro-card,#pgiPlanDetail")?0:1;
-  const old=requests.get(key),job={symbol,key,priority,ticker,missing:!record?.bars};if(!old||priority<old.priority||(!ticker&&old.ticker&&priority===old.priority))requests.set(key,job);
+ for(const el of all){
+  if(!el.isConnected||!el.getClientRects().length)continue;
+  const rect=el.getBoundingClientRect(),ticker=el.classList.contains("ticker");
+  if(rect.width<=0||rect.height<=0)continue;
+  const on=rect.bottom>=0&&rect.top<=window.innerHeight&&rect.right>=0&&rect.left<=window.innerWidth&&(!ticker||!trackRect||(rect.right>trackRect.left&&rect.left<trackRect.right));
+  const near=ticker?tickerOn&&rect.right>trackRect.left&&rect.left<trackRect.right+Math.min(trackRect.width,420):rect.bottom>=-160&&rect.top<=window.innerHeight+380&&rect.right>=0&&rect.left<=window.innerWidth;
+  if(!on&&!near)continue;candidates.push(el);
+  const symbol=el.dataset.miniSymbol,key=pgiMiniSparkKey(symbol),live=_miniSparkCache.get(key),record=pgiMiniDisplayRecord(key);
+  const stamp=key+"|"+String(record?.fetchedAt||0)+"|"+String(!!record?.failed)+"|"+String(!!record?.displayOnly)+"|"+String(record?.lastEnd?Math.floor(Math.max(0,now-record.lastEnd)/60000):0)+"|"+el.dataset.miniState;
+  if(el._miniStamp!==stamp){el._miniStamp=stamp;el.innerHTML=record?.bars?pgiMiniSVGReady(record,el.dataset.miniState,now,symbol,ticker):record?.failed?'<span class="pgi-mini-placeholder">Historique indisponible</span>':'<span class="pgi-mini-placeholder">Chargement de l’historique…</span>';}
+  if(_miniSparkFlight.has(key)||live?.nextAt>now)continue;
+  const detail=!!el.closest("#pgiPlanDetail"),main=!!el.closest("#smartBar,#homeMarketWatch,#homeCoreCoverageRows,.opp-pro-card");
+  const priority=detail?0:on&&!ticker&&main?1:on&&!ticker?2:on?3:!ticker?4:5;
+  const job={symbol,key,priority,ticker,missing:!record?.bars},old=requests.get(key);
+  if(!old||priority<old.priority||(!ticker&&old.ticker&&priority===old.priority))requests.set(key,job);
  }
- const jobs=[...requests.values()].sort((a,b)=>Number(b.missing)-Number(a.missing)||a.priority-b.priority);
- // Reserve the first half of each minute for ticker warm-up when it is on screen, then share remaining capacity.
- while(_miniSparkFlight.size<2&&_miniSparkCalls.length<8&&jobs.length){
-  const reserve=tickerOn&&_miniTickerCalls.length<4;
-  let i=reserve?jobs.findIndex(j=>j.ticker):-1;
-  if(i<0)i=jobs.findIndex(j=>!j.ticker||_miniTickerCalls.length<6);
-  if(i<0)break;
+ const jobs=[...requests.values()].sort((a,b)=>a.priority-b.priority||Number(b.missing)-Number(a.missing));
+ while(_miniSparkFlight.size<4&&_miniSparkCalls.length<8&&jobs.length){
+  const i=jobs.findIndex(j=>!j.ticker||_miniTickerCalls.length<6);if(i<0)break;
   const [job]=jobs.splice(i,1);void pgiMiniSparkFetch(job.symbol,job.key,job.ticker);
  }
  if(_miniSparkCache.size>100){const protectedKeys=new Set(candidates.map(el=>pgiMiniSparkKey(el.dataset.miniSymbol)));for(const [key] of [..._miniSparkCache].sort((a,b)=>(a[1].fetchedAt||0)-(b[1].fetchedAt||0))){if(_miniSparkCache.size<=100)break;if(!protectedKeys.has(key)&&!_miniSparkFlight.has(key))_miniSparkCache.delete(key);}}
@@ -1670,6 +1702,7 @@ function showScreen(name){
   if(name==="scanner"){renderAutoScanner();refreshSignalPerformance();syncScannerJournal(true);if(_scanMode==="auto"&&!_scannerBusy&&(_scannerPending||Date.now()-_scannerLast>=60000))runScanPro(true);}
   if(name==="home"){safeHomeRender(validHomePlans(),_homeDiagnostic);if(!_oppBusy&&Date.now()-oppBandLastLoad>=20000)loadOppBand(true);syncServerHomePlans();}
   if(name==="news")loadNewsPage();
+  pgiScheduleMiniPump();
   // v9.2: tant que l'utilisateur reste sur l'ecran Graphiques, le prix live
   // se resynchronise toutes les 25s avec la meme source que les cartes.
   if(_chartLiveInterval){ clearInterval(_chartLiveInterval); _chartLiveInterval=null; }
@@ -3675,7 +3708,7 @@ async function loadCoursBand(force=false){
    return `<div class="opp-item" data-cours-symbol="${esc(m.s)}" title="${esc((q?.quoteSource||"Source non confirmée")+" · "+at)}" style="cursor:pointer"><span class="pgi-ticker-name">${esc(m.n)}</span><span class="pgi-ticker-price">${fmt}</span><span class="pgi-ticker-change" style="color:${dc}">${validPct?cpct(pct):"—"}</span><span class="pgi-ticker-state" style="color:${quality?.ok?"#00ff88":"#b9c3cf"}">${state}</span>${pgiMiniSparkMarkup(m.s,q?.marketState,"ticker")}</div>`;
   });
   const track=document.getElementById("oppBandTrack"),left=track?.scrollLeft||0;
-  const html=items.join("");if(inner._coursHTML!==html){inner._coursHTML=html;inner.innerHTML=html?html+html:'<div class="opp-loading">Cours indisponibles</div>';}
+  const html=items.join("");if(inner._coursHTML!==html){inner._coursHTML=html;pgiKeepGraphNodes(inner,html?html+html:'<div class="opp-loading">Cours indisponibles</div>');}
   for(const el of inner.querySelectorAll("[data-cours-symbol]"))el.onclick=()=>{document.getElementById("chartSymbolInput").value=el.dataset.coursSymbol;showScreen("charts");};
   if(track)track.scrollLeft=left;initCoursTrackInteraction();startCoursAutoScroll();pgiMiniSparkPump();
  }catch(e){setCoursLiveStatus([],true);console.warn("loadCoursBand",e.message);inner.innerHTML='<div class="opp-loading">Cours indisponibles — nouvelle tentative automatique</div>';}
@@ -3960,7 +3993,7 @@ function pgiKeepGraphNodes(container,html){
  const template=document.createElement("template");template.innerHTML=html;
  const old=new Map();for(const el of container.querySelectorAll("[data-mini-symbol]")){const key=el.dataset.miniSymbol+"|"+el.className;if(!old.has(key))old.set(key,[]);old.get(key).push(el);}
  for(const slot of template.content.querySelectorAll("[data-mini-symbol]")){const key=slot.dataset.miniSymbol+"|"+slot.className,prev=old.get(key)?.shift();if(!prev)continue;prev.dataset.miniState=slot.dataset.miniState;slot.replaceWith(prev);}
- container.replaceChildren(template.content);
+ container.replaceChildren(template.content);pgiScheduleMiniPump();
 }
 function pgiStableWatchSelection(candidates,previous,excluded,now,renewMs=120000){
  const by=new Map(candidates.map(o=>[o.symbol,o]));
@@ -4146,6 +4179,7 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
  const buys=pool.filter(o=>o.direction==="ACHAT").length,sells=pool.filter(o=>o.direction==="VENTE").length;
  const diag=document.getElementById("smartBarDiagnostic");if(diag){diag.textContent=pool.length?pool.length+" signaux affichés · "+buys+" achat(s) / "+sells+" vente(s) · "+ranked.length+" validés au total"+(buys===0?" · Recherche haussière en cours":sells===0?" · Recherche baissière en cours":"")+" · "+planTime(Date.now()):(_serverSignalErrors>0?"Connexion au serveur à rétablir — nouvelle tentative":_oppBusy?"Analyse automatique en cours":"Dernière vérification : "+planTime(Date.now()));diag.title=diagnostic+" · "+_serverSignalStatus;const detail=document.getElementById("pgiDetailedHomeStatus");if(detail)detail.textContent=diagnostic+" · "+_serverSignalStatus;const status=bar.querySelector("[data-pgi-empty]");if(status){status.textContent=_homeJournalUnavailable?"Journal temporairement indisponible.":"Aucun point d’entrée confirmé pour le moment.";}}
  // No scanner rendering or result copying from the home engine.
+ pgiScheduleMiniPump();
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -5215,7 +5249,7 @@ function init(){
   document.addEventListener("visibilitychange",()=>{if(!document.hidden){renderClocks();loadClockIndexes();loadCoursBand(true);loadNewsPanel();}});
   // v9.1: Smart Bar (opportunités) + bande COURS (Forex/Matières) — independants
   setTimeout(refreshSignalPerformance,1500);setInterval(refreshSignalPerformance,1800000);
-  setTimeout(loadCoursBand, 3500);
+  setTimeout(loadCoursBand, 200);
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -5562,6 +5596,10 @@ function safeHomeRender(plans,diagnostic){try{updateSmartBar(plans,diagnostic);}
 function startHomeSignals(){safeHomeRender([],"Démarrage du flux autonome classique");syncServerHomePlans().catch(()=>{});loadOppBand(true).catch(e=>console.warn("Scan accueil",e.message));}
 try{init();}catch(e){console.warn("Initialisation interface",e.message);}
 setInterval(pgiMiniSparkPump,1800);
+window.addEventListener("scroll",()=>pgiScheduleMiniPump(180),{passive:true,capture:true});
+window.addEventListener("resize",()=>pgiScheduleMiniPump(100),{passive:true});
+const warmCharts=()=>{if(!document.hidden&&!navigator.connection?.saveData)loadLWC(()=>{},()=>{});};
+if("requestIdleCallback" in window)window.requestIdleCallback(warmCharts,{timeout:3500});else setTimeout(warmCharts,2200);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)pgiMiniSparkPump();});
 startHomeSignals();
 pgiRadarCycle();
