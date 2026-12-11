@@ -2170,7 +2170,7 @@ function pgiNeuralWorker(){
  if(_pgiNeuralWorker)return _pgiNeuralWorker;
  if(Date.now()<_pgiNeuralFailedUntil)throw Error("Moteur neuronal temporairement indisponible");
  if(!window.Worker)throw Error("Web Worker indisponible");
- const w=new Worker(new URL("pgi-neural-voice.js?v=10.0",document.baseURI));_pgiNeuralWorker=w;
+ const w=new Worker(new URL("pgi-neural-voice.js?v=10.1",document.baseURI));_pgiNeuralWorker=w;
  w.onmessage=e=>{
   const m=e.data;if(_pgiNeuralWorker!==w)return;
   if(m?.type==="ready"){_pgiNeuralReady=true;return;}
@@ -2246,7 +2246,7 @@ addEventListener("message",e=>{
  const {id,text}=e.data;
  try{
   if(!ready||typeof text!=="string"||text.length>22000)throw Error("Moteur non prêt");
-  let wav=meSpeak.speak(text,{voice:"fr",speed:160,pitch:49,amplitude:100,rawdata:true});
+  let wav=meSpeak.speak(text,{voice:"fr",speed:140,pitch:49,amplitude:100,rawdata:true});
   if(ArrayBuffer.isView(wav))wav=wav.buffer.slice(wav.byteOffset,wav.byteOffset+wav.byteLength);
   if(Array.isArray(wav))wav=new Uint8Array(wav).buffer;
   if(!(wav instanceof ArrayBuffer)||wav.byteLength<44)throw Error("Audio vide");
@@ -2429,6 +2429,46 @@ function pgiSpeakFinancialNumbers(text){
  t=t.replace(/(?<![\d.,])(?:\d{1,3}(?:[ ']\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)*|[.,]\d+)(?!\d)/g,n=>pgiSpokenNumber(n));
  return t;
 }
+// Oral-only conversion of time, duration and useful parenthetical context.
+function pgiSpokenTime(h,m,sec,explicitDuration=false){
+ const hour=Number(h),minute=Number(m||0),seconds=Number(sec||0);
+ let result=(hour===1?"une heure":pgiFrenchInteger(String(hour))+" heures");
+ if(minute)result+=" "+(explicitDuration?(minute===1?"une minute":pgiFrenchInteger(String(minute))+" minutes"):pgiFrenchInteger(String(minute)));
+ if(seconds)result+=" et "+(seconds===1?"une seconde":pgiFrenchInteger(String(seconds))+" secondes");
+ return result;
+}
+function pgiSpokenUnits(text){
+ let t=text;
+ // Explicit clock/duration notation: 18 H 24, 18h24, 1 h 30 min.
+ t=t.replace(/(?<![\d.,])(\d{1,3})[ \t]*[hH][ \t]*([0-5]\d|[0-9])(?:(?:[ \t]*(min(?:ute)?s?\.?))|(?:[ \t]*:[ \t]*([0-5]\d)))?(?![\p{L}\d.,])/gu,(_,h,m,unit,sec)=>pgiSpokenTime(h,m,sec,!!unit));
+ // HH:MM and HH:MM:SS; avoid interpreting explicit financial ratios as times.
+ t=t.replace(/\b(?:ratio(?: de gain[ -]risque| gain[ -]risque| rendement[ -]risque)?|risque[ -]rendement|rendement[ -]risque|rapport)\s*:?\s*(\d+(?:[.,]\d+)?)\s*:\s*(\d+(?:[.,]\d+)?)/gi,(all,x,y)=>all.replace(/\d+(?:[.,]\d+)?\s*:\s*\d+(?:[.,]\d+)?$/,x+" pour "+y));
+ t=t.replace(/\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b/g,(_,h,m,sec)=>pgiSpokenTime(h,m,sec));
+ // Minimum/maximum labels, including ranges and negative thresholds.
+ t=t.replace(/\bmin[ \t]*\/[ \t]*max\b\.?/gi,"minimum et maximum");
+ t=t.replace(/\bmax\.?(?=\s|[:;,.)]|$)/gi,"maximum");
+ t=t.replace(/\bmin\.?(?=[ \t]*[:=<>≤≥]|[ \t]+[+\-−]?(?:\d|[.,]\d))/gi,"minimum");
+ // Context-specific duration shorthand after a numeric value; avoid uppercase M (millions).
+ t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(min(?:ute)?s?\.?|mn|m)(?![\p{L}\d])/gu,(_,n)=>Number(n.replace(",","."))===1?"une minute":pgiSpokenNumber(n)+" minutes");
+ t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(?:MIN(?:UTE)?S?\.?|MN)(?![\p{L}\d])/gu,(_,n)=>Number(n.replace(",","."))===1?"une minute":pgiSpokenNumber(n)+" minutes");
+ t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(?:sec(?:onde)?s?\.?|s)(?![\p{L}\d])/giu,(_,n)=>Number(n.replace(",","."))===1?"une seconde":pgiSpokenNumber(n)+" secondes");
+ t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(?:h(?:eure)?s?\.?|hr|hrs)(?![\p{L}\d])/giu,(_,n)=>Number(n.replace(",","."))===1?"une heure":pgiSpokenNumber(n)+" heures");
+ t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(?:j(?:our)?s?\.?|d)(?![\p{L}\d])/giu,(_,n)=>Number(n.replace(",","."))===1?"un jour":pgiSpokenNumber(n)+" jours");
+ t=t.replace(/\b(?:min|mn)\.?(?=\s|[:;,.)]|$)/gi,"minimum");
+ t=t.replace(/\b(?:UTC|GMT)\s*([+\-−])\s*(\d+)(?::([0-5]\d))?/gi,(_,sign,h,m)=>"temps universel "+(sign==="+"?"plus ":"moins ")+pgiSpokenTime(h,m,null,true));
+ t=t.replace(/\b(?:CET|CEST)\b/g,"heure d’Europe centrale");
+ t=t.replace(/\b(?:a\.m\.|p\.m\.)/gi,m=>m[0].toLowerCase()==="a"?"du matin":"de l’après-midi");
+ return t;
+}
+function pgiSpokenParentheses(text){
+ // Keep numbers, conditions and financial context. Omit only obvious reference-only notes.
+ return text.replace(/\(([^()\n]*)\)/g,(_,raw)=>{
+  const note=raw.trim();if(!note)return " ";
+  if(/^(?:sources?|références?|liens?)\s*(?::\s*)?(?:https?:\/\/\S+|\d+(?:\s*[,;]\s*\d+)*|voir ci-dessus|voir ci-dessous)?$/i.test(note))return " ";
+  if(/^(?:voir|cf\.?)\s+(?:la source|les sources|le lien|ci-dessus|ci-dessous|la note)(?:\s*\d+)?$/i.test(note))return " ";
+  return ", "+note.replace(/^[,;:. ]+|[,;:. ]+$/g,"")+", ";
+ }).replace(/[()]/g,", ");
+}
 function cleanTextForSpeech(text){
  let t=String(text||"").normalize("NFC").replace(/\r\n?/g,"\n").replace(/[\u00a0\u202f]/g," ");
  // Suppression du code et des sources brutes, pas des intitulés des liens.
@@ -2451,12 +2491,12 @@ function cleanTextForSpeech(text){
  // Dates, heures et intervalles avant les décimales.
  t=t.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g,(_,y,m,d)=>Number(d)+" "+(["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"][Number(m)-1]||m)+" "+y);
  t=t.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>Number(d)+" "+(["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"][Number(m)-1]||m)+" "+y);
- t=t.replace(/\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b(?!\s*:\s*1)/g,(_,h,m,s)=>Number(h)+" heures "+(Number(m)?Number(m)+" minutes ":"")+(s&&Number(s)?Number(s)+" secondes":""));
+ t=pgiSpokenUnits(t);
  t=t.replace(/(\d+(?:[.,]\d+)?)\s*[-–]\s*(?=[+\-−]?\d)([+\-−]?\d+(?:[.,]\d+)?)/g,"$1 à $2").replace(/(\d+(?:[.,]\d+)?)\s*:\s*(\d+(?:[.,]\d+)?)/g,"$1 pour $2").replace(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)/g,"$1 sur $2");
  // Oral uniquement : chiffres et symboles en mots, précision originale conservée.
- t=pgiSpeakFinancialNumbers(t).replace(/[\\{}\[\]]/g," ").replace(/[—–]+/g,". ");
+ t=pgiSpokenParentheses(pgiSpeakFinancialNumbers(t)).replace(/[\\{}\[\]]/g," ").replace(/[—–]+/g,". ");
  // Apostrophes et ponctuation naturelle restent en place.
- return t.replace(/[ \t]+/g," ").replace(/ *\n+ */g,"\n").replace(/ +([,.;!?])/g,"$1").replace(/(?:[.!?]\s*){2,}/g,". ").trim();
+ return t.replace(/[ \t]+/g," ").replace(/ *\n+ */g,"\n").replace(/ +([,.;!?])/g,"$1").replace(/,(?:\s*,)+/g,",").replace(/,\s*([.;!?])/g,"$1").replace(/(?:[.!?]\s*){2,}/g,". ").replace(/^,\s*|,\s*$/g,"").trim();
 }
 function splitIntoSpeechChunks(text,maxLen=110){
  const chunks=[];for(const part of String(text||"").split(/\n+|(?<=[.!?;])\s+/)){let buf="";for(const word of part.trim().split(/\s+/).filter(Boolean)){if(buf&&buf.length+word.length+1>maxLen){chunks.push(buf);buf="";}buf+=(buf?" ":"")+word;}if(buf)chunks.push(buf);}
@@ -2562,7 +2602,7 @@ function pgiPlaySpeechChunk(chunk,session,attempted,retries){
   utt=new SpeechSynthesisUtterance(chunk);
   if(selected.voice)utt.voice=selected.voice;
   if(selected.lang)utt.lang=selected.lang;
-  utt.rate=1;utt.pitch=1;utt.volume=1;
+  utt.rate=.87;utt.pitch=1;utt.volume=1;
  }catch{
   _speechFailedKeys.add(selected.key);
   pgiScheduleSpeech(session,180,()=>pgiPlaySpeechChunk(chunk,session,attempted,retries+1));return;
