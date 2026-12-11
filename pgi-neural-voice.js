@@ -51,7 +51,7 @@ async function phonemes(text){
 }
 // Preserve punctuation and line boundaries for clear, separate spoken phrases.
 function passages(text){
- const parts=String(text).trim().split(/\n+|(?<=[.!?;:])\s+/);
+ const parts=String(text).trim().split(/\n+|(?<=[.!?;])\s+/);
  const out=[];
  for(const part of parts){
   let chunk="";
@@ -70,7 +70,7 @@ async function inferPhonemes(ids){
  const feeds={
   input:new ort.Tensor("int64",BigInt64Array.from(ids,BigInt),[1,ids.length]),
   input_lengths:new ort.Tensor("int64",BigInt64Array.of(BigInt(ids.length)),[1]),
-  scales:new ort.Tensor("float32",Float32Array.of(inf.noise_scale,(inf.length_scale||1)*1.15,inf.noise_w),[3])
+  scales:new ort.Tensor("float32",Float32Array.of(inf.noise_scale,(inf.length_scale||1)*1.20,inf.noise_w),[3])
  };
  if(session.inputNames.includes("sid"))feeds.sid=new ort.Tensor("int64",BigInt64Array.of(0n),[1]);
  const result=await session.run(feeds);
@@ -82,12 +82,15 @@ async function inferPhonemes(ids){
  return pcm;
 }
 function wav(parts,sr){
- const gap=Math.round(sr*.23),count=parts.reduce((sum,p)=>sum+p.length,0)+gap*Math.max(0,parts.length-1);
+ const gap=Math.round(sr*.30),count=parts.reduce((sum,p)=>sum+p.length,0)+gap*Math.max(0,parts.length-1);
  if(count<1||count>sr*600)throw Error("Durée audio invalide");
  const bytes=new ArrayBuffer(44+count*2),v=new DataView(bytes);
  const str=(i,s)=>{for(let j=0;j<s.length;j++)v.setUint8(i+j,s.charCodeAt(j));};
  str(0,"RIFF");v.setUint32(4,36+count*2,true);str(8,"WAVE");str(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,"data");v.setUint32(40,count*2,true);
- let pos=44;for(const [i,p] of parts.entries()){for(const s of p){const n=Math.max(-1,Math.min(1,s));v.setInt16(pos,Math.round(n<0?n*32768:n*32767),true);pos+=2;}if(i<parts.length-1)pos+=gap*2;}return bytes;
+ // Uniform peak control across the response, avoiding hard clipping.
+ let peak=0;for(const p of parts)for(const sample of p)if(Number.isFinite(sample))peak=Math.max(peak,Math.abs(sample));
+ const gain=peak>0?Math.min(1.35,.93/peak):1;
+ let pos=44;for(const [i,p] of parts.entries()){for(const s of p){const n=Number.isFinite(s)?Math.max(-1,Math.min(1,s*gain)):0;v.setInt16(pos,Math.round(n<0?n*32768:n*32767),true);pos+=2;}if(i<parts.length-1)pos+=gap*2;}return bytes;
 }
 async function synth(text,id){
  if(last?.text===text){const b=last.wav.slice(0);self.postMessage({type:"wav",id,wav:b},[b]);return;}
