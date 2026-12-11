@@ -2439,8 +2439,9 @@ function pgiSpokenTime(h,m,sec,explicitDuration=false){
 }
 function pgiSpokenUnits(text){
  let t=text;
+ t=t.replace(/\b(?:UTC|GMT)\s*([+\-−])\s*(\d+)(?::([0-5]\d))?/gi,(_,sign,h,m)=>"temps universel "+(sign==="+"?"plus ":"moins ")+pgiSpokenTime(h,m,null,true));
  // Explicit clock/duration notation: 18 H 24, 18h24, 1 h 30 min.
- t=t.replace(/(?<![\d.,])(\d{1,3})[ \t]*[hH][ \t]*([0-5]\d|[0-9])(?:(?:[ \t]*(min(?:ute)?s?\.?))|(?:[ \t]*:[ \t]*([0-5]\d)))?(?![\p{L}\d.,])/gu,(_,h,m,unit,sec)=>pgiSpokenTime(h,m,sec,!!unit));
+ t=t.replace(/(?<![\d.,])(\d{1,3})[ \t]*[hH][ \t]*([0-5]\d|[0-9])(?:(?:[ \t]*(min(?:ute)?s?))|(?:[ \t]*:[ \t]*([0-5]\d)))?(?![\p{L}\d.,])/gu,(_,h,m,unit,sec)=>pgiSpokenTime(h,m,sec,!!unit));
  // HH:MM and HH:MM:SS; avoid interpreting explicit financial ratios as times.
  t=t.replace(/\b(?:ratio(?: de gain[ -]risque| gain[ -]risque| rendement[ -]risque)?|risque[ -]rendement|rendement[ -]risque|rapport)\s*:?\s*(\d+(?:[.,]\d+)?)\s*:\s*(\d+(?:[.,]\d+)?)/gi,(all,x,y)=>all.replace(/\d+(?:[.,]\d+)?\s*:\s*\d+(?:[.,]\d+)?$/,x+" pour "+y));
  t=t.replace(/\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b/g,(_,h,m,sec)=>pgiSpokenTime(h,m,sec));
@@ -2449,13 +2450,12 @@ function pgiSpokenUnits(text){
  t=t.replace(/\bmax\.?(?=\s|[:;,.)]|$)/gi,"maximum");
  t=t.replace(/\bmin\.?(?=[ \t]*[:=<>≤≥]|[ \t]+[+\-−]?(?:\d|[.,]\d))/gi,"minimum");
  // Context-specific duration shorthand after a numeric value; avoid uppercase M (millions).
- t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(min(?:ute)?s?\.?|mn|m)(?![\p{L}\d])/gu,(_,n)=>Number(n.replace(",","."))===1?"une minute":pgiSpokenNumber(n)+" minutes");
- t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(?:MIN(?:UTE)?S?\.?|MN)(?![\p{L}\d])/gu,(_,n)=>Number(n.replace(",","."))===1?"une minute":pgiSpokenNumber(n)+" minutes");
- t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(?:sec(?:onde)?s?\.?|s)(?![\p{L}\d])/giu,(_,n)=>Number(n.replace(",","."))===1?"une seconde":pgiSpokenNumber(n)+" secondes");
- t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(?:h(?:eure)?s?\.?|hr|hrs)(?![\p{L}\d])/giu,(_,n)=>Number(n.replace(",","."))===1?"une heure":pgiSpokenNumber(n)+" heures");
- t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(?:j(?:our)?s?\.?|d)(?![\p{L}\d])/giu,(_,n)=>Number(n.replace(",","."))===1?"un jour":pgiSpokenNumber(n)+" jours");
+ t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(min(?:ute)?s?|mn|m)(?![\p{L}\d])/gu,(_,n)=>Number(n.replace(",","."))===1?"une minute":pgiSpokenNumber(n)+" minutes");
+ t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(?:MIN(?:UTE)?S?|MN)(?![\p{L}\d])/gu,(_,n)=>Number(n.replace(",","."))===1?"une minute":pgiSpokenNumber(n)+" minutes");
+ t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(?:sec(?:onde)?s?|s)(?![\p{L}\d])/giu,(_,n)=>Number(n.replace(",","."))===1?"une seconde":pgiSpokenNumber(n)+" secondes");
+ t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(?:h(?:eure)?s?|hr|hrs)(?![\p{L}\d])/giu,(_,n)=>Number(n.replace(",","."))===1?"une heure":pgiSpokenNumber(n)+" heures");
+ t=t.replace(/(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)[ \t]*(?:j(?:our)?s?|d)(?![\p{L}\d])/giu,(_,n)=>Number(n.replace(",","."))===1?"un jour":pgiSpokenNumber(n)+" jours");
  t=t.replace(/\b(?:min|mn)\.?(?=\s|[:;,.)]|$)/gi,"minimum");
- t=t.replace(/\b(?:UTC|GMT)\s*([+\-−])\s*(\d+)(?::([0-5]\d))?/gi,(_,sign,h,m)=>"temps universel "+(sign==="+"?"plus ":"moins ")+pgiSpokenTime(h,m,null,true));
  t=t.replace(/\b(?:CET|CEST)\b/g,"heure d’Europe centrale");
  t=t.replace(/\b(?:a\.m\.|p\.m\.)/gi,m=>m[0].toLowerCase()==="a"?"du matin":"de l’après-midi");
  return t;
@@ -2494,7 +2494,7 @@ function cleanTextForSpeech(text){
  t=pgiSpokenUnits(t);
  t=t.replace(/(\d+(?:[.,]\d+)?)\s*[-–]\s*(?=[+\-−]?\d)([+\-−]?\d+(?:[.,]\d+)?)/g,"$1 à $2").replace(/(\d+(?:[.,]\d+)?)\s*:\s*(\d+(?:[.,]\d+)?)/g,"$1 pour $2").replace(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)/g,"$1 sur $2");
  // Oral uniquement : chiffres et symboles en mots, précision originale conservée.
- t=pgiSpokenParentheses(pgiSpeakFinancialNumbers(t)).replace(/[\\{}\[\]]/g," ").replace(/[—–]+/g,". ");
+ t=pgiSpeakFinancialNumbers(pgiSpokenParentheses(t)).replace(/[\\{}\[\]]/g," ").replace(/[—–]+/g,". ");
  // Apostrophes et ponctuation naturelle restent en place.
  return t.replace(/[ \t]+/g," ").replace(/ *\n+ */g,"\n").replace(/ +([,.;!?])/g,"$1").replace(/,(?:\s*,)+/g,",").replace(/,\s*([.;!?])/g,"$1").replace(/(?:[.!?]\s*){2,}/g,". ").replace(/^,\s*|,\s*$/g,"").trim();
 }
