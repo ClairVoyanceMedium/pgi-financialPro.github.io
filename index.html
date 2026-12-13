@@ -2474,8 +2474,7 @@ function pgiSpokenDates(text){
  });
  // An isolated, zero-padded DD/MM is a calendar label unless a ratio/score is explicitly indicated.
  t=t.replace(/(?<![\d/])(\d{2})[ \t]*\/[ \t]*(\d{2})(?![\d/])/g,(all,d,m,offset,src)=>{
-  if(!/^0/.test(d)&&!/^0/.test(m)&&Number(d)<=12)return all;
-  if(/(?:ratio|score|rapport|probabilité|note|sur|fraction|risque)[ \t:]*$/i.test(src.slice(Math.max(0,offset-45),offset)))return all;
+  if(/(?:ratio|score|rapport|probabilité|note|sur|fraction|risque|notation|confiance)[ \t:]*$/i.test(src.slice(Math.max(0,offset-45),offset)))return all;
   return pgiDateWords(d,m)||all;
  });
  // French short dates with an explicit date context; do not reinterpret ratios.
@@ -2496,7 +2495,7 @@ function pgiSpokenUnits(text){
  let t=text;
  t=t.replace(/\b(?:UTC|GMT)\s*([+\-−])\s*(\d+)(?::([0-5]\d))?/gi,(_,sign,h,m)=>"temps universel "+(sign==="+"?"plus ":"moins ")+pgiSpokenTime(h,m,null,true));
  // Explicit clock/duration notation: 18 H 24, 18h24, 1 h 30 min.
- t=t.replace(/(?<![\d.,])(\d{1,3})[ \t]*[hH][ \t]*([0-5]\d|[0-9])(?:(?:[ \t]*(min(?:ute)?s?))|(?:[ \t]*:[ \t]*([0-5]\d)))?(?![\p{L}\d.,])/gu,(_,h,m,unit,sec)=>pgiSpokenTime(h,m,sec,!!unit));
+ t=t.replace(/(?<![\d.,])(\d{1,3})[ \t]*[hH][ \t]*([0-5]\d|[0-9])(?:(?:[ \t]*(min(?:ute)?s?))|(?:[ \t]*:[ \t]*([0-5]\d)))?(?![\p{L}\d]|[.,]\d)/gu,(_,h,m,unit,sec)=>pgiSpokenTime(h,m,sec,!!unit));
  // HH:MM and HH:MM:SS; avoid interpreting explicit financial ratios as times.
  t=t.replace(/\b(?:ratio(?: de gain[ -]risque| gain[ -]risque| rendement[ -]risque)?|risque[ -]rendement|rendement[ -]risque|rapport)\s*:?\s*(\d+(?:[.,]\d+)?)\s*:\s*(\d+(?:[.,]\d+)?)/gi,(all,x,y)=>all.replace(/\d+(?:[.,]\d+)?\s*:\s*\d+(?:[.,]\d+)?$/,x+" pour "+y));
  t=t.replace(/\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b/g,(_,h,m,sec)=>pgiSpokenTime(h,m,sec));
@@ -2868,7 +2867,7 @@ function financialSpeechExcerpt(text){
   records.push({v,plain,conclusion,essential,technical:technical.test(plain),i:records.length});
  }
  // Prefer the decision and actionable data; technical-only replies remain readable.
- const substantive=records.filter(x=>!x.technical),pool=substantive.length?substantive:records;
+ const substantive=records.filter(x=>!x.technical||x.essential),pool=substantive.length?substantive:records;
  const chosen=new Set();let size=0;const limit=900;
  const take=x=>{if(chosen.has(x.i)||size+x.v.length>limit)return;chosen.add(x.i);size+=x.v.length+1;};
  for(const x of pool.filter(x=>x.conclusion))take(x);
