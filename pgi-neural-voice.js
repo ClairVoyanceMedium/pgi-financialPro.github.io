@@ -70,7 +70,7 @@ async function inferPhonemes(ids){
  const feeds={
   input:new ort.Tensor("int64",BigInt64Array.from(ids,BigInt),[1,ids.length]),
   input_lengths:new ort.Tensor("int64",BigInt64Array.of(BigInt(ids.length)),[1]),
-  scales:new ort.Tensor("float32",Float32Array.of(inf.noise_scale,(inf.length_scale||1)*1.15,inf.noise_w),[3])
+  scales:new ort.Tensor("float32",Float32Array.of(inf.noise_scale,(inf.length_scale||1)*1.21,inf.noise_w),[3])
  };
  if(session.inputNames.includes("sid"))feeds.sid=new ort.Tensor("int64",BigInt64Array.of(0n),[1]);
  const result=await session.run(feeds);
@@ -82,7 +82,7 @@ async function inferPhonemes(ids){
  return pcm;
 }
 function wav(parts,sr){
- const gap=Math.round(sr*.23),count=parts.reduce((sum,p)=>sum+p.length,0)+gap*Math.max(0,parts.length-1);
+ const gap=Math.round(sr*.25),count=parts.reduce((sum,p)=>sum+p.length,0)+gap*Math.max(0,parts.length-1);
  if(count<1||count>sr*600)throw Error("Durée audio invalide");
  const bytes=new ArrayBuffer(44+count*2),v=new DataView(bytes);
  const str=(i,s)=>{for(let j=0;j<s.length;j++)v.setUint8(i+j,s.charCodeAt(j));};
