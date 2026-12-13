@@ -4752,7 +4752,7 @@ function pgiAnalystChartRequest(symbol,tf){
  const key=pgiFullChartKey(symbol,tf),prior=_pgiAnalystChartCache.get(key);
  if(prior&&Date.now()-prior.at<60000)return Promise.resolve(prior.data);
  if(_pgiAnalystChartFlights.has(key))return _pgiAnalystChartFlights.get(key);
- const p=api("/chart?symbol="+encodeURIComponent(symbol)+"&interval="+encodeURIComponent(tf)+"&limit=200",{signal:AbortSignal.timeout(12000)}).then(d=>{
+ const p=api("/chart?symbol="+encodeURIComponent(symbol)+"&interval="+encodeURIComponent(tf)+"&limit=240",{signal:AbortSignal.timeout(12000)}).then(d=>{
   const candles=pgiDisplayCandles(d,symbol,tf);if(!candles.length)throw Error("Historique invalide");
   const data={...d,candles};_pgiAnalystChartCache.set(key,{at:Date.now(),data});
   if(_pgiAnalystChartCache.size>16)_pgiAnalystChartCache.delete(_pgiAnalystChartCache.keys().next().value);return data;
@@ -4805,7 +4805,17 @@ async function pgiAnalystMessage(question,explicitSymbols=null,explicitTF=null){
  if(!explicitSymbols)_pgiLastAnalystSymbols=syms.slice();
  const tf=explicitTF||pgiAnalystTF(msg);
  const evidence=await pgiAnalystEvidence(syms,tf);
- return PGI_ANALYST_RULES+"\n\nQUESTION : "+msg+"\n\nOBSERVATIONS DE MARCHÉ (JSON ; valeurs null = indisponibles) : "+JSON.stringify(evidence);
+ return {message:PGI_ANALYST_RULES+"\n\nQUESTION : "+msg+"\n\nOBSERVATIONS DE MARCHÉ (JSON ; valeurs null = indisponibles) : "+JSON.stringify(evidence),evidence};
+}
+function pgiAnalystEvidenceHTML(evidence){
+ const rows=evidence?.instruments||[];
+ if(!rows.length)return "";
+ const items=rows.map(({instrument,cotation:q,graphique:g})=>{
+  const price=q?.source&&q?.date?"Cotation : "+q.source+" · "+q.date+" · "+(q.cotationRecente?"récente, latence exacte non garantie":q.etat==="CLOSED"?"marché fermé":q.retardMinutes>0?"différée":"temps réel non confirmé"):"Cotation horodatée non confirmée";
+  const graph=g?.source?"Graphique : "+g.source+" · "+g.intervalle+" · "+g.nbBougies+" bougies retenues"+(g.derniereBougieRetenue?" · "+g.derniereBougieRetenue:""):"Graphique indisponible";
+  return '<div style="margin-top:5px"><b>'+esc(instrument)+'</b><br>'+esc(price)+'<br>'+esc(graph)+'</div>';
+ });
+ return '<div class="small" style="border-top:1px solid #26344c;margin-top:8px;padding-top:6px;overflow-wrap:anywhere"><b>Observations transmises à l’analyste</b>'+items.join("")+'</div>';
 }
 function pgiAnalystReply(text){
  const raw=String(text||"").trim();if(!raw)return "Mon analyse : les informations disponibles ne permettent pas de répondre.";
@@ -4830,11 +4840,11 @@ async function sendChat(cardMessage=null){
   box.scrollTop=box.scrollHeight;
   try{
     const enriched=await pgiAnalystMessage(msg);
-    const d=await api("/chat",{method:"POST",body:JSON.stringify({message:enriched,history:chatHistory.slice(0,-1).slice(-4).map(m=>({role:m.role,content:m.content.slice(0,800)})),provider:aiProvider(),apiKey:getAiKey()})});
+    const d=await api("/chat",{method:"POST",body:JSON.stringify({message:enriched.message,history:chatHistory.slice(0,-1).slice(-4).map(m=>({role:m.role,content:m.content.slice(0,800)})),provider:aiProvider(),apiKey:getAiKey()})});
     const reply=pgiAnalystReply(d.reply);
     chatHistory.push({role:"assistant",content:reply});
     const el=document.getElementById(loadId);
-    if(el) el.outerHTML=`<div class="msg ai">${esc(reply).replace(/\n/g,"<br>")}${pgiSpeechReplayHTML(reply)}${d.research?`<div class="small" style="border-top:1px solid #26344c;margin-top:8px;padding-top:6px">Recherche ciblée : ${Number(d.research.newsCount)||0} articles · ${Number(d.research.forumCount)||0} titres de forums non vérifiés · ${esc(flashDate(Date.parse(d.research.checkedAt||"")))}</div>`:""}</div>`;
+    if(el) el.outerHTML=`<div class="msg ai">${esc(reply).replace(/\n/g,"<br>")}${pgiSpeechReplayHTML(reply)}${pgiAnalystEvidenceHTML(enriched.evidence)}${d.research?`<div class="small" style="border-top:1px solid #26344c;margin-top:8px;padding-top:6px">Recherche ciblée : ${Number(d.research.newsCount)||0} articles · ${Number(d.research.forumCount)||0} titres de forums non vérifiés · ${esc(flashDate(Date.parse(d.research.checkedAt||"")))}</div>`:""}</div>`;
     speakFinancialReply(reply,"assistantScreen");
   }catch(e){
     const el=document.getElementById(loadId);
@@ -5559,13 +5569,13 @@ async function sendChartChat(){
     const chartSymbol=chartCurrentSymbol,chartTF=chartCurrentTF;
     const enrichedMsg=await pgiAnalystMessage(msg,chartSymbol?[chartSymbol]:[],chartTF);
     const d = await api("/chat",{method:"POST",body:JSON.stringify({
-      message:enrichedMsg, history:_chartChatHistory.slice(0,-1).slice(-6),
+      message:enrichedMsg.message, history:_chartChatHistory.slice(0,-1).slice(-6),
       provider:aiProvider(), apiKey:getAiKey()
     })});
     const reply = pgiAnalystReply(d.reply);
     _chartChatHistory.push({role:"assistant",content:reply});
     const el = document.getElementById(loadId);
-    if(el) el.outerHTML = `<div class="msg ai" style="align-self:flex-start;border-left:2px solid #00d4ff">${esc(reply).replace(/\n/g,"<br>")}${pgiSpeechReplayHTML(reply)}</div>`;
+    if(el) el.outerHTML = `<div class="msg ai" style="align-self:flex-start;border-left:2px solid #00d4ff">${esc(reply).replace(/\n/g,"<br>")}${pgiSpeechReplayHTML(reply)}${pgiAnalystEvidenceHTML(enrichedMsg.evidence)}</div>`;
     speakFinancialReply(reply,"chartsScreen");
   }catch(e){
     const el = document.getElementById(loadId);
@@ -5623,10 +5633,10 @@ async function analyzeCurrentChart(){
     const symbol=chartCurrentSymbol,tf=chartCurrentTF,request=_chartRequest;
     const msg=await pgiAnalystMessage("Analyse le graphique de "+symbol+" sur "+tf+". Explique la tendance, les niveaux observés et le risque. Donne un avis conditionnel concret.",[symbol],tf);
     if(request!==_chartRequest||symbol!==chartCurrentSymbol||tf!==chartCurrentTF)return;
-    const d=await api("/chat",{method:"POST",body:JSON.stringify({message:msg,provider:aiProvider(),apiKey:getAiKey()})});
+    const d=await api("/chat",{method:"POST",body:JSON.stringify({message:msg.message,provider:aiProvider(),apiKey:getAiKey()})});
     if(request!==_chartRequest||symbol!==chartCurrentSymbol||tf!==chartCurrentTF)return;
     const chartReply = pgiAnalystReply(d.reply);
-    el.innerHTML=esc(chartReply).replace(/\n/g,"<br>")+pgiSpeechReplayHTML(chartReply);el.style.color="#e8eefc";
+    el.innerHTML=esc(chartReply).replace(/\n/g,"<br>")+pgiSpeechReplayHTML(chartReply)+pgiAnalystEvidenceHTML(msg.evidence);el.style.color="#e8eefc";
     speakFinancialReply(chartReply,"chartsScreen");
     initChartChat(chartCurrentSymbol, chartReply);
   }catch(e){el.textContent="Erreur : "+e.message;el.style.color="#ff3b6b";}
