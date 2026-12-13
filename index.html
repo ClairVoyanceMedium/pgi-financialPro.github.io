@@ -727,7 +727,19 @@ html{scrollbar-gutter:auto}
 .pgi-speech-replay{margin-top:8px;padding-top:6px;border-top:1px solid #26344c}
 .pgi-replay-btn{font-size:11px;color:#d4b68a;border-color:#bca27b66;cursor:pointer}
 .pgi-reply-voice-status{display:block;color:#a8b8d8;font-size:10px;line-height:1.4;margin-top:5px}
-.pgi-reply-voice-status[hidden]{display:none}
+.pgi-reply-voice-status[hidden]{display:block;visibility:hidden}
+ /* Keep voice updates from resizing chat bubbles or moving the text. */
+ #chatBox,#chartChatBox,#chartAIResult{min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+ #chatBox,#chartChatBox{overscroll-behavior:contain}
+ #chartChatBox{height:280px}
+ #chatBox .msg.ai,#chartChatBox .msg.ai{width:100%;max-width:100%;min-width:0;box-sizing:border-box;flex-shrink:0;overflow-wrap:anywhere;word-break:normal}
+ #chatBox .msg.user,#chartChatBox .msg.user{min-width:0;box-sizing:border-box;flex-shrink:0;overflow-wrap:anywhere}
+ .pgi-speech-replay{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+ .pgi-speech-replay .pgi-replay-btn{flex:0 1 auto;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ .pgi-speech-replay [data-pgi-pause],.pgi-voice-control [data-pgi-pause]{min-width:88px;text-align:center}
+ .pgi-reply-voice-status{flex:0 0 100%;box-sizing:border-box;height:28px;line-height:14px;margin:0;overflow:hidden;overflow-wrap:anywhere}
+ .pgi-voice-status{display:block;width:min(180px,100%);height:27px;box-sizing:border-box;overflow:hidden;line-height:13.5px}
+ .pgi-voice-status[hidden]{display:block;visibility:hidden}
 </style>
 </head>
 <body>
@@ -2433,7 +2445,7 @@ function pgiSpeakFinancialNumbers(text){
 // Spoken dates: validate the calendar and preserve the day, month, year and time zone.
 const PGI_SPOKEN_MONTHS=["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
 function pgiDateWords(d,m,y=""){
- const day=Number(d),month=Number(m),year=y?Number(y):null;
+ const day=Number(d),month=Number(m),year=y?(String(y).length===2?2000+Number(y):Number(y)):null;
  if(!Number.isInteger(day)||!Number.isInteger(month)||month<1||month>12||day<1||day>31)return null;
  const calendarYear=year===null?2000:year<100?2000+year:year;
  const leap=calendarYear%4===0&&(calendarYear%100!==0||calendarYear%400===0);
@@ -2453,6 +2465,19 @@ function pgiSpokenDates(text){
  });
  t=t.replace(/(?<![\d])(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?![\d])/g,(all,y,sep,m,d)=>pgiDateWords(d,m,y)||all);
  t=t.replace(/(?<![\d])(\d{1,2})([/.-])(\d{1,2})\2(\d{4})(?![\d])/g,(all,d,sep,m,y)=>pgiDateWords(d,m,y)||all);
+ // Calendar dates with slash separators, including spaces and short years.
+ t=t.replace(/(?<![\d/])(\d{1,2})[ \t]*\/[ \t]*(\d{1,2})[ \t]*\/[ \t]*(\d{4}|\d{2})(?![\d/])/g,(all,d,m,y)=>pgiDateWords(d,m,y)||all);
+ t=t.replace(/(?<![\p{L}\d/])((?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|lun\.?|mar\.?|mer\.?|jeu\.?|ven\.?|sam\.?|dim\.?|date|échéance|publication|séance|clôture|ouverture|aujourd’hui|aujourd'hui|demain|hier)(?:\s+du|\s+le)?)[ \t]*:?[ \t]+(\d{1,2})[ \t]*\/[ \t]*(\d{1,2})(?![\d/])/giu,(all,prefix,d,m)=>{
+  const days={lun:"lundi",mar:"mardi",mer:"mercredi",jeu:"jeudi",ven:"vendredi",sam:"samedi",dim:"dimanche"};
+  const label=prefix.replace(/^(lun|mar|mer|jeu|ven|sam|dim)\.?(?=\s|$)/i,(_,v)=>days[v.toLowerCase()]);
+  const date=pgiDateWords(d,m);return date?label+" "+date:all;
+ });
+ // An isolated, zero-padded DD/MM is a calendar label unless a ratio/score is explicitly indicated.
+ t=t.replace(/(?<![\d/])(\d{2})[ \t]*\/[ \t]*(\d{2})(?![\d/])/g,(all,d,m,offset,src)=>{
+  if(!/^0/.test(d)&&!/^0/.test(m)&&Number(d)<=12)return all;
+  if(/(?:ratio|score|rapport|probabilité|note|sur|fraction|risque)[ \t:]*$/i.test(src.slice(Math.max(0,offset-45),offset)))return all;
+  return pgiDateWords(d,m)||all;
+ });
  // French short dates with an explicit date context; do not reinterpret ratios.
  t=t.replace(/\b(le|du|au|depuis le|jusqu’au|jusqu'au|date(?: du)?|séance du|clôture du|échéance du|publication du|valable jusqu’au)\s*:?\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{2}))?(?![\d/])/gi,(all,prefix,d,m,y)=>{const date=pgiDateWords(d,m,y||"");return date?prefix+" "+date:all;});
  t=t.replace(/(?<![\d/])(\d{1,2})\/(\d{1,2})(?=\s+(?:à\s+)?\d{1,2}\s*(?:h|:))/gi,(all,d,m)=>pgiDateWords(d,m)||all);
@@ -2581,6 +2606,18 @@ function pgiSpokenFinancialTerms(text){
  })[m.toLowerCase()]||m);
  return t;
 }
+function pgiSpokenExtraAbbreviations(text){
+ let t=text;
+ const map={TBD:"horaire à confirmer",TBA:"à annoncer",ETA:"heure estimée",HICP:"indice harmonisé des prix à la consommation",IPC:"indice des prix à la consommation",IPCH:"indice harmonisé des prix à la consommation",IPP:"indice des prix à la production",APD:"aide publique au développement",ADP:"estimation de l’emploi privé américain",BLS:"bureau américain des statistiques du travail",BEA:"bureau américain des analyses économiques",EIA:"agence américaine d’information sur l’énergie",API:"API",IFO:"indice allemand du climat des affaires",ZEW:"indice allemand des anticipations économiques",NIESR:"institut britannique de recherche économique",ONS:"office britannique des statistiques nationales",GDP:"produit intérieur brut",PCEPI:"indice des prix des dépenses de consommation",COT:"rapport sur les positions des opérateurs",MPC:"comité de politique monétaire",RBNZ:"Banque centrale de Nouvelle-Zélande",RBA:"Banque centrale australienne",RBI:"Banque centrale de l’Inde",PBOC:"Banque centrale chinoise",BTP:"obligations d’État italiennes",RUT:"indice Russell deux mille",SMI:"indice boursier suisse",HANGSENG:"indice Hang Seng",H1:"premier semestre",H2:"second semestre"};
+ t=t.replace(/\b(?:TBD|TBA|ETA|IPC|IPCH|IPP|ADP|BLS|BEA|EIA|IFO|Ifo|ZEW|NIESR|ONS|COT|MPC|RBI|PBOC|PBoC|BTP|RUT|SMI|HANGSENG)\b/g,m=>map[m.toUpperCase()]||m);
+ t=t.replace(/\b(?:q\/q|qoq)\b/gi,"sur un trimestre").replace(/\b(?:m\/m|mom)\b/gi,"sur un mois").replace(/\b(?:y\/y|yoy)\b/gi,"sur un an");
+ t=t.replace(/\b(?:T|Q)([1-4])\s+(\d{4})\b/gi,(_,q,y)=>["","premier","deuxième","troisième","quatrième"][Number(q)]+" trimestre "+y);
+ t=t.replace(/\b([1-4])(?:er|e|ème)?\s+trimestre\b/gi,(_,q)=>["","premier","deuxième","troisième","quatrième"][Number(q)]+" trimestre");
+ t=t.replace(/\b(?:H1|S1)\s+(\d{4})\b/g,"premier semestre $1").replace(/\b(?:H2|S2)\s+(\d{4})\b/g,"second semestre $1");
+ t=t.replace(/\b(?:GB|JP|CH|CA|AU|NZ|CN|HK|IN|KR|BR|MX|FR|DE|NL|IT|ES)(?=\s*[:|])/g,m=>({GB:"Royaume-Uni",JP:"Japon",CH:"Suisse",CA:"Canada",AU:"Australie",NZ:"Nouvelle-Zélande",CN:"Chine",HK:"Hong Kong",IN:"Inde",KR:"Corée du Sud",BR:"Brésil",MX:"Mexique",FR:"France",DE:"Allemagne",NL:"Pays-Bas",IT:"Italie",ES:"Espagne"})[m]);
+ t=t.replace(/\b(?:Flash PMI|Preliminary PMI)\b/gi,"estimation préliminaire de l’indice des directeurs d’achat");
+ return t;
+}
 function cleanTextForSpeech(text){
  let t=String(text||"").normalize("NFC").replace(/\r\n?/g,"\n").replace(/[\u00a0\u202f]/g," ");
  // Suppression du code et des sources brutes, pas des intitulés des liens.
@@ -2591,7 +2628,7 @@ function cleanTextForSpeech(text){
  }tableHeader=null;return line.replace(/^\s{0,3}(?:#{1,6}\s*|[-+]\s+(?!\d|[.,]\d)|\*\s+|>\s+(?![+\-−]?\s*\d|[.,]\d)|\d+[.)]\s+)/,"");}).join("\n");
  t=t.replace(/↑|↗/g," hausse ").replace(/↓|↘/g," baisse ").replace(/→/g," vers ").replace(/~(?=\s*[+\-−]?\d)/g," environ ");
  t=t.replace(/[\u{1F1E6}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u200D\u20E3]/gu," ").replace(/[\*_`~#|]/g," ").replace(/\[(?:\d+(?:\s*,\s*\d+)*|source\s*\d+)\]/gi," ").replace(/[•·►▲▼✓✗]/g,". ");
- t=pgiSpokenFinancialTerms(t);
+ t=pgiSpokenFinancialTerms(pgiSpokenExtraAbbreviations(t));
  // Symboles financiers avant la suppression des signes.
  for(const [sym,name] of Object.entries(SPOKEN_TICKERS))t=t.split(sym).join(name);
  t=t.replace(/\b([A-Z]{3})(?:\/|)([A-Z]{3})=X\b/g,(_,x,y)=>(SPOKEN_FINANCE[x]||x)+" contre "+(SPOKEN_FINANCE[y]||y));
@@ -2668,10 +2705,15 @@ function pgiPauseVoice(){
 document.addEventListener("click",event=>{const btn=event.target.closest?.("[data-pgi-pause]");if(!btn)return;event.preventDefault();event.stopPropagation();pgiPauseVoice();});
 function pgiVoiceStatus(message){
  if(_pgiPaused&&message)message="Lecture en pause.";
+ // Display a stable, concise label; keep the complete diagnostic in the tooltip.
+ const fullMessage=message||"";
+ if(/^(?:Chargement|Téléchargement|Initialisation|Préparation|Voix française naturelle prête|Lecture automatique en préparation|Démarrage)/i.test(fullMessage))message="Préparation de la lecture…";
+ else if(/^Lecture en cours/i.test(fullMessage))message=/secours/i.test(fullMessage)?"Lecture en cours (secours).":"Lecture en cours…";
+ else if(/^Lecture terminée/i.test(fullMessage))message="Lecture terminée.";
  pgiRefreshPause();
- document.querySelectorAll(".pgi-voice-status").forEach(el=>{el.textContent=message||"";el.hidden=!message;});
+ document.querySelectorAll(".pgi-voice-status").forEach(el=>{if(el.textContent!==(message||""))el.textContent=message||"";el.title=fullMessage;el.hidden=!message;});
  for(const box of [document.getElementById("chatBox"),document.getElementById("chartChatBox"),document.getElementById("chartAIResult")]){
-  const el=box?.querySelectorAll(".pgi-reply-voice-status");const last=el?.[el.length-1];if(last){last.textContent=message||"";last.hidden=!message;}
+  const el=box?.querySelectorAll(".pgi-reply-voice-status");const last=el?.[el.length-1];if(last){if(last.textContent!==(message||""))last.textContent=message||"";last.title=fullMessage;last.hidden=!message;}
  }
 }
 function pgiSpeechErrorLabel(code){
@@ -2776,10 +2818,18 @@ function speak(text,force=false){
 function financialSpeechExcerpt(text){
  let raw=String(text||"").replace(/\r\n?/g,"\n").replace(/```[\s\S]*?(?:```|$)/g,"\n").replace(/!\[[^\]]*\]\([^)]*\)/g," ").replace(/<https?:\/\/[^>]+>/gi," ");
  const prose=[],table=[],seen=new Set();let sourceSection=false,tableHeaders=null;
- const bare=v=>v.replace(/^[\s#>*+•\-–—]+/,"").replace(/[*_~`]/g,"").trim();
+ const bare=v=>v.replace(/^[\s#>*•–—]+/,"").replace(/^\s*[-+]\s+(?!\d|[.,]\d)/,"").replace(/[*_~`]/g,"").trim();
  const sourceHeading=/^(?:sources?(?:\s+(?:consultées?|utilisées?|vérifiées?|documentaires?|et références))?|références?(?:\s+bibliographiques?)?|bibliographie|liens?(?:\s+utiles?)?|citations?|articles?\s+consultés?)(?:\s*[:.]?\s*)$/i;
- const key=/\b(conclusion|verdict|avis final|décision|recommandation|synthèse|à retenir|achat|vente à découvert|attente|invalidé|invalidation|risque|stop|objectif|zone d['’]entrée|cours actuel|prix actuel|rendement non garanti)\b/i;
- function push(list,line){const v=line.trim(),k=v.toLowerCase().replace(/\s+/g," ");if(!v||seen.has(k)||!/[\p{L}\p{N}]/u.test(v))return;seen.add(k);list.push(v);}
+ const key=/(?:\b(?:conclusion|verdict|avis final|décision|recommandation|synthèse|achat|vente|attente|invalidé|invalidation|risque|stop|objectif|entrée|cours actuel|prix actuel|rendement non garanti|variation|inflation|chômage|prévision|consensus|publication|échéance|résultat|taux directeur)\b|à retenir)/i;
+ const technical=/^(?:données techniques|métadonnées|paramètres techniques|diagnostic|identifiant|requête|latence|source technique|fournisseur de données|api(?:\b|_)|worker\b|tokens?\b|timestamp\b|request_id\b|debug\b|cache\b|(?:OHLCV?|MA\d+|EMA\d+|SMA\d+|RSI\d*|MACD|ATR\d*|ADX\d*|VWAP|CCI|OBV|Bollinger|Ichimoku|Stochastique)(?:\s*[:=]))/i;
+ const spokenNote=v=>v.replace(/\(([^()\n]*)\)/g,(all,note)=>{
+  const x=note.trim();
+  if(/^(?:source|référence|voir|cf\.|api|worker|cache|request_id|timestamp|debug|calcul interne|identifiant)(?:\b|_)/i.test(x))return " ";
+  // Indicator labels alone are redundant, but retain values, warnings and conditions.
+  if(/^(?:RSI|MACD|ATR|ADX|VWAP|SMA|EMA|OHLCV?|PMI|CPI|PCE|NFP|PIB|GDP|FOMC|ECB|BCE)$/i.test(x))return " ";
+  return all;
+ });
+ function push(list,line){const v=spokenNote(line).trim(),k=bare(v).toLowerCase().replace(/[.!?;:]+$/,"").replace(/\s+/g," ").trim();if(!v||!k||seen.has(k)||!/[\p{L}\p{N}]/u.test(v))return;seen.add(k);list.push(v);}
  for(let line of raw.split("\n")){
   line=line.trim();if(!line){tableHeaders=null;continue;}
   const heading=bare(line);
@@ -2808,17 +2858,27 @@ function financialSpeechExcerpt(text){
  const all=[...prose,...table];
  if(!all.length)return "";
  const segments=all.flatMap(line=>line.split(/(?<=[.!?])\s+(?=[A-ZÀ-ÖØ-Þ])/u)).map(x=>x.trim()).filter(Boolean);
- const important=segments.map((v,i)=>({v,i})).filter(x=>key.test(bare(x.v)));
+ const records=[],unique=new Set();
+ for(const v of segments){
+  const plain=bare(v),canonical=plain.toLowerCase().replace(/^[\s:]+|[.!?;:\s]+$/g,"").replace(/\s+/g," ");
+  if(!canonical||unique.has(canonical))continue;
+  unique.add(canonical);
+  const conclusion=/^(?:voici\s+la\s+)?(?:conclusion|verdict|avis final|décision|synthèse|à retenir)\b/i.test(plain);
+  const essential=key.test(plain);
+  records.push({v,plain,conclusion,essential,technical:technical.test(plain),i:records.length});
+ }
+ // Prefer the decision and actionable data; technical-only replies remain readable.
+ const substantive=records.filter(x=>!x.technical),pool=substantive.length?substantive:records;
  const chosen=new Set();let size=0;const limit=900;
- const take=({v,i})=>{if(chosen.has(i)||size+v.length>limit)return;chosen.add(i);size+=v.length+1;};
- for(const x of important.filter(x=>/\b(conclusion|verdict|avis final|décision|à retenir|invalidation|rendement non garanti)\b/i.test(bare(x.v))))take(x);
- for(const x of important)take(x);
- for(let i=0;i<segments.length;i++)take({v:segments[i],i});
- const selected=segments.filter((_,i)=>chosen.has(i));
- const index=selected.findIndex(v=>/^(?:voici\s+la\s+)?(?:conclusion|verdict|avis final|décision)\s*[:：–—-]/i.test(bare(v)));
- if(index>=0){const conclusion=selected.splice(index,1)[0];selected.unshift(bare(conclusion).replace(/^(?:voici\s+la\s+)?(?:conclusion|verdict|avis final|décision)\s*[:：–—-]\s*/i,"Voici la conclusion : "));}
- if(!selected.length&&segments.length){const first=segments[0];const cut=first.slice(0,limit+1);const boundary=cut.lastIndexOf(" ");return (boundary>0?cut.slice(0,boundary):cut.slice(0,limit)).trim()+"…";}
- return selected.join("\n");
+ const take=x=>{if(chosen.has(x.i)||size+x.v.length>limit)return;chosen.add(x.i);size+=x.v.length+1;};
+ for(const x of pool.filter(x=>x.conclusion))take(x);
+ for(const x of pool.filter(x=>x.essential))take(x);
+ for(const x of pool)take(x);
+ const selected=pool.filter(x=>chosen.has(x.i));
+ const index=selected.findIndex(x=>x.conclusion);
+ if(index>=0){const conclusion=selected.splice(index,1)[0];selected.unshift({...conclusion,v:conclusion.plain.replace(/^(?:voici\s+la\s+)?(?:conclusion|verdict|avis final|décision|synthèse|à retenir)\s*[:：–—-]\s*/i,"Voici la conclusion : ")});}
+ if(!selected.length&&pool.length){const first=pool[0].v,cut=first.slice(0,limit+1),boundary=cut.lastIndexOf(" ");return (boundary>0?cut.slice(0,boundary):cut.slice(0,limit)).trim()+"…";}
+ return selected.map(x=>x.v).join("\n");
 }
 function speakFinancialReply(text,scope=""){
  if(!_voiceEnabled){pgiVoiceStatus("Voix OFF · activez la voix ou appuyez sur Écouter.");return;}
@@ -4671,10 +4731,10 @@ async function sendChat(cardMessage=null){
   const msg=(typeof cardMessage==="string"?cardMessage:input.value).trim(); if(!msg) return;
   _chatBusy=true;
   chatHistory.push({role:"user",content:msg});
-  box.innerHTML+=`<div class="msg user">${esc(msg)}</div>`;
+  box.insertAdjacentHTML("beforeend",`<div class="msg user">${esc(msg)}</div>`);
   if(typeof cardMessage!=="string")input.value=""; box.scrollTop=box.scrollHeight;
   const loadId="ld-"+Date.now();
-  box.innerHTML+=`<div class="msg ai" id="${loadId}" style="opacity:.5">⏳ Analyse en cours…</div>`;
+  box.insertAdjacentHTML("beforeend",`<div class="msg ai" id="${loadId}" style="opacity:.5">⏳ Analyse en cours…</div>`);
   box.scrollTop=box.scrollHeight;
   try{
     const d=await api("/chat",{method:"POST",body:JSON.stringify({message:msg,history:chatHistory.slice(0,-1).slice(-4).map(m=>({role:m.role,content:m.content.slice(0,1000)})),provider:aiProvider(),apiKey:getAiKey()})});
@@ -4687,7 +4747,6 @@ async function sendChat(cardMessage=null){
     const el=document.getElementById(loadId);
     if(el){const err=String(e.message||"");const friendly=/HTTP 413|request too large|tokens per minute/i.test(err)?"Le service IA a atteint sa limite de capacité. Réessayez dans un instant.":/HTTP 429|rate limit/i.test(err)?"Le quota IA temporaire est atteint. Réessayez dans une minute.":err;el.outerHTML=`<div class="msg ai" style="color:#ff3b6b">${esc(friendly)}</div>`;}
   }finally{_chatBusy=false;}
-  box.scrollTop=box.scrollHeight;
   if(_pgiPendingCardChat){const next=_pgiPendingCardChat;_pgiPendingCardChat=null;void sendChat(next);}
 }
 function fillChatHome(btn){
@@ -5397,10 +5456,10 @@ async function sendChartChat(){
   const msg   = (input?.value||"").trim();
   if(!msg || !box) return;
   input.value = "";
-  box.innerHTML += `<div class="msg user" style="max-width:85%;align-self:flex-end">${esc(msg)}</div>`;
+  box.insertAdjacentHTML("beforeend",`<div class="msg user" style="max-width:85%;align-self:flex-end">${esc(msg)}</div>`);
   box.scrollTop = box.scrollHeight;
   const loadId = "ccl-"+Date.now();
-  box.innerHTML += `<div class="msg ai" id="${loadId}" style="opacity:.5;align-self:flex-start">⏳ Analyse…</div>`;
+  box.insertAdjacentHTML("beforeend",`<div class="msg ai" id="${loadId}" style="opacity:.5;align-self:flex-start">⏳ Analyse…</div>`);
   box.scrollTop = box.scrollHeight;
   try{
     _chartChatHistory.push({role:"user", content:msg});
@@ -5420,7 +5479,6 @@ async function sendChartChat(){
     const el = document.getElementById(loadId);
     if(el) el.outerHTML = `<div class="msg ai" style="color:#ff3b6b;align-self:flex-start">${esc(e.message)}</div>`;
   }
-  box.scrollTop = box.scrollHeight;
 }
 
 function clearChartChat(){
