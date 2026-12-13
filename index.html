@@ -2182,7 +2182,7 @@ function pgiNeuralWorker(){
  if(_pgiNeuralWorker)return _pgiNeuralWorker;
  if(Date.now()<_pgiNeuralFailedUntil)throw Error("Moteur neuronal temporairement indisponible");
  if(!window.Worker)throw Error("Web Worker indisponible");
- const w=new Worker(new URL("pgi-neural-voice.js?v=10.3",document.baseURI));_pgiNeuralWorker=w;
+ const w=new Worker(new URL("pgi-neural-voice.js?v=10.4",document.baseURI));_pgiNeuralWorker=w;
  w.onmessage=e=>{
   const m=e.data;if(_pgiNeuralWorker!==w)return;
   if(m?.type==="ready"){_pgiNeuralReady=true;return;}
@@ -2258,7 +2258,7 @@ addEventListener("message",e=>{
  const {id,text}=e.data;
  try{
   if(!ready||typeof text!=="string"||text.length>22000)throw Error("Moteur non prêt");
-  let wav=meSpeak.speak(text,{voice:"fr",speed:140,pitch:49,amplitude:100,rawdata:true});
+  let wav=meSpeak.speak(text,{voice:"fr",speed:133,pitch:49,amplitude:100,rawdata:true});
   if(ArrayBuffer.isView(wav))wav=wav.buffer.slice(wav.byteOffset,wav.byteOffset+wav.byteLength);
   if(Array.isArray(wav))wav=new Uint8Array(wav).buffer;
   if(!(wav instanceof ArrayBuffer)||wav.byteLength<44)throw Error("Audio vide");
@@ -2409,7 +2409,7 @@ function spokenDecimal(integer,fraction){
  // Financial quotes and FX rates must not be rounded, even at very small values.
  const whole=pgiFrenchInteger(integer);
  const frac=String(fraction);
- const spoken=frac.length<=2&&!frac.startsWith("0")?pgiFrenchInteger(frac):[...frac].map(d=>PGI_FR_DIGITS[Number(d)]).join(" ");
+ const spoken=[...frac].map(d=>PGI_FR_DIGITS[Number(d)]).join(" ");
  return whole+" virgule "+spoken;
 }
 function pgiSpokenNumber(token){
@@ -2428,11 +2428,13 @@ function pgiSpokenNumber(token){
 }
 function pgiSpeakFinancialNumbers(text){
  let t=text;
+ // Explicit scientific notation; retain the mantissa and signed exponent.
+ t=t.replace(/(?<![\p{L}\d])(\d+(?:[.,]\d+)?)[eE]([+\-−]?\d+)(?![\p{L}\d])/gu,(_,m,e)=>pgiSpokenNumber(m)+" fois dix puissance "+(e.startsWith("-")||e.startsWith("−")?"moins ":e.startsWith("+")?"plus ":"")+pgiFrenchInteger(e.replace(/^[+\-−]/,"")));
  // Units, currency prefixes, signs and operators are expanded before digits.
  t=t.replace(/(?:([+\-−])\s*)?([$€£¥])\s*(?:([+\-−])\s*)?(\d+(?:[.,]\d+)*(?:[ ']\d{3}(?!\d)(?:[.,]\d+)?)*)/g,(_,s1,c,s2,n)=>(s1||s2||"")+n+" "+c);
  t=t.replace(/(\d+(?:[.,]\d+)?)\s*(Md|Mds|Mrd|Mrds|bn|B|M|k|K)(?=\s|[$€£¥%.,;:!?)]|$)/g,(_,n,u)=>n+" "+(/^(?:Md|Mds|Mrd|Mrds|bn|B)$/.test(u)?"milliards":u==="M"?"millions":"mille"));
  t=t.replace(/\b(?:bp|bps|pb|pdb)\b/gi,"points de base").replace(/\bpts?\b/gi,"points");
- t=t.replace(/≥|>=/g," supérieur ou égal à ").replace(/≤|<=/g," inférieur ou égal à ").replace(/≠|!=/g," différent de ").replace(/≈|≃|≅|~(?=\s*[+\-−]?\d)/g," environ ").replace(/±|\+\/-/g," plus ou moins ").replace(/‰/g," pour mille ");
+ t=t.replace(/([+\-−])\s*([.,]\d+)/g,"$1 0$2").replace(/≥|>=/g," supérieur ou égal à ").replace(/≤|<=/g," inférieur ou égal à ").replace(/≠|!=/g," différent de ").replace(/≈|≃|≅|~(?=\s*[+\-−]?\d)/g," environ ").replace(/±|\+\/-/g," plus ou moins ").replace(/‰/g," pour mille ");
  t=t.replace(/([+\-−])\s*(?=(?:\d|[.,]\d))/g,(_,sign)=>sign==="+"?" plus ":" moins ");
  t=t.replace(/(?<=\d)\s*[x×](?=\s*(?:\d|[.,;:!?)]|$))/gi," fois ").replace(/[×*]/g," fois ").replace(/÷/g," divisé par ");
  t=t.replace(/\b(millions?|milliards?|billions?)\s*(?=[$€£¥])/g,"$1 de ").replace(/de\s*€/g,"d’euros ").replace(/%/g," pour cent ").replace(/€/g," euros ").replace(/\$/g," dollars ").replace(/£/g," livres sterling ").replace(/¥/g," yens ").replace(/&/g," et ").replace(/>/g," supérieur à ").replace(/</g," inférieur à ").replace(/=/g," égal à ").replace(/\//g," sur ");
@@ -2618,14 +2620,14 @@ function pgiSpokenExtraAbbreviations(text){
  return t;
 }
 function cleanTextForSpeech(text){
- let t=String(text||"").normalize("NFC").replace(/\r\n?/g,"\n").replace(/[\u00a0\u202f]/g," ");
+ let t=String(text||"").normalize("NFC").replace(/\r\n?/g,"\n").replace(/[\u00a0\u202f\u2009\u2007]/g," ").replace(/[\u2212\uFE63\uFF0D]/g,"−").replace(/\uFF0B/g,"+").replace(/\uFF05/g,"%").replace(/\uFF0C/g,",").replace(/\uFF0E/g,".");
  // Suppression du code et des sources brutes, pas des intitulés des liens.
  t=t.replace(/```[\s\S]*?```/g," ").replace(/!\[[^\]]*\]\([^)]*\)/g," ").replace(/\[([^\]\n]+)\]\([^)\n]*\)/g,"$1").replace(/\[([^\]\n]+)\]\[[^\]]*\]/g,"$1").replace(/^\s*\[[^\]]+\]:\s+https?:\/\/.*$/gm,"").replace(/https?:\/\/[^\s<>]+|www\.[^\s<>]+/gi," ").replace(/<\/?[a-z][a-z0-9]*(?:\s+[^<>]*?)?\s*\/?>/gi," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi," et ").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&(?:quot|apos|#\d+|#x[\da-f]+);/gi," ");
  // Tables : une ligne par phrase, intitulés de colonnes conservés.
  let tableHeader=null;
  t=t.split("\n").map(line=>{const trimmed=line.trim();if(/^\|.*\|$/.test(trimmed)){const cells=trimmed.slice(1,-1).split("|").map(s=>s.trim());if(cells.every(v=>/^:?-{2,}:?$/.test(v)))return "";if(!tableHeader){tableHeader=cells;return "";}return cells.map((v,i)=>v?(tableHeader[i]?tableHeader[i]+" : ":"")+v:"").filter(Boolean).join(". ")+".";
  }tableHeader=null;return line.replace(/^\s{0,3}(?:#{1,6}\s*|[-+]\s+(?!\d|[.,]\d)|\*\s+|>\s+(?![+\-−]?\s*\d|[.,]\d)|\d+[.)]\s+)/,"");}).join("\n");
- t=t.replace(/↑|↗/g," hausse ").replace(/↓|↘/g," baisse ").replace(/→/g," vers ").replace(/~(?=\s*[+\-−]?\d)/g," environ ");
+ t=t.replace(/↑|↗|▲|△/g," hausse ").replace(/↓|↘|▼|▽/g," baisse ").replace(/→|⇒/g," vers ").replace(/↔/g," évolution latérale ").replace(/~(?=\s*[+\-−]?\d)/g," environ ").replace(/‱/g," points de base ").replace(/≦/g,"≤").replace(/≧/g,"≥").replace(/≡/g," égal à ").replace(/∓/g," moins ou plus ");
  t=t.replace(/[\u{1F1E6}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u200D\u20E3]/gu," ").replace(/[\*_`~#|]/g," ").replace(/\[(?:\d+(?:\s*,\s*\d+)*|source\s*\d+)\]/gi," ").replace(/[•·►▲▼✓✗]/g,". ");
  t=pgiSpokenFinancialTerms(pgiSpokenExtraAbbreviations(t));
  // Symboles financiers avant la suppression des signes.
@@ -2755,7 +2757,7 @@ function pgiPlaySpeechChunk(chunk,session,attempted,retries){
   utt=new SpeechSynthesisUtterance(chunk);
   if(selected.voice)utt.voice=selected.voice;
   if(selected.lang)utt.lang=selected.lang;
-  utt.rate=.87;utt.pitch=1;utt.volume=1;
+  utt.rate=.83;utt.pitch=1;utt.volume=1;
  }catch{
   _speechFailedKeys.add(selected.key);
   pgiScheduleSpeech(session,180,()=>pgiPlaySpeechChunk(chunk,session,attempted,retries+1));return;
@@ -2814,70 +2816,21 @@ function speak(text,force=false){
  _speechQueue.push(...chunks);if(!_speechNextTimer&&!_speechCurrent)playNextSpeech();pgiRefreshPause();
 }
 
+// Read the entire expert answer in its written order, not a capped summary.
+// Formatting, citation markers and raw web addresses are silent; factual text and tables remain.
 function financialSpeechExcerpt(text){
- let raw=String(text||"").replace(/\r\n?/g,"\n").replace(/```[\s\S]*?(?:```|$)/g,"\n").replace(/!\[[^\]]*\]\([^)]*\)/g," ").replace(/<https?:\/\/[^>]+>/gi," ");
- const prose=[],table=[],seen=new Set();let sourceSection=false,tableHeaders=null;
- const bare=v=>v.replace(/^[\s#>*•–—]+/,"").replace(/^\s*[-+]\s+(?!\d|[.,]\d)/,"").replace(/[*_~`]/g,"").trim();
- const sourceHeading=/^(?:sources?(?:\s+(?:consultées?|utilisées?|vérifiées?|documentaires?|et références))?|références?(?:\s+bibliographiques?)?|bibliographie|liens?(?:\s+utiles?)?|citations?|articles?\s+consultés?)(?:\s*[:.]?\s*)$/i;
- const key=/(?:\b(?:conclusion|verdict|avis final|décision|recommandation|synthèse|achat|vente|attente|invalidé|invalidation|risque|stop|objectif|entrée|cours actuel|prix actuel|rendement non garanti|variation|inflation|chômage|prévision|consensus|publication|échéance|résultat|taux directeur)\b|à retenir)/i;
- const technical=/^(?:données techniques|métadonnées|paramètres techniques|diagnostic|identifiant|requête|latence|source technique|fournisseur de données|api(?:\b|_)|worker\b|tokens?\b|timestamp\b|request_id\b|debug\b|cache\b|(?:OHLCV?|MA\d+|EMA\d+|SMA\d+|RSI\d*|MACD|ATR\d*|ADX\d*|VWAP|CCI|OBV|Bollinger|Ichimoku|Stochastique)(?:\s*[:=]))/i;
- const spokenNote=v=>v.replace(/\(([^()\n]*)\)/g,(all,note)=>{
-  const x=note.trim();
-  if(/^(?:source|référence|voir|cf\.|api|worker|cache|request_id|timestamp|debug|calcul interne|identifiant)(?:\b|_)/i.test(x))return " ";
-  // Indicator labels alone are redundant, but retain values, warnings and conditions.
-  if(/^(?:RSI|MACD|ATR|ADX|VWAP|SMA|EMA|OHLCV?|PMI|CPI|PCE|NFP|PIB|GDP|FOMC|ECB|BCE)$/i.test(x))return " ";
-  return all;
- });
- function push(list,line){const v=spokenNote(line).trim(),k=bare(v).toLowerCase().replace(/[.!?;:]+$/,"").replace(/\s+/g," ").trim();if(!v||!k||seen.has(k)||!/[\p{L}\p{N}]/u.test(v))return;seen.add(k);list.push(v);}
+ let raw=String(text||"").replace(/\r\n?/g,"\n").replace(/^\s*~~~[^\n]*$|^\s*```[^\n]*$/gm,"").replace(/!\[[^\]]*\]\([^)]*\)/g," ").replace(/<https?:\/\/[^>]+>/gi," ");
+ const lines=[];
  for(let line of raw.split("\n")){
-  line=line.trim();if(!line){tableHeaders=null;continue;}
-  const heading=bare(line);
-  if(sourceHeading.test(heading)||/^(?:sources?|références?|bibliographie|liens utiles)\s*:/i.test(heading)){sourceSection=true;continue;}
-  if(sourceSection){if(/^#{1,6}\s/.test(line)||/^\*\*[^*]+\*\*\s*:?\s*$/.test(line)&&!sourceHeading.test(heading))sourceSection=false;else if(/^(?:conclusion|verdict|décision|risques?|synthèse|à retenir|recommandation)\s*[:.!]/i.test(heading))sourceSection=false;else continue;}
-  if(/^(?:[-–—_*=\s]{3,}|[│┌┐└┘├┤┬┴┼─]+)$/.test(line))continue;
-  if(/^(?:[-*]\s*|\d+[.)]\s*)?(?:https?:\/\/\S+|www\.\S+|\[[^\]]+\]\(https?:\/\/[^)]+\))\s*$/i.test(line))continue;
-  if(/^\|.*\|$/.test(line)){
-   const cells=line.slice(1,-1).split("|").map(x=>x.trim());
-   if(cells.every(x=>/^:?-{2,}:?$/.test(x)))continue;
-   if(!tableHeaders){tableHeaders=cells;continue;}
-   if(cells.length===2&&key.test(bare(cells[0])))push(table,cells[0]+": "+cells[1]+".");
-   else if(cells.length>2){const fields=cells.map((v,i)=>key.test(bare(tableHeaders[i]||""))?(tableHeaders[i]+": "+v):"").filter(Boolean);if(fields.length)push(table,(cells[0]&&!key.test(bare(tableHeaders[0]||""))?cells[0]+". ":"")+fields.join(". ")+".");}
-   continue;
-  }
-  tableHeaders=null;
-  if(/^[{[]\s*["']/.test(line)||/^[}\],]+$/.test(line)||/^(?:\w+=[^ ]+\s*[|;]\s*){2,}/.test(line)||/^(?:HTTP\s+\d+|Traceback|stack trace|request_id|org_[\w]+)\b/i.test(heading))continue;
-  line=line.replace(/\[(?:\d+(?:\s*[,–-]\s*\d+)*|source\s*\d+)\]/gi," ").replace(/【[^】]*】/g," ").replace(/\[\^[^\]]+\]/g," ").replace(/^\s*\[\d+\]\s*/,"");
+  line=line.trim();if(!line)continue;
+  if(/^(?:[-–—_*= \t]{3,}|[│┌┐└┘├┤┬┴┼─]+)$/.test(line))continue;
+  line=line.replace(/\[(?:\d+(?:\s*[,–-]\s*\d+)*|source\s*\d+)\]/gi," ").replace(/【[^】]*】/g," ").replace(/\[\^[^\]]+\]/g," ");
   line=line.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\n]*\)/gi,"$1").replace(/https?:\/\/[^\s<>]+|www\.[^\s<>]+/gi," ");
-  if(!/[\p{L}]{2,}/u.test(line)&&!/\d/.test(line))continue;
-  const cleaned=bare(line);
-  if(!cleaned)continue;
-  if(/^(?:#{1,6}\s|[*_]{2})/.test(line)&&/^[^.!?]{1,70}$/.test(cleaned)&&!/\d/.test(cleaned)&&!key.test(cleaned)&&!/:.+/.test(cleaned))continue;
-  push(prose,line);
+  if(!/[\p{L}\p{N}]/u.test(line))continue;
+  // Preserve table separators for the existing table-to-speech normalizer.
+  lines.push(line);
  }
- const all=[...prose,...table];
- if(!all.length)return "";
- const segments=all.flatMap(line=>line.split(/(?<=[.!?])\s+(?=[A-ZÀ-ÖØ-Þ])/u)).map(x=>x.trim()).filter(Boolean);
- const records=[],unique=new Set();
- for(const v of segments){
-  const plain=bare(v),canonical=plain.toLowerCase().replace(/^[\s:]+|[.!?;:\s]+$/g,"").replace(/\s+/g," ");
-  if(!canonical||unique.has(canonical))continue;
-  unique.add(canonical);
-  const conclusion=/^(?:voici\s+la\s+)?(?:mon analyse|conclusion|verdict|avis final|décision|synthèse|à retenir)\b/i.test(plain);
-  const essential=key.test(plain);
-  records.push({v,plain,conclusion,essential,technical:technical.test(plain),i:records.length});
- }
- // Prefer the decision and actionable data; technical-only replies remain readable.
- const substantive=records.filter(x=>!x.technical||x.essential),pool=substantive.length?substantive:records;
- const chosen=new Set();let size=0;const limit=900;
- const take=x=>{if(chosen.has(x.i)||size+x.v.length>limit)return;chosen.add(x.i);size+=x.v.length+1;};
- for(const x of pool.filter(x=>x.conclusion))take(x);
- for(const x of pool.filter(x=>x.essential))take(x);
- for(const x of pool)take(x);
- const selected=pool.filter(x=>chosen.has(x.i));
- const index=selected.findIndex(x=>x.conclusion);
- if(index>=0){const conclusion=selected.splice(index,1)[0];selected.unshift({...conclusion,v:conclusion.plain.replace(/^(?:voici\s+la\s+)?(?:mon analyse|conclusion|verdict|avis final|décision|synthèse|à retenir)\s*[:：–—-]\s*/i,"Mon analyse : ")});}
- if(!selected.length&&pool.length){const first=pool[0].v,cut=first.slice(0,limit+1),boundary=cut.lastIndexOf(" ");return (boundary>0?cut.slice(0,boundary):cut.slice(0,limit)).trim()+"…";}
- return selected.map(x=>x.v).join("\n");
+ return lines.join("\n").trim();
 }
 function speakFinancialReply(text,scope=""){
  if(!_voiceEnabled){pgiVoiceStatus("Voix OFF · activez la voix ou appuyez sur Écouter.");return;}
