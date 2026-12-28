@@ -1748,10 +1748,16 @@ html{scrollbar-gutter:auto}
     <button class="back-btn" onclick="showScreen('home')">‹ Accueil</button>
     <span class="section-screen-title">🔔 Alertes</span>
   </div>
+  <div class="card" style="border-color:#b6995c">
+    <h3 style="color:#79591b">Mes alertes macroéconomiques</h3>
+    <p class="small" style="color:#493e2b;line-height:1.55">Calendrier économique et actualités concernant tes valeurs surveillées. Les alertes continuent même lorsque le site est fermé. Modifie ta liste et ton adresse e-mail dans ton espace privé.</p>
+    <a class="btn btn-block" style="display:block;text-align:center;box-sizing:border-box;text-decoration:none;background:#79591b;color:#fff;border:1px solid #9a7630;padding:13px;border-radius:10px;font-weight:700" href="https://pgi-financial-macro-private.clairvoyance1998.workers.dev/" rel="noopener noreferrer" target="_blank">Gérer mes alertes e-mail</a>
+  </div>
   <div class="card">
-    <h3>Configuration alertes</h3>
-    <label>Email alerte</label>
-    <input id="alertEmail" value="clairvoyance1998@gmail.com">
+    <h3>Alertes techniques historiques</h3>
+    <p class="small" style="color:#493e2b">Réglages indépendants des alertes macroéconomiques. Le score technique n’est pas une probabilité de réussite.</p>
+    <label for="alertEmail">E-mail des alertes techniques</label>
+    <input id="alertEmail" type="email" placeholder="Adresse issue de ta configuration privée">
     <label>Fréquence (heures)</label>
     <input id="alertFreq" type="number" value="2" min="0.083" step="0.5">
     <label>Seuil de score minimum (/100)</label>
