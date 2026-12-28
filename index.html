@@ -5,13 +5,743 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>PGI • Financial Pro v9.1</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="./favicon.svg?v=1">
-<meta name="theme-color" content="#fffdf6">
-<style id="rf-silver-style">@keyframes rfSilverSoftPulse{from{box-shadow:0 0 5px rgba(77,59,32,.12),inset 0 0 7px rgba(77,59,32,.12)}to{box-shadow:0 0 17px rgba(77,59,32,.12),inset 0 0 11px rgba(77,59,32,.12)}}#homeScreen .rf-silver-nav{border-color:#d5ccba!important;color:#302b24!important;background:linear-gradient(135deg,#f8f3e8,#edf2ed);animation:rfSilverSoftPulse 3.6s ease-in-out infinite alternate}#homeScreen .rf-silver-nav span{color:#302b24!important;text-shadow:none}@media(prefers-reduced-motion:reduce){#homeScreen .rf-silver-nav{animation:none}}</style></head>
+<meta name="theme-color" content="#0a1020">
+<style id="rf-silver-style-light" data-pgi-theme="light" media="not all">@keyframes rfSilverSoftPulse{from{box-shadow:0 0 5px rgba(77,59,32,.12),inset 0 0 7px rgba(77,59,32,.12)}to{box-shadow:0 0 17px rgba(77,59,32,.12),inset 0 0 11px rgba(77,59,32,.12)}}#homeScreen .rf-silver-nav{border-color:#d5ccba!important;color:#302b24!important;background:linear-gradient(135deg,#f8f3e8,#edf2ed);animation:rfSilverSoftPulse 3.6s ease-in-out infinite alternate}#homeScreen .rf-silver-nav span{color:#302b24!important;text-shadow:none}@media(prefers-reduced-motion:reduce){#homeScreen .rf-silver-nav{animation:none}}</style><style data-pgi-theme="dark" id="rf-silver-style">@keyframes rfSilverSoftPulse{from{box-shadow:0 0 5px #cbd5e12b,inset 0 0 7px #cbd5e114}to{box-shadow:0 0 17px #e1e8f24d,inset 0 0 11px #d5deeb24}}#homeScreen .rf-silver-nav{border-color:#cbd5e1!important;color:#dce3ed!important;background:linear-gradient(135deg,#121c2a,#263446);animation:rfSilverSoftPulse 3.6s ease-in-out infinite alternate}#homeScreen .rf-silver-nav span{color:#e2e8f0!important;text-shadow:none!important}@media(prefers-reduced-motion:reduce){#homeScreen .rf-silver-nav{animation:none}}</style>
+<style data-pgi-theme="dark">
+/* ═══════════════════════════════════════
+   RESET & BASE
+═══════════════════════════════════════ */
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html{background:#06080f;color:#e8eefc;font-family:'Montserrat',system-ui,sans-serif;font-size:14px;min-height:100vh;overflow-x:hidden;overscroll-behavior:none}
+body{
+  background:
+    radial-gradient(ellipse at 15% 0%,rgba(0,212,255,.1) 0%,transparent 40%),
+    radial-gradient(ellipse at 85% 5%,rgba(255,52,210,.08) 0%,transparent 35%),
+    radial-gradient(ellipse at 50% 100%,rgba(139,92,246,.06) 0%,transparent 40%),
+    #06080f;
+}
+button,input,textarea,select{font-family:'Montserrat',system-ui,sans-serif}
+a{color:#00d4ff;text-decoration:none}
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#1c2d48;border-radius:2px}
+.screen{display:none;padding-bottom:30px}
+.screen.active{display:block;animation:fadeIn .18s ease}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes statusPulse{0%,100%{opacity:1}50%{opacity:.55}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes oppScroll{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
+.app-header{text-align:center;padding:18px 16px 8px}
+.app-title{
+  font-family:'Montserrat',sans-serif;font-weight:800;font-size:21px;
+  letter-spacing:1.5px;color:#d6f4ff;
+  text-shadow:0 0 8px rgba(0,212,255,.9),0 0 22px rgba(0,212,255,.5),0 0 44px rgba(0,212,255,.2);
+  animation:titlePulse 3.5s ease-in-out infinite;
+}
+@keyframes titlePulse{
+  0%,100%{text-shadow:0 0 8px rgba(0,212,255,.9),0 0 22px rgba(0,212,255,.5),0 0 44px rgba(0,212,255,.2)}
+  50%{text-shadow:0 0 12px rgba(0,212,255,1),0 0 32px rgba(0,212,255,.75),0 0 60px rgba(0,212,255,.35)}
+}
+.app-title .dot{color:#00d4ff}
+.app-subtitle{font-size:9px;color:#6b7a99;letter-spacing:3px;margin-top:5px;text-transform:uppercase;font-weight:600}
+.api-status-bar{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;padding:6px 16px 0}
+.api-pill{display:inline-flex;align-items:center;gap:4px;font-size:8.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:3px 8px;border-radius:12px;border:1px solid;font-family:'Montserrat',sans-serif;transition:.3s;cursor:default}
+.api-pill.ok{color:#00ff88;border-color:rgba(0,255,136,.5);background:rgba(0,255,136,.06);box-shadow:0 0 6px rgba(0,255,136,.28),0 0 14px rgba(0,255,136,.1)}
+.api-pill.err{color:#ff3b6b;border-color:rgba(255,59,107,.45);background:rgba(255,59,107,.05);box-shadow:0 0 6px rgba(255,59,107,.25),0 0 12px rgba(255,59,107,.08)}
+.api-pill.wait{color:#6b7a99;border-color:#1c2d48;background:transparent}
+.api-dot{width:5px;height:5px;border-radius:50%;flex-shrink:0;background:currentColor;box-shadow:0 0 4px currentColor}
+.clocks-section{display:flex;flex-direction:column;gap:7px;padding:0 10px;margin-bottom:0}
+.clocks-row{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.clocks-row-bottom{display:grid;grid-template-columns:1fr 1.55fr;gap:7px;align-items:stretch}
+#clock-sydney{min-height:245px;height:auto}
+.clock-card{position:relative;border-radius:12px;padding:8px 6px 7px;overflow:hidden;min-height:182px;height:auto;display:flex;flex-direction:column;align-items:center;border:1.5px solid #1c2d48;background:linear-gradient(160deg,#0e1828 0%,#0a1020 100%);transition:.3s}
+.clock-card.is-open{border-color:rgba(0,212,255,.65);box-shadow:0 0 8px rgba(0,212,255,.28),0 0 20px rgba(0,212,255,.1);background:linear-gradient(160deg,#0e1828 0%,#091521 100%)}
+.clock-card.is-closed{border-color:rgba(255,59,107,.38);box-shadow:0 0 6px rgba(255,59,107,.18),0 0 14px rgba(255,59,107,.06);background:linear-gradient(160deg,#130e10 0%,#0a0910 100%)}
+.clock-city{font-family:'Montserrat',sans-serif;font-size:9px;font-weight:800;color:#c8d8f0;letter-spacing:2.5px;text-transform:uppercase;margin-bottom:5px}
+.clock-time-digital{font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;color:#6b7a99;margin-top:4px;letter-spacing:1px}
+.clock-status{font-family:'Montserrat',sans-serif;font-size:7.5px;font-weight:800;margin-top:3px;letter-spacing:2.5px;text-transform:uppercase}
+.clock-status.open{color:#00ff88;text-shadow:0 0 6px rgba(0,255,136,.6);animation:statusPulse 2s ease-in-out infinite}
+.clock-status.closed{color:#ff3b6b}
+.clock-count{font-size:7px;color:#6b7a99;margin-top:2px;font-weight:500;letter-spacing:.3px;text-align:center}
+.opp-band-wrap{margin:8px 10px 6px;background:rgba(4,8,18,.97);border:2px solid #00ff88;border-radius:10px;overflow:hidden;height:40px;display:flex;align-items:center;position:relative;box-shadow:0 0 8px rgba(0,255,136,.35),0 0 22px rgba(0,255,136,.15),0 0 40px rgba(0,255,136,.07);animation:oppNeon 3s ease-in-out infinite}
+@keyframes oppNeon{0%,100%{box-shadow:0 0 8px rgba(0,255,136,.35),0 0 22px rgba(0,255,136,.15),0 0 40px rgba(0,255,136,.07)}50%{box-shadow:0 0 12px rgba(0,255,136,.6),0 0 32px rgba(0,255,136,.28),0 0 60px rgba(0,255,136,.12)}}
+.opp-band-label{flex-shrink:0;padding:0 12px;font-size:9px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:#00ff88;border-right:1.5px solid rgba(0,255,136,.3);height:100%;display:flex;align-items:center;white-space:nowrap;background:rgba(0,255,136,.08);text-shadow:0 0 8px rgba(0,255,136,.7)}
+.opp-band-pause{flex-shrink:0;background:rgba(0,255,136,.08);border:none;border-right:1.5px solid rgba(0,255,136,.3);color:#00ff88;font-size:12px;cursor:pointer;height:100%;padding:0 11px;display:flex;align-items:center;justify-content:center}
+.opp-band-pause:hover{background:rgba(0,255,136,.16)}
+.opp-band-track{flex:1;overflow-x:auto;overflow-y:hidden;height:100%;display:flex;align-items:center;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.opp-band-track::-webkit-scrollbar{display:none}
+.opp-band-inner{display:flex;gap:0;white-space:nowrap;will-change:transform}
+.opp-item{display:inline-flex;align-items:center;gap:7px;padding:0 16px;border-right:1px solid #1c2d48;height:38px;font-size:11px;cursor:default}
+.opp-item-name{font-weight:700;color:#a8b8d8;letter-spacing:.3px}
+.opp-item-dir{font-weight:800;font-size:10px;padding:2px 7px;border-radius:5px;letter-spacing:.5px}
+.opp-item-dir.ACHAT{background:rgba(0,255,136,.15);color:#00ff88;border:1px solid rgba(0,255,136,.3)}
+.opp-item-dir.VENTE{background:rgba(255,59,107,.15);color:#ff3b6b;border:1px solid rgba(255,59,107,.3)}
+.opp-item-dir.ATTENTE{background:rgba(255,242,0,.1);color:#fff200;border:1px solid rgba(255,242,0,.25)}
+.opp-item-prob{font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:#e8eefc}
+.opp-loading{font-size:11px;color:#6b7a99;padding:0 16px;font-style:italic}
+.news-panel{background:rgba(7,11,20,.97);border:1.5px solid #1c2d48;border-radius:12px;display:flex;flex-direction:column;overflow:hidden;height:245px;max-height:245px}
+.news-header{display:flex;align-items:center;gap:6px;padding:8px 10px 6px;border-bottom:1px solid rgba(255,255,255,.06);flex-shrink:0}
+.news-title{font-family:'Montserrat',sans-serif;font-size:12px;font-weight:800;color:#e8eefc;flex:1}
+.news-refresh{background:none;border:none;color:#6b7a99;font-size:12px;cursor:pointer;padding:2px;transition:.15s}
+.news-refresh:hover{color:#00d4ff;transform:rotate(180deg)}
+.news-auto-label{font-size:8.5px;color:#00d4ff;letter-spacing:.8px;font-weight:700}
+.news-pause{background:rgba(255,255,255,.05);border:1px solid #1c2d48;border-radius:5px;color:#6b7a99;font-size:9px;cursor:pointer;padding:2px 5px;transition:.15s}
+.news-pause:hover{border-color:#00d4ff;color:#00d4ff}
+.news-list{flex:1;min-height:0;overflow-anchor:none;scroll-behavior:auto;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(0,212,255,.2) transparent}
+.news-motion-track{transform:translate3d(0,0,0);will-change:transform}
+.news-motion-copy[hidden]{display:none}
+.news-list::-webkit-scrollbar{width:3px}
+.news-list::-webkit-scrollbar-thumb{background:rgba(0,212,255,.2);border-radius:2px}
+.news-item{display:flex;align-items:flex-start;gap:7px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.04);cursor:pointer;transition:.12s}
+.news-item:hover{background:rgba(255,255,255,.03)}
+.news-item-icon{width:24px;height:24px;border-radius:50%;background:rgba(255,255,255,.07);display:flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0;margin-top:1px}
+.news-item-body{flex:1;min-width:0}
+.news-item-title{font-size:10.5px;font-weight:600;color:#e8eefc;line-height:1.35}
+.news-item-time{font-size:9.5px;color:#6b7a99;margin-top:2px}
+.news-item-arrow{color:#6b7a99;font-size:13px;align-self:center;flex-shrink:0}
+.news-footer{display:flex;align-items:center;gap:6px;padding:5px 10px;border-top:1px solid rgba(255,255,255,.05);font-size:9.5px;color:#6b7a99;flex-shrink:0}
+.nav-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;padding:6px 10px}
+.nav-btn{--neon:#00d4ff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:12px 6px;background:rgba(4,8,18,.97);border:2px solid var(--neon);border-radius:14px;color:#e8eefc;cursor:pointer;font-size:9.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;transition:.2s ease;position:relative;overflow:hidden;box-shadow:0 0 6px var(--neon),0 0 18px color-mix(in srgb,var(--neon) 55%,transparent),0 0 40px color-mix(in srgb,var(--neon) 22%,transparent);-webkit-appearance:none}
+.nav-btn::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 100%,color-mix(in srgb,var(--neon) 16%,transparent),transparent 65%);pointer-events:none}
+.nav-btn::after{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--neon) 80%,white),transparent);pointer-events:none}
+.nav-btn:hover,.nav-btn:active{transform:scale(.96);box-shadow:0 0 10px var(--neon),0 0 28px color-mix(in srgb,var(--neon) 80%,transparent),0 0 60px color-mix(in srgb,var(--neon) 40%,transparent)}
+.nav-btn span{color:var(--neon);text-shadow:0 0 8px var(--neon),0 0 20px color-mix(in srgb,var(--neon) 55%,transparent)}
+.nav-icon{width:20px;height:20px;color:var(--neon)}
+.nav-red{--neon:#ff174d}.nav-purple{--neon:#aa45ff}.nav-green{--neon:#00ff88}.nav-blue{--neon:#3b82f6}
+.nav-cyan{--neon:#00d4ff}.nav-yellow{--neon:#fff200}.nav-violet{--neon:#c084fc}
+.assistant-widget{margin:6px 10px 10px;background:rgba(7,11,20,.97);border:1px solid #1c2d48;border-radius:16px;overflow:hidden}
+.assistant-widget-header{display:flex;align-items:center;justify-content:space-between;padding:11px 14px 7px;font-family:'Montserrat',sans-serif;font-size:14px;font-weight:800;color:#e8eefc}
+.sparkle-icon{font-size:15px;color:#00d4ff;animation:sparkle 2s ease-in-out infinite}
+@keyframes sparkle{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.6;transform:scale(1.2) rotate(10deg)}}
+.quick-chips{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:0 11px 9px}
+.chip{background:rgba(255,255,255,.04);border:1px solid #1c2d48;border-radius:18px;padding:7px 11px;font-size:10.5px;color:#a8b8d8;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:4px;transition:.14s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip:hover{border-color:rgba(0,212,255,.4);color:#e8eefc;background:rgba(0,212,255,.06)}
+.chip-arrow{color:#6b7a99;font-size:12px;flex-shrink:0}
+.chip-full{grid-column:1/-1}
+.chat-input-row{display:flex;gap:7px;padding:0 11px 11px}
+.chat-input{flex:1;background:rgba(255,255,255,.04);border:1px solid #1c2d48;border-radius:20px;padding:9px 14px;font-size:12.5px;color:#e8eefc;outline:none;transition:.14s}
+.chat-input::placeholder{color:#6b7a99}
+.chat-input:focus{border-color:rgba(0,212,255,.45);box-shadow:0 0 0 3px rgba(0,212,255,.07)}
+.send-btn{width:38px;height:38px;background:linear-gradient(135deg,rgba(0,212,255,.22),rgba(0,212,255,.08));border:1px solid rgba(0,212,255,.45);border-radius:50%;color:#00d4ff;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:.14s;box-shadow:0 0 12px rgba(0,212,255,.18)}
+.send-btn:hover{background:rgba(0,212,255,.28);box-shadow:0 0 20px rgba(0,212,255,.32)}
+.regle-ia-banner{display:flex;align-items:center;gap:9px;padding:10px 13px;background:linear-gradient(90deg,rgba(88,28,200,.18),rgba(139,92,246,.1));border-top:1px solid rgba(139,92,246,.25);cursor:pointer;transition:.14s}
+.regle-ia-banner:hover{background:linear-gradient(90deg,rgba(88,28,200,.28),rgba(139,92,246,.18))}
+.shield-icon{font-size:15px;flex-shrink:0}
+.regle-ia-text{flex:1;min-width:0}
+.regle-ia-text b{font-size:11px;color:#8b5cf6;display:block}
+.regle-ia-text p{font-size:9.5px;color:#6b7a99;margin-top:2px;line-height:1.4}
+.regle-arrow{color:#6b7a99;font-size:17px;flex-shrink:0}
+.section-screen{padding:0 10px 90px}
+.section-header-bar{display:flex;align-items:center;gap:10px;padding:14px 10px 11px;position:sticky;top:0;background:rgba(6,8,15,.96);backdrop-filter:blur(10px);z-index:100;border-bottom:1px solid #1c2d48;margin:0 -10px 13px}
+.back-btn{background:rgba(255,255,255,.05);border:1px solid #1c2d48;border-radius:9px;color:#a8b8d8;padding:6px 11px;font-size:12px;cursor:pointer;transition:.14s}
+.back-btn:hover{border-color:#00d4ff;color:#00d4ff}
+.section-screen-title{font-family:'Montserrat',sans-serif;font-size:17px;font-weight:800;color:#e8eefc}
+.card{background:rgba(10,16,28,.85);border:1px solid #1c2d48;border-radius:14px;padding:15px;margin-bottom:11px}
+.card h3{font-family:'Montserrat',sans-serif;font-size:13px;font-weight:800;margin-bottom:9px;color:#a8b8d8}
+label{display:block;font-size:10px;color:#6b7a99;font-weight:700;margin:11px 0 5px;text-transform:uppercase;letter-spacing:.8px}
+input,textarea,select{width:100%;background:rgba(6,9,20,.9);color:#e8eefc;border:1px solid #253a5e;border-radius:11px;padding:10px 12px;outline:none;font-size:12.5px;transition:.14s}
+textarea{min-height:90px;resize:vertical}
+input:focus,textarea:focus,select:focus{border-color:#00d4ff;box-shadow:0 0 0 3px rgba(0,212,255,.09)}
+input[readonly]{color:#6b7a99;cursor:default;background:rgba(4,7,16,.7)}
+.btn{--btn-neon:#00d4ff;border:1.5px solid color-mix(in srgb,var(--btn-neon) 58%,transparent);background:linear-gradient(135deg,rgba(8,13,24,.95),rgba(4,8,18,.9));color:white;border-radius:11px;padding:11px 15px;font-weight:800;font-size:12.5px;cursor:pointer;box-shadow:0 0 16px color-mix(in srgb,var(--btn-neon) 18%,transparent);transition:.18s ease;display:inline-block;margin:3px 3px 3px 0}
+.btn:hover{border-color:var(--btn-neon);transform:translateY(-1px);box-shadow:0 0 26px color-mix(in srgb,var(--btn-neon) 38%,transparent)}
+.btn-block{display:block;width:100%;text-align:center;margin:7px 0}
+.btn-cyan{--btn-neon:#00d4ff}.btn-green{--btn-neon:#00ff88}
+.btn-red{--btn-neon:#ff3b6b;background:linear-gradient(135deg,rgba(255,23,77,.13),rgba(8,13,24,.9))}
+.btn-pink{--btn-neon:#ff34d2}.btn-yellow{--btn-neon:#fff200}.btn-purple{--btn-neon:#8b5cf6}
+.btn-orange{--btn-neon:#ff8a00}
+.btn-scan{--btn-neon:#ff174d;width:100%;padding:15px;margin-top:13px;border-radius:14px;background:linear-gradient(135deg,#b50d2f,#7a001e);border-color:rgba(255,23,77,.75);font-size:14px;text-transform:uppercase;letter-spacing:.4px;display:block;text-align:center;box-shadow:0 0 24px rgba(255,23,77,.38),0 10px 30px rgba(0,0,0,.28)}
+.metric-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-bottom:11px}
+.metric{border:1px solid #1c2d48;border-radius:12px;padding:11px;background:rgba(255,255,255,.022)}
+.metric-k{font-size:9.5px;color:#6b7a99;text-transform:uppercase;letter-spacing:.7px;font-weight:700}
+.metric-v{font-family:'JetBrains Mono',monospace;font-size:19px;margin-top:4px;font-weight:700}
+.pos{color:#00ff88}.neg{color:#ff3b6b}.neu{color:#fff200}
+.small{font-size:11.5px;color:#6b7a99;line-height:1.45}
+.mono{font-family:'JetBrains Mono',monospace}
+.opp-card{background:rgba(10,16,28,.85);border:1px solid #1c2d48;border-left:3.5px solid #6b7a99;border-radius:12px;padding:13px;margin-bottom:9px}
+.opp-card.buy{border-left-color:#00ff88}.opp-card.sell{border-left-color:#ff3b6b}
+.opp-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px}
+.opp-name{font-weight:800;font-size:13.5px}
+.opp-dir{font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:700;padding:3px 7px;border-radius:6px}
+.opp-dir.ACHAT{background:rgba(0,255,136,.14);color:#00ff88;border:1px solid rgba(0,255,136,.28)}
+.opp-dir.VENTE{background:rgba(255,59,107,.14);color:#ff3b6b;border:1px solid rgba(255,59,107,.28)}
+.opp-dir.ATTENTE{background:rgba(255,242,0,.09);color:#fff200;border:1px solid rgba(255,242,0,.25)}
+.chat-messages{height:320px;overflow-y:auto;border:1px solid #1c2d48;border-radius:12px;padding:11px;background:rgba(4,8,16,.85);margin-bottom:9px;scrollbar-width:thin;scrollbar-color:#1c2d48 transparent}
+.msg{padding:9px 12px;border-radius:11px;margin-bottom:7px;max-width:88%;line-height:1.5;font-size:12.5px}
+.msg.user{margin-left:auto;background:rgba(0,212,255,.11);border:1px solid rgba(0,212,255,.2)}
+.msg.ai{background:rgba(255,255,255,.055);border:1px solid #1c2d48}
+.table-wrap{overflow-x:auto}
+.table{width:100%;border-collapse:collapse;font-size:11.5px}
+.table th,.table td{border-bottom:1px solid rgba(255,255,255,.055);padding:8px 7px;text-align:left;vertical-align:top}
+.table th{font-size:9.5px;color:#6b7a99;text-transform:uppercase;letter-spacing:.7px;white-space:nowrap}
+.heat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.pill{font-size:11px;padding:4px 9px;border-radius:999px;border:1px solid #1c2d48;background:rgba(255,255,255,.035);color:#a8b8d8;display:inline-block;margin:2px;cursor:pointer;transition:.12s}
+.pill:hover{border-color:rgba(0,212,255,.35);color:#00d4ff}
+.pill.ok{border-color:rgba(0,255,136,.38);color:#00ff88}
+.pill.warn{border-color:rgba(255,242,0,.38);color:#fff200}
+.pill.err{border-color:rgba(255,59,107,.38);color:#ff3b6b}
+.status-pills{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:11px}
+.loading{color:#6b7a99;font-size:12.5px;padding:18px 0;text-align:center}
+.error{color:#ff3b6b;font-size:11.5px;padding:8px 0}
+.tf-btn{background:rgba(255,255,255,.044);border:1px solid #1c2d48;border-radius:7px;color:#6b7a99;font-size:11.5px;font-weight:700;padding:5px 10px;cursor:pointer;transition:.14s;letter-spacing:.3px}
+.tf-btn:hover{border-color:#00d4ff;color:#00d4ff}
+.tf-btn.active{background:rgba(0,212,255,.13);border-color:#00d4ff;color:#00d4ff}
+.tf-btn.ind-btn.active{background:rgba(0,212,255,.11);border-color:rgba(0,212,255,.48);color:#00d4ff}
+.tf-btn.ind-btn{color:#6b7a99}
+.terminal-kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.terminal-kpi{border:1px solid #1c2d48;border-radius:11px;padding:11px;background:rgba(255,255,255,.022);transition:.2s}
+.terminal-kpi:hover{border-color:#253a5e}
+.terminal-kpi-k{font-size:9px;color:#6b7a99;text-transform:uppercase;letter-spacing:.8px;font-weight:700}
+.terminal-kpi-v{font-family:'JetBrains Mono',monospace;font-size:19px;margin-top:4px;font-weight:700}
+.terminal-kpi-sub{font-size:9.5px;color:#6b7a99;margin-top:2px;line-height:1.35}
+.scan-mode-btn{background:rgba(255,255,255,.04);border:1.5px solid #1c2d48;border-radius:12px;padding:12px 8px;cursor:pointer;text-align:center;transition:.18s;color:#a8b8d8;font-family:'Montserrat',sans-serif}
+.scan-mode-btn.active{background:rgba(255,23,77,.1);border-color:rgba(255,23,77,.6);color:#ff174d;box-shadow:0 0 12px rgba(255,23,77,.2)}
+.scan-filter-btn{background:rgba(255,255,255,.04);border:1px solid #1c2d48;border-radius:16px;padding:4px 10px;font-size:10.5px;font-weight:700;color:#6b7a99;cursor:pointer;font-family:'Montserrat',sans-serif;transition:.14s;white-space:nowrap}
+.scan-filter-btn.active{background:rgba(255,23,77,.1);border-color:rgba(255,23,77,.5);color:#ff3b6b}
+.opp-pro-card{background:rgba(8,13,24,.96);border:1.5px solid #1c2d48;border-radius:14px;padding:14px;margin-bottom:10px;transition:.2s}
+.opp-pro-card.buy{border-color:rgba(0,255,136,.45);background:rgba(0,255,136,.03)}
+.opp-pro-card.sell{border-color:rgba(255,59,107,.45);background:rgba(255,59,107,.03)}
+.opp-pro-card.wait{border-color:rgba(255,242,0,.3)}
+#scannerScreen .opp-pro-card.scan-benter{border-color:rgba(255,128,109,.85);background:rgba(255,128,109,.035);box-shadow:0 0 10px rgba(255,128,109,.08)}
+#scannerScreen .opp-pro-card.scan-classic{border-color:rgba(0,255,136,.65);box-shadow:0 0 10px rgba(0,255,136,.06)}
+#scannerScreen .opp-pro-card.scan-observation{border-color:#42516a;background:rgba(8,13,24,.96)}
+#scannerScreen .scan-card-section{display:flex;flex-direction:column;gap:3px;min-width:0}
+#scannerScreen .scan-card-section .opp-pro-card{width:100%;box-sizing:border-box}
+#scannerScreen .opp-pro-card .scan-card-values{grid-template-columns:repeat(4,minmax(0,1fr));overflow-wrap:anywhere}
+@media(max-width:370px){#scannerScreen .opp-pro-card .scan-card-values{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.conviction-bar{height:6px;border-radius:3px;background:rgba(255,255,255,.06);overflow:hidden;margin-top:6px}
+.conviction-fill{height:100%;border-radius:3px;transition:.6s ease}
+.note-card{background:rgba(10,16,28,.92);border:1px solid #1c2d48;border-radius:14px;padding:14px;margin-bottom:11px;transition:.2s}
+.note-card:focus-within{border-color:rgba(192,132,252,.5);box-shadow:0 0 0 3px rgba(192,132,252,.08)}
+.note-textarea{width:100%;background:transparent;border:none;outline:none;color:#e8eefc;font-size:13px;font-family:'Montserrat',system-ui,sans-serif;line-height:1.6;resize:none;min-height:80px}
+.note-textarea::placeholder{color:#6b7a99}
+.note-meta{font-size:10px;color:#6b7a99;margin-top:6px;font-family:'Montserrat',sans-serif}
+.note-actions{display:flex;gap:6px;margin-top:8px;align-items:center}
+.note-saved-flash{color:#00ff88;font-size:10px;font-weight:700;opacity:0;transition:.5s}
+.note-saved-flash.show{opacity:1}
+.cal-date-btn{background:rgba(255,255,255,.04);border:1px solid #1c2d48;border-radius:8px;color:#6b7a99;font-size:11px;font-weight:700;padding:5px 10px;cursor:pointer;transition:.14s;font-family:'Montserrat',sans-serif;white-space:nowrap}
+.cal-date-btn:hover{border-color:#00d4ff;color:#00d4ff}
+.cal-date-btn.active{background:rgba(0,212,255,.13);border-color:#00d4ff;color:#00d4ff}
+@keyframes neonPulseViolet{0%,100%{text-shadow:0 0 8px rgba(216,180,254,.9),0 0 20px rgba(216,180,254,.5),0 0 40px rgba(216,180,254,.2);opacity:1}50%{text-shadow:0 0 16px rgba(216,180,254,1),0 0 40px rgba(216,180,254,.8),0 0 80px rgba(216,180,254,.4);opacity:.85}}
+/* Layout is fluid on phones, foldables, tablets and desktops. */
+#app{width:100%;max-width:none;min-width:0;margin:0;min-height:100vh;min-height:100dvh}
+/* Responsive readability overrides */
+#chartStatsBar>div:first-child{flex-wrap:wrap;gap:8px}
+#chartStatsBar>div:nth-child(2){display:grid!important;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:7px!important}
+#chartStatsBar .metric,#analyseScreen .metric{min-width:0!important;overflow-wrap:anywhere}
+#chartStatsBar .metric-v,#analyseScreen .metric-v{white-space:normal!important;overflow-wrap:anywhere;line-height:1.35}
+#chartPriceMain{overflow-wrap:anywhere;max-width:100%}
+#chartsScreen .card,#chartsScreen canvas,#chartCanvas{max-width:100%;min-width:0}
+#analyseScreen .metric-grid{grid-template-columns:repeat(auto-fit,minmax(126px,1fr))}
+.terminal-kpi{min-width:0;overflow-wrap:anywhere}
+.terminal-kpi-v{line-height:1.2;overflow-wrap:anywhere}
+/* Metallic gold accent: entry text only; static highlights for readability. */
+.entry-metallic-gold{color:#efd48a}
+@supports ((-webkit-background-clip:text) or (background-clip:text)){
+ .entry-metallic-gold{background-image:linear-gradient(180deg,#fff8df 0%,#ffe8ae 23%,#c9a04c 46%,#f8db92 58%,#fff2c8 74%,#d1a950 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;filter:drop-shadow(0 0 2px rgba(247,207,115,.3))}
+}
+/* Chrome accent on home opportunity cards only. */
+.opportunity-metallic-chrome{color:#d7dce2}
+@supports ((-webkit-background-clip:text) or (background-clip:text)){
+ .opportunity-metallic-chrome{background-image:linear-gradient(180deg,#ffffff 0%,#e9edf2 23%,#a7afb9 46%,#d7dce2 58%,#ffffff 74%,#b4bdc8 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;filter:drop-shadow(0 0 2px rgba(220,230,242,.3))}
+}
+
+/* PGI responsive and native page scrolling. No trading or ticker logic changes. */
+html{overscroll-behavior-y:auto;scrollbar-gutter:stable}
+body{min-width:0;min-height:100vh;min-height:100dvh}
+#app{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.screen,.app-header,.section-screen,.card,.clock-card,.nav-btn,.opp-pro-card,.terminal-kpi,.metric,.chat-input,.opp-band-track{min-width:0;max-width:100%}
+.clocks-row{grid-template-columns:repeat(3,minmax(0,1fr))}
+.clocks-row-bottom{grid-template-columns:minmax(0,1fr) minmax(0,1.55fr)}
+.nav-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.clock-city,.clock-time-digital,.clock-count,.nav-btn span,.section-screen-title{overflow-wrap:anywhere}
+.clock-card svg{max-width:100%;height:auto}
+.section-header-bar{top:env(safe-area-inset-top,0px)}
+.table-wrap{max-width:100%;overscroll-behavior-x:contain}
+#smartBar{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));align-items:stretch}
+#smartBar>.pgi-home-opportunity-card{min-width:0!important;width:100%;max-width:100%}
+#smartBar>span{grid-column:1/-1}
+input,select,textarea{max-width:100%}
+@media(max-width:480px){
+ #smartBar{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .app-subtitle{letter-spacing:clamp(1px,.55vw,3px)}
+ .clock-city{letter-spacing:clamp(.5px,.45vw,2.5px)}
+ .clock-time-digital{letter-spacing:.4px}
+}
+@media(max-width:350px){
+ .clocks-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .clocks-row-bottom{grid-template-columns:minmax(0,1fr)}
+ .nav-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .nav-grid>button[style*="grid-column:span 4"]{grid-column:1/-1!important}
+ #smartBar{grid-template-columns:minmax(0,1fr)}
+ .app-header{padding-inline:10px}
+ .quick-chips{grid-template-columns:minmax(0,1fr)}
+}
+@media(min-width:600px){
+ .app-header{padding:24px clamp(16px,3vw,40px) 12px}
+ .app-title{font-size:clamp(26px,3vw,38px)}
+ .app-subtitle{font-size:11px}
+ .clocks-section,.nav-grid{padding-inline:clamp(12px,2vw,28px);gap:10px}
+ .clocks-row,.clocks-row-bottom{gap:10px}
+ .clock-card{padding:12px 8px;min-height:192px}
+ .clock-city{font-size:11px}
+ .clock-time-digital{font-size:13px}
+ .clock-count{font-size:9px}
+ .section-screen{padding-inline:clamp(16px,3vw,40px)}
+ .section-header-bar{margin-inline:calc(-1 * clamp(16px,3vw,40px));padding-inline:clamp(16px,3vw,40px)}
+ #smartBar{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+ .nav-btn{min-height:65px;font-size:11px}
+ .chat-messages{height:clamp(320px,45vh,600px)}
+ #homeMarketWatch>div:nth-child(2){grid-template-columns:repeat(auto-fit,minmax(160px,1fr))!important}
+}
+@media(min-width:1000px){
+ .clocks-section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .clocks-row-bottom{grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(0,3fr)}
+ .nav-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #smartBar{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+ .scan-card-section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:10px;align-items:start}
+ .scan-card-section>.opp-pro-card{margin-bottom:0}
+ #chartCanvas{height:clamp(340px,50vh,650px)!important}
+}
+@media(pointer:coarse){
+ /* Keep the native touch scroll; avoid continuous decorative shadow repaints. */
+ .app-title,.clock-status.open,.opp-band-wrap,.app-header [style*="neonPulseViolet"]{animation:none!important}
+ .section-header-bar{backdrop-filter:none;-webkit-backdrop-filter:none}
+ .clock-card,.nav-btn,.opp-pro-card{transition-property:border-color,background-color,transform}
+}
+@media(prefers-reduced-motion:reduce){
+ .screen.active,.app-title,.clock-status.open,.opp-band-wrap,.app-header [style*="neonPulseViolet"]{animation:none!important}
+}
+
+
+/* Live viewport adaptation, including fold/unfold, split screen and desktop resizing. */
+html,body{width:100%;max-width:100%;min-width:0}
+html{scrollbar-gutter:auto}
+#app{width:100%;max-width:100%;min-width:0}
+#app>.screen{width:100%;min-width:0;max-width:100%}
+#homeScreen .app-header{width:100%}
+#smartBar{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+#smartBar>.pgi-home-opportunity-card,#homeMarketWatch>div:nth-child(2)>div{min-width:0;overflow-wrap:anywhere}
+#homeMarketWatch>div:nth-child(2){grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))!important}
+.clocks-row,.clocks-row-bottom,.clocks-section,.nav-grid{min-width:0;width:100%}
+.clock-card svg{flex-shrink:0;max-width:100%;height:auto}
+#chartCanvas,#rsiCanvas,#macdCanvas,#stochCanvas{width:100%;min-width:0;max-width:100%;overflow:hidden}
+@media(min-width:480px) and (max-width:999px){
+ #smartBar{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+ .clocks-row-bottom{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+}
+@media(min-width:1000px){
+ #smartBar{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+}
+@media(max-width:350px){
+ #smartBar,#homeMarketWatch>div:nth-child(2){grid-template-columns:minmax(0,1fr)!important}
+}
+
+
+/* PGI Financial Pro — institutional gold identity, homepage only. */
+#homeScreen .pgi-institutional-brand{
+  position:relative; isolation:isolate; box-sizing:border-box;
+  width:100%; max-width:860px; margin:4px auto 0; padding:clamp(15px,3vw,30px);
+  border:1px solid transparent; border-radius:17px;
+  background:linear-gradient(135deg,#17191e 0%,#080b10 54%,#15191f 100%) padding-box,
+    linear-gradient(125deg,#755839 0%,#d4b68a 23%,#9d784a 47%,#eedac1 72%,#856445 100%) border-box;
+  box-shadow:0 12px 30px rgba(0,0,0,.32),0 0 18px rgba(177,137,88,.09);
+}
+#homeScreen .pgi-institutional-brand::before{
+  content:""; position:absolute; inset:5px; border:1px solid rgba(177,137,88,.19);
+  border-radius:12px; pointer-events:none; z-index:-1;
+}
+#homeScreen .pgi-brand-lockup{
+  display:flex; align-items:center; justify-content:center; gap:clamp(12px,2.4vw,25px);
+  text-align:left; min-width:0;
+}
+#homeScreen .pgi-brand-mark{
+  width:clamp(42px,8vw,72px); height:auto; flex:0 0 auto; color:#c5a274;
+}
+#homeScreen .pgi-brand-copy{min-width:0; flex:0 1 auto}
+#homeScreen .pgi-brand-kicker{
+  font-size:clamp(8px,1.3vw,11px); font-weight:700; letter-spacing:.22em;
+  text-transform:uppercase; color:#c0a184; margin-bottom:6px; line-height:1.4;
+}
+#homeScreen .app-title.pgi-brand-title{
+  margin:0; padding:0; font-size:clamp(23px,4.7vw,46px); line-height:1.12;
+  font-weight:800; letter-spacing:-.035em; text-transform:none; white-space:normal;
+  color:#c8a576; background:none; -webkit-text-fill-color:currentColor;
+  text-shadow:none; animation:none;
+}
+#homeScreen .pgi-brand-pro{font-weight:500; color:#c5a274}
+#homeScreen .pgi-brand-rule{
+  height:1px; margin:10px 0 8px; max-width:100%;
+  background:linear-gradient(90deg,#b58e5e,rgba(181,142,94,.06));
+}
+#homeScreen .app-subtitle.pgi-brand-subtitle{
+  margin:0; color:#bfc3cc; font-size:clamp(8px,1.25vw,11px);
+  font-weight:600; letter-spacing:.075em; line-height:1.55; text-transform:none;
+  white-space:normal;
+}
+@media(max-width:360px){
+  #homeScreen .pgi-brand-lockup{gap:9px}
+  #homeScreen .pgi-brand-mark{width:34px}
+  #homeScreen .app-title.pgi-brand-title{font-size:21px}
+}
+
+
+/* Home section hierarchy: typography and presentation only. */
+#homeScreen .pgi-home-heading{
+  box-sizing:border-box; position:relative; display:flex; align-items:center;
+  gap:12px; min-width:0; margin:0 0 12px; padding:13px 15px 13px 17px;
+  text-align:left; border:1.75px solid rgba(197,162,116,.88); border-radius:11px;
+  background:linear-gradient(115deg,#17191e,#0c1018 75%);
+  box-shadow:inset 0 1px 0 rgba(215,190,154,.12),0 0 7px rgba(181,142,94,.12);
+}
+#homeScreen .pgi-home-heading::before{
+  content:""; position:absolute; left:0; top:12px; bottom:12px; width:3px;
+  border-radius:0 2px 2px 0; background:linear-gradient(180deg,#dec39e,#8c6841);
+  pointer-events:none;
+}
+#homeScreen .pgi-heading-copy{display:block; min-width:0; flex:1}
+#homeScreen .pgi-heading-title{
+  display:block; margin:0; color:#c8a576; font-size:clamp(14px,2.2vw,20px);
+  font-weight:800; letter-spacing:.015em; line-height:1.28; overflow-wrap:anywhere;
+}
+#homeScreen .pgi-heading-subtitle{
+  display:block; margin:4px 0 0; color:#b6c0d0; font-size:clamp(10px,1.35vw,12px);
+  font-weight:500; line-height:1.4; letter-spacing:.025em; overflow-wrap:anywhere;
+}
+#homeScreen .pgi-heading-outer{margin:16px 10px 9px}
+#homeScreen .pgi-heading-watch{border-color:rgba(197,162,116,.88)}
+#homeScreen .pgi-heading-disclosure{cursor:pointer; list-style:none; margin:0; padding-right:34px}
+#homeScreen .pgi-heading-disclosure::-webkit-details-marker{display:none}
+#homeScreen .pgi-heading-disclosure::after{
+  content:""; position:absolute; right:15px; top:50%; width:8px; height:8px;
+  border-right:1.5px solid #c5a274; border-bottom:1.5px solid #c5a274;
+  transform:translateY(-65%) rotate(-45deg);
+}
+#homeScreen details[open]>.pgi-heading-disclosure{margin-bottom:10px}
+#homeScreen details[open]>.pgi-heading-disclosure::after{transform:translateY(-65%) rotate(45deg)}
+#homeScreen .pgi-heading-disclosure:focus-visible{outline:2px solid #c8a576;outline-offset:3px}
+#homeScreen .pgi-heading-assistant{margin:0 0 8px; border-width:1.75px; border-radius:11px; padding:13px 17px}
+#homeScreen .pgi-news-title{
+  font-size:clamp(11px,1.45vw,15px); line-height:1.25; color:#c8a576;
+  font-weight:800; margin:0; min-width:0; flex:1 1 100%; overflow-wrap:anywhere;
+}
+#homeScreen .news-header{flex-wrap:wrap; gap:5px 8px; border-bottom:1.75px solid rgba(197,162,116,.88)}
+#homeScreen .news-header .news-auto-label{margin-left:auto; color:#b6c0d0}
+#homeScreen .clock-city{color:#c8a576;font-size:clamp(10px,1.45vw,13px);letter-spacing:.07em;line-height:1.3}
+#homeScreen .opp-band-label{gap:6px;font-size:10px;color:#c8a576;background:rgba(177,137,88,.08);text-shadow:none;border-right-color:rgba(177,137,88,.3);letter-spacing:.08em}
+#homeScreen .nav-btn span:not(#notesBadge){font-weight:750;line-height:1.35;letter-spacing:.025em;text-shadow:none}
+#homeScreen .regle-ia-text b{color:#c5a274;font-size:12px;line-height:1.3}
+#homeScreen .regle-ia-text p{color:#b6c0d0}
+@media(min-width:1000px){#homeScreen .pgi-heading-outer{margin-inline:clamp(12px,2vw,28px)}}
+@media(max-width:360px){#homeScreen .pgi-home-heading{padding:10px 12px 10px 14px}#homeScreen .pgi-heading-disclosure{padding-right:30px}}
+
+
+/* pgi-metallic-gold-v2: static, low-saturation brushed gold. */
+@supports ((background-clip:text) or (-webkit-background-clip:text)){
+  #homeScreen .app-title.pgi-brand-title,
+  #homeScreen .pgi-heading-title,
+  #homeScreen .pgi-news-title{
+    background-image:linear-gradient(180deg,#eee0cd 0%,#d1b28b 34%,#b58f60 55%,#d6b890 79%,#c3a074 100%);
+    background-clip:text; -webkit-background-clip:text;
+    color:transparent; -webkit-text-fill-color:transparent;
+  }
+  #homeScreen .pgi-brand-title .pgi-brand-pro{
+    color:inherit; -webkit-text-fill-color:inherit;
+  }
+}
+@media(forced-colors:active){
+  #homeScreen .app-title.pgi-brand-title,
+  #homeScreen .pgi-heading-title,
+  #homeScreen .pgi-news-title{background:none;color:CanvasText;-webkit-text-fill-color:CanvasText}
+}
+
+/* Subtle entry-level emphasis, independent of price or signal validity. */
+.entry-metallic-gold{color:#c8a576}
+@supports ((background-clip:text) or (-webkit-background-clip:text)){
+  .entry-metallic-gold{
+    background-image:linear-gradient(180deg,#eee0cd 0%,#d1b28b 34%,#b58f60 55%,#d6b890 79%,#c3a074 100%);
+    background-clip:text;-webkit-background-clip:text;color:transparent;-webkit-text-fill-color:transparent;
+    filter:none;
+  }
+}
+@keyframes pgiEntrySoftPulse{
+  0%,100%{opacity:1;text-shadow:0 0 2px rgba(197,162,116,.15)}
+  50%{opacity:.82;text-shadow:0 0 6px rgba(214,184,144,.36)}
+}
+@media(prefers-reduced-motion:no-preference){
+  #homeScreen #smartBar [data-pgi-expiry] .entry-metallic-gold,
+  #scannerScreen .opp-pro-card[data-pgi-expiry] .entry-metallic-gold{
+    animation:pgiEntrySoftPulse 2.8s ease-in-out infinite;
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  .entry-metallic-gold{animation:none!important}
+}
+@media(forced-colors:active){
+  .entry-metallic-gold{background:none;color:CanvasText;-webkit-text-fill-color:CanvasText;animation:none}
+}
+
+
+/* pgi-home-breathing-room-v2: generous section rhythm, homepage only. */
+#homeScreen .app-header>.pgi-institutional-brand+div{padding-top:38px!important;padding-bottom:30px!important}
+#homeScreen .pgi-home-heading{margin-bottom:22px;padding-top:17px;padding-bottom:17px}
+#homeScreen .pgi-heading-outer{margin-top:38px;margin-bottom:24px}
+#homeScreen .pgi-heading-disclosure{margin-bottom:0}
+#homeScreen details[open]>.pgi-heading-disclosure{margin-bottom:20px}
+#homeScreen .pgi-heading-assistant{margin-bottom:18px}
+#homeScreen #smartBar{gap:18px!important;justify-content:center!important}
+#homeScreen #smartBar>.pgi-home-opportunity-card{padding:15px 9px!important;gap:6px!important}
+#homeScreen #smartBarDiagnostic{margin-top:16px!important;line-height:1.55}
+#homeScreen #homeMarketWatch{margin-top:38px!important}
+#homeScreen #homeMarketWatch>div:nth-child(2),
+#homeScreen #homeCoreCoverageRows{gap:18px!important}
+#homeScreen #homeMarketWatch>div:nth-child(2)>div,
+#homeScreen #homeCoreCoverageRows>div{padding:14px 8px!important;line-height:1.5}
+#homeScreen #homeCoreCoverage{margin-top:36px!important;padding:16px!important}
+#homeScreen .clocks-section,
+#homeScreen .clocks-row,
+#homeScreen .clocks-row-bottom{gap:18px}
+#homeScreen .opp-band-wrap{
+  height:64px;min-height:64px;margin-top:0;margin-bottom:20px;
+  border-width:2.5px;border-radius:12px;
+}
+#homeScreen .opp-band-label{padding-inline:14px;font-size:11px}
+#homeScreen .opp-band-pause{padding-inline:13px;font-size:13px}
+#homeScreen .opp-band-inner{align-items:center}
+#homeScreen .opp-item{height:60px;gap:15px;padding-inline:24px}
+#homeScreen .opp-item>span:nth-child(1){font-size:11px!important}
+#homeScreen .opp-item>span:nth-child(2){font-size:13px!important}
+#homeScreen .opp-item>span:nth-child(3){font-size:11px!important}
+#homeScreen .opp-item>span:nth-child(4){font-size:10px!important}
+#homeScreen .nav-grid{gap:20px;padding-top:4px;padding-bottom:20px}
+#homeScreen .nav-btn{min-height:84px;padding:17px 9px;gap:10px;
+  box-shadow:0 0 5px var(--neon),0 0 11px color-mix(in srgb,var(--neon) 30%,transparent);
+}
+#homeScreen .nav-grid>button[style*="grid-column:span 4"]{min-height:58px}
+#homeScreen .assistant-widget{margin-top:30px}
+@media(min-width:600px){
+  #homeScreen .pgi-heading-outer{margin-top:44px;margin-bottom:26px}
+  #homeScreen .nav-grid{gap:24px}
+  #homeScreen .clocks-section,#homeScreen .clocks-row,#homeScreen .clocks-row-bottom{gap:22px}
+  #homeScreen .opp-band-wrap{height:70px;min-height:70px}
+  #homeScreen .opp-item{height:66px;padding-inline:28px}
+}
+@media(max-width:480px){
+  #homeScreen .nav-grid{gap:18px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #homeScreen .nav-grid>button[style*="grid-column:span 4"]{grid-column:1/-1!important}
+}
+@media(max-width:360px){
+  #homeScreen .nav-grid{gap:16px}
+  #homeScreen .opp-band-label{padding-inline:9px}
+  #homeScreen .opp-band-pause{padding-inline:9px}
+  #homeScreen #homeCoreCoverage{padding:10px!important}
+  #homeScreen #homeCoreCoverageRows{gap:14px!important}
+}
+@media(max-width:350px){
+  #homeScreen #homeCoreCoverageRows{grid-template-columns:minmax(0,1fr)!important}
+}
+
+
+/* pgi-ticker-platinum-v4: red pulse indicates automatic monitoring, not quote freshness. */
+#homeScreen .opp-band-wrap{
+  border:1px solid #48515e;border-radius:7px;
+  background:linear-gradient(180deg,#202630 0%,#151a22 48%,#10141b 100%);
+  box-shadow:inset 0 1px 0 rgba(230,239,250,.13),inset 0 -1px 0 rgba(0,0,0,.55),0 5px 16px rgba(0,0,0,.30);
+  animation:none;
+}
+#homeScreen .opp-band-label,#homeScreen .opp-band-pause{
+  appearance:none;font-family:inherit;color:#e0e5ed;
+  background:linear-gradient(180deg,#353e49,#222933);
+  border:0;border-right:1px solid #4b5563;text-shadow:none;flex-shrink:0;
+}
+#homeScreen .opp-band-label{gap:7px;padding-inline:12px;font-size:10px;font-weight:700;letter-spacing:.08em}
+#homeScreen .pgi-live-indicator{display:block;width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#ff344d;box-shadow:0 0 6px rgba(255,52,77,.75);animation:pgiCoursLivePulse 1.5s ease-in-out infinite}
+@keyframes pgiCoursLivePulse{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(255,52,77,.55),0 0 8px rgba(255,52,77,.85)}50%{opacity:.28;box-shadow:0 0 0 5px rgba(255,52,77,0),0 0 2px rgba(255,52,77,.25)}}
+@media(prefers-reduced-motion:reduce){#homeScreen .pgi-live-indicator{animation:none}}
+#homeScreen .opp-band-label svg{width:16px;height:16px;flex-shrink:0;color:#d4dce6}
+#homeScreen .opp-band-label .pgi-ticker-settings{width:13px;height:13px;opacity:.85}
+#homeScreen .opp-band-pause{width:38px;padding:0}
+#homeScreen .opp-band-pause svg{width:19px;height:19px}
+#homeScreen .pgi-ticker-play-icon{display:none}
+#homeScreen .opp-band-pause[aria-pressed="true"] .pgi-ticker-pause-icon{display:none}
+#homeScreen .opp-band-pause[aria-pressed="true"] .pgi-ticker-play-icon{display:inline}
+#homeScreen .opp-band-label:hover,#homeScreen .opp-band-pause:hover{background:#414b59}
+#homeScreen .opp-band-label:focus-visible,#homeScreen .opp-band-pause:focus-visible{outline:2px solid #e0e5ed;outline-offset:-3px}
+#homeScreen .opp-band-inner{align-items:center}
+#homeScreen .opp-item{
+  display:inline-grid;grid-template-columns:max-content minmax(0,max-content);
+  grid-template-areas:"name change" "price state";align-content:center;align-items:center;
+  column-gap:16px;row-gap:6px;padding-inline:19px;
+  min-width:154px;flex-shrink:0;border-right:1px solid #333c48;
+}
+#homeScreen .opp-item .pgi-ticker-name{grid-area:name;color:#cbd4df;font-weight:650;letter-spacing:.055em}
+#homeScreen .opp-item .pgi-ticker-price{grid-area:price;color:#f5f7fa;font-family:'JetBrains Mono',monospace;font-weight:700;font-variant-numeric:tabular-nums;font-size:15px!important;letter-spacing:-.03em}
+#homeScreen .opp-item .pgi-ticker-change{grid-area:change;font-family:'JetBrains Mono',monospace;font-weight:700;font-variant-numeric:tabular-nums;justify-self:end;padding:2px 6px;border-radius:4px;background:rgba(160,177,200,.08)}
+#homeScreen .opp-item .pgi-ticker-state{grid-area:state;font-size:9px!important;letter-spacing:.035em;text-align:right;white-space:normal;max-width:100px;line-height:1.2;justify-self:end}
+#homeScreen .opp-loading{color:#bac5d2}
+@media(min-width:600px){#homeScreen .opp-item{min-width:180px;padding-inline:24px;column-gap:20px}}
+@media(max-width:360px){#homeScreen .opp-band-label{padding-inline:8px;gap:5px}#homeScreen .opp-band-label>svg:first-child{display:none}#homeScreen .opp-band-pause{width:32px}#homeScreen .opp-item{padding-inline:13px;column-gap:12px}}
+@media(forced-colors:active){#homeScreen .opp-band-wrap,#homeScreen .opp-band-label,#homeScreen .opp-band-pause,#homeScreen .opp-item{border-color:ButtonText}#homeScreen .opp-item .pgi-ticker-name,#homeScreen .opp-item .pgi-ticker-price{color:CanvasText}}
+
+/* Separate card actions: preserve the existing plan click and avoid nested buttons. */
+.pgi-home-opportunity-card{box-sizing:border-box}
+.pgi-home-opportunity-card>.pgi-home-plan-button{width:100%;min-width:0;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:transparent;border:0;color:inherit;font-family:inherit;padding:0;cursor:pointer}
+.pgi-financial-chat-button{display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box;min-width:0;min-height:44px;margin-top:8px;padding:8px 6px;border:1px solid #bca27b;border-radius:9px;background:linear-gradient(145deg,#2c261e,#151820);color:#e0c49c;font-family:inherit;font-size:11px;font-weight:700;line-height:1.35;text-align:center;white-space:normal;cursor:pointer}
+.pgi-financial-chat-button:hover{background:#332c23;border-color:#e0c49c}
+.pgi-financial-chat-button:focus-visible,.pgi-home-plan-button:focus-visible{outline:2px solid #e0c49c;outline-offset:2px}
+/* Shared lightweight price mini charts; informational only. */
+.pgi-mini-spark{display:flex;flex-direction:column;justify-content:center;gap:2px;box-sizing:border-box;width:100%;min-width:0;min-height:65px;margin:6px 0;padding:4px 5px;border:1px solid rgba(160,177,200,.14);border-radius:7px;background:rgba(160,177,200,.025);text-align:left;overflow:hidden;pointer-events:none}
+.pgi-mini-spark .pgi-mini-top{display:flex;align-items:center;justify-content:space-between;gap:4px;color:#a8b8d8;font-size:9px;line-height:1.2}
+.pgi-mini-spark .pgi-mini-top b{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:10px}
+.pgi-mini-spark svg{display:block;width:100%;height:38px;overflow:visible}
+.pgi-mini-spark .pgi-mini-meta{font-size:8px;line-height:1.2;color:#a8b8d8;white-space:normal;overflow-wrap:anywhere}
+.pgi-mini-spark .pgi-mini-placeholder{display:block;text-align:center;color:#8f9db6;font-size:10px;line-height:1.3}
+.pgi-mini-spark.detail svg{height:82px}
+.pgi-mini-spark.detail .pgi-mini-top,.pgi-mini-spark.detail .pgi-mini-meta{font-size:11px}
+.pgi-market-quote-row,.pgi-small-opportunity-row{flex-wrap:wrap}
+.pgi-market-quote-row>.pgi-mini-spark,.pgi-small-opportunity-row>.pgi-mini-spark{flex:1 0 100%;margin:1px 0}
+#homeScreen .opp-item:has(.pgi-mini-spark.ticker){grid-template-columns:max-content minmax(0,max-content) 58px;grid-template-areas:"name change spark" "price state spark";column-gap:9px}
+#homeScreen .opp-item .pgi-mini-spark.ticker{grid-area:spark;width:58px;min-height:0;height:32px;padding:2px;margin:0;border:0;background:none}
+.pgi-mini-spark.ticker svg{height:23px}
+.pgi-mini-spark.ticker .pgi-mini-top,.pgi-mini-spark.ticker .pgi-mini-meta{display:none}
+.pgi-mini-spark.ticker .pgi-mini-placeholder{font-size:8px}
+/* Premium quote cards and transparent price history */
+.pgi-mini-spark{background:linear-gradient(145deg,rgba(170,190,219,.045),rgba(8,13,22,.24));border-color:rgba(184,198,219,.19);border-radius:9px;padding:7px;gap:4px}
+.pgi-mini-spark .pgi-mini-top{font-size:10px;font-weight:600;line-height:1.3}
+.pgi-mini-spark .pgi-mini-top b{font-size:11px}
+.pgi-mini-spark .pgi-mini-axis{display:flex;justify-content:space-between;gap:3px;color:#a8b8d8;font-size:8px;font-variant-numeric:tabular-nums}
+.pgi-mini-spark .pgi-mini-meta{font-size:9px;line-height:1.35}
+.pgi-mini-spark .pgi-mini-source{font-size:8px;color:#8191a8;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
+.pgi-mini-spark.ticker .pgi-mini-axis,.pgi-mini-spark.ticker .pgi-mini-source{display:none}
+.pgi-mini-spark.ticker{gap:0}
+.pgi-core-quote{min-width:0;box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;gap:6px;border:1px solid #303d50;border-radius:13px;background:linear-gradient(150deg,#141c29,#0a101a);padding:11px;text-align:center;overflow-wrap:anywhere}
+.pgi-core-name{color:#e8eefc;font-weight:800;font-size:12px}
+.pgi-core-price{font-family:'JetBrains Mono',monospace;font-size:clamp(13px,3vw,19px);font-weight:750;color:#f5f7fb;font-variant-numeric:tabular-nums}
+.pgi-core-price small{font-size:9px;color:#a8b8d8}
+.pgi-core-daily{display:flex;justify-content:space-between;align-items:center;gap:5px;font-size:10px;color:#a8b8d8}
+.pgi-core-daily b{font-variant-numeric:tabular-nums;font-size:11px;white-space:nowrap}
+.pgi-quote-status{display:flex;justify-content:center;align-items:center;gap:5px;border:1px solid #52607566;background:#71819c0a;color:#a8b8d8;padding:5px 3px;border-radius:6px;font-size:10px;font-weight:650;line-height:1.25}
+.pgi-quote-status i{width:5px;height:5px;flex-shrink:0;border-radius:50%;background:currentColor}
+.pgi-quote-status.recent{color:#59d6a0;background:#00ff8809;border-color:#00ff8833}
+.pgi-quote-status.delayed{color:#d4b68a;background:#c5a2740a;border-color:#c5a27444}
+.pgi-core-meta,.pgi-core-footer{font-size:9px;line-height:1.4;color:#a8b8d8}
+.pgi-core-footer{margin-top:auto;color:#b5c3d7}
+.pgi-mini-spark .pgi-mini-short{padding:3px 0 5px;border-bottom:1px solid rgba(184,198,219,.15);color:#e8eefc;font-weight:700}
+.pgi-mini-spark .pgi-mini-short b{font-size:13px;font-weight:800}
+.pgi-mini-spark .pgi-mini-context{font-size:9px;color:#a8b8d8}
+.pgi-mini-spark .pgi-mini-context b{font-size:10px}
+.pgi-mini-spark .pgi-mini-chart-caption{font-size:9px;color:#a8b8d8;font-weight:600;line-height:1.3}
+.pgi-mini-spark .pgi-mini-plot{display:flex;align-items:stretch;gap:4px;width:100%;min-width:0}
+.pgi-mini-spark .pgi-mini-plot svg{flex:1;min-width:0;width:0;height:68px}
+.pgi-mini-spark .pgi-mini-price-axis{display:flex;flex-direction:column;justify-content:space-between;padding:1px 0;flex-shrink:0;color:#a8b8d8;font-size:9px;line-height:1.15;text-align:right;font-variant-numeric:tabular-nums;max-width:45%;overflow-wrap:anywhere}
+.pgi-mini-spark .pgi-mini-last{display:flex;align-items:baseline;justify-content:space-between;gap:5px;font-size:9px;color:#a8b8d8;line-height:1.3}
+.pgi-mini-spark .pgi-mini-last b{font-size:11px;color:#e8eefc;font-variant-numeric:tabular-nums}
+.pgi-mini-spark.detail .pgi-mini-plot svg{height:105px}
+.pgi-mini-spark.detail .pgi-mini-price-axis{font-size:11px}
+.pgi-mini-spark.ticker .pgi-mini-chart-caption,.pgi-mini-spark.ticker .pgi-mini-last,.pgi-mini-spark.ticker .pgi-mini-price-axis{display:none}
+.pgi-mini-spark.ticker .pgi-mini-plot svg{height:23px}
+/* Conditional research is visually separate from validated opportunities. */
+#homeConditionalWatch{margin-top:16px}
+.pgi-conditional-title{color:#d4b68a;font-size:12px;font-weight:800;margin:10px 0 5px}
+.pgi-conditional-note{color:#a8b8d8;font-size:10px;line-height:1.45}
+.pgi-conditional-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.pgi-conditional-card{min-width:0;padding:9px;border:1px dashed #bca27b88;border-radius:10px;background:#bca27b08;color:#d4b68a;display:flex;flex-direction:column;gap:4px;font-size:11px;overflow-wrap:anywhere}
+.pgi-conditional-name{color:#e8eefc;font-weight:800;font-size:12px}
+@media(max-width:350px){.pgi-conditional-grid{grid-template-columns:1fr}}
+#homeRecentSignals{margin:12px 0}
+#homeRecentSignals .pgi-conditional-card{border-color:#52607588;background:#71819c08;color:#a8b8d8}
+/* Compact home: diagnostics on demand. */
+.pgi-tech-panel{margin:8px 0;padding:8px 10px;border:1px solid #39465880;border-radius:9px;color:#a8b8d8;font-size:10px;text-align:left;line-height:1.45}
+.pgi-tech-panel summary{cursor:pointer;color:#a8b8d8;font-size:11px;font-weight:650}
+.pgi-tech-panel[hidden]{display:none}
+#homeScreen .pgi-home-summary{font-size:10px;margin-top:5px!important}
+#smartBar [data-pgi-empty]{font-size:12px!important;font-weight:650;padding:9px 5px!important}
+#pgiDetailedHomeStatus{margin-top:6px;overflow-wrap:anywhere}
+
+/* Readable conditional setups: separate from actionable cards; adapt to available width. */
+.pgi-conditional-section{width:100%;text-align:left}
+.pgi-conditional-header{margin:12px 0 10px;text-align:left}
+.pgi-conditional-header .pgi-conditional-title{font-size:14px;line-height:1.35;margin:0 0 5px}
+.pgi-conditional-header .pgi-conditional-note{font-size:11px;line-height:1.5}
+.pgi-conditional-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.pgi-conditional-grid>:only-child{grid-column:1/-1}
+.pgi-conditional-premium{padding:14px;gap:12px;border:1px solid #8e775566;border-radius:14px;background:linear-gradient(145deg,#172231,#0c131e);text-align:left;box-shadow:0 5px 16px #00000018}
+.pgi-conditional-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px}
+.pgi-conditional-top .pgi-conditional-name{font-size:15px;font-weight:800}
+.pgi-conditional-bias{font-size:11px;font-weight:700;color:#a8b8d8}
+.pgi-conditional-bias.up{color:#65dfac}
+.pgi-conditional-bias.down{color:#ff819b}
+.pgi-conditional-decision{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:5px;padding:9px 10px;border:1px solid #bca27b66;border-radius:7px;background:#bca27b0a;color:#d4b68a}
+.pgi-conditional-decision strong{font-size:13px;letter-spacing:.5px}
+.pgi-conditional-decision span{font-size:10px}
+.pgi-conditional-reference{display:flex;flex-direction:column;gap:3px;color:#a8b8d8;font-size:10px}
+.pgi-conditional-reference strong{font-size:20px;line-height:1.2;color:#edf2ff;font-variant-numeric:tabular-nums}
+.pgi-conditional-reference small,.pgi-conditional-premium small{font-size:10px;color:#a8b8d8;line-height:1.45}
+.pgi-conditional-premium .pgi-mini-spark{margin:0;min-height:110px}
+.pgi-conditional-premium .pgi-mini-plot svg{height:92px}
+.pgi-conditional-reason{display:flex;flex-direction:column;gap:7px;color:#c5d0e3;font-size:11px;line-height:1.45}
+.pgi-conditional-reason>strong{font-size:12px;color:#e3c9a1}
+.pgi-conditional-costs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.pgi-conditional-costs>div{padding:8px;border:1px solid #53607855;border-radius:7px;display:flex;flex-direction:column;gap:4px;background:#0b111c66}
+.pgi-conditional-costs span{font-size:9px;color:#a8b8d8}
+.pgi-conditional-costs b{font-size:16px;color:#e1c49b;font-variant-numeric:tabular-nums}
+.pgi-conditional-levels{border:1px solid #52607566;border-radius:7px;padding:8px;color:#a8b8d8;font-size:11px;line-height:1.5}
+.pgi-conditional-levels summary{cursor:pointer;color:#d4b68a;font-weight:700}
+.pgi-conditional-level{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:8px;flex-wrap:wrap}
+.pgi-conditional-level b{color:#e8eefc;text-align:right;font-size:11px}
+.pgi-conditional-validity{color:#a8b8d8;font-size:10px;line-height:1.4}
+.pgi-conditional-premium .pgi-financial-chat-button{margin-top:auto;width:100%;box-sizing:border-box}
+
+/* Scan Live: session movement, using the existing quotes and provider reference. */
+.pgi-scan-session{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px;padding:8px;margin:2px 0 7px;border:1px solid #53607855;border-radius:7px;background:#71819c08;color:#a8b8d8;font-size:11px;line-height:1.35}
+.pgi-scan-session b{font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}
+.pgi-scan-session small{flex:1 0 100%;font-size:9px;color:#a8b8d8}
+.pgi-small-opportunity-row>.pgi-scan-session{flex:1 0 100%}
+
+/* Home opportunity cards only: readable price and short, clearly separated retention. */
+#smartBar .pgi-home-current,#homeRecentDisplay .pgi-home-current{width:100%;min-width:0;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 5px;background:linear-gradient(145deg,#293847,#101924);border:1px solid #aebdd955;border-radius:9px;color:#e8eefc;text-align:center}
+.pgi-home-current-label{font-size:11px;color:#c3d1e8;font-weight:700}
+.pgi-home-current-value{font-size:clamp(17px,4.7vw,25px);font-weight:850;font-variant-numeric:tabular-nums;line-height:1.2;color:#fff;overflow-wrap:anywhere}
+.pgi-home-current-value small{font-size:10px;color:#c3d1e8;font-weight:600}
+.pgi-home-current-day,.pgi-home-current-meta,.pgi-home-current-outside{font-size:10px;line-height:1.4;color:#a8b8d8}
+.pgi-home-current-day b{font-size:12px}
+.pgi-home-current-outside{color:#e0c49c;font-weight:700}
+#homeRecentDisplay{margin-top:14px}
+#homeRecentDisplay[hidden]{display:none}
+.pgi-home-recent-title{font-size:12px;color:#a8b8d8;font-weight:800;margin-bottom:4px}
+.pgi-home-recent-subtitle{font-size:10px;color:#a8b8d8;line-height:1.4;margin-bottom:8px}
+.pgi-home-recent-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
+.pgi-home-retired{display:flex;flex-direction:column;gap:7px;min-width:0;box-sizing:border-box;padding:10px;border:1px solid #52607588;border-radius:12px;background:#71819c08;color:#a8b8d8;text-align:center;overflow-wrap:anywhere}
+.pgi-home-retired-status{font-size:10px;color:#e0c49c;font-weight:800}
+.pgi-home-retired-name{font-size:13px;color:#e8eefc}
+.pgi-home-retired-note{font-size:10px;line-height:1.4}
+
+/* Voice playback controls, independent of market and trading logic. */
+.pgi-voice-control{display:inline-flex;flex-direction:column;align-items:flex-end;gap:4px;max-width:100%}
+.pgi-voice-status{font-size:10px;line-height:1.35;color:#a8b8d8;max-width:180px;text-align:right;white-space:normal}
+.pgi-voice-status[hidden]{display:none}
+.pgi-speech-replay{margin-top:8px;padding-top:6px;border-top:1px solid #26344c}
+.pgi-replay-btn{font-size:11px;color:#d4b68a;border-color:#bca27b66;cursor:pointer}
+.pgi-reply-voice-status{display:block;color:#a8b8d8;font-size:10px;line-height:1.4;margin-top:5px}
+.pgi-reply-voice-status[hidden]{display:block;visibility:hidden}
+ /* Keep voice updates from resizing chat bubbles or moving the text. */
+ #chatBox,#chartChatBox,#chartAIResult{min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+ #chatBox,#chartChatBox{overscroll-behavior:contain}
+ #chartChatBox{height:280px}
+ #chatBox .msg.ai,#chartChatBox .msg.ai{width:100%;max-width:100%;min-width:0;box-sizing:border-box;flex-shrink:0;overflow-wrap:anywhere;word-break:normal}
+ #chatBox .msg.user,#chartChatBox .msg.user{min-width:0;box-sizing:border-box;flex-shrink:0;overflow-wrap:anywhere}
+ .pgi-speech-replay{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+ .pgi-speech-replay .pgi-replay-btn{flex:0 1 auto;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ .pgi-speech-replay [data-pgi-pause],.pgi-voice-control [data-pgi-pause]{min-width:88px;text-align:center}
+ .pgi-reply-voice-status{flex:0 0 100%;box-sizing:border-box;height:28px;line-height:14px;margin:0;overflow:hidden;overflow-wrap:anywhere}
+ .pgi-voice-status{display:block;width:min(180px,100%);height:27px;box-sizing:border-box;overflow:hidden;line-height:13.5px}
+ .pgi-voice-status[hidden]{display:block;visibility:hidden}
+</style></head>
 <body>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-<style>
+<style data-pgi-theme="light" media="not all">
 /* ═══════════════════════════════════════
    RESET & BASE
 ═══════════════════════════════════════ */
@@ -767,12 +1497,12 @@ html{scrollbar-gutter:auto}
     <div style="padding:26px 10px 22px">
       <div class="pgi-home-heading pgi-heading-opportunities"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Opportunités de trading immédiates</h2><p class="pgi-heading-subtitle">Signaux d’achat et de vente · Entrées et objectifs</p></div></div>
       <div id="smartBar" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:stretch;width:100%">
-        <span style="font-size:9px;color:#315a66;grid-column:1/-1">Calcul en cours…</span>
+        <span style="font-size:9px;color:#6b7a99;grid-column:1/-1">Calcul en cours…</span>
       </div>
       <div id="homeRecentDisplay" hidden></div><div id="smartBarDiagnostic" class="small pgi-home-summary" style="text-align:center;margin-top:8px"></div>
-      <details class="pgi-tech-panel"><summary>État du radar et diagnostics</summary><div id="pgiMomentumStatus" class="small" style="margin-top:6px;color:#315a66">Radar de marché · initialisation</div><div id="pgiDetailedHomeStatus" class="small"></div></details>
+      <details class="pgi-tech-panel"><summary>État du radar et diagnostics</summary><div id="pgiMomentumStatus" class="small" style="margin-top:6px;color:#a8b8d8">Radar de marché · initialisation</div><div id="pgiDetailedHomeStatus" class="small"></div></details>
       <div id="homeConditionalWatch" hidden></div><div id="homeMarketWatch" hidden style="margin-top:16px"></div><details id="homeHistoryPanel" class="pgi-tech-panel" hidden><summary>Historique des opportunités expirées</summary><div id="homeRecentSignals"></div></details>
-      <details id="homeCoreCoverage" style="margin-top:12px;border:1px solid #a9bab6;border-radius:12px;padding:10px;text-align:left" open><summary class="pgi-home-heading pgi-heading-disclosure"><span class="pgi-heading-copy"><span class="pgi-heading-title">Forex &amp; matières premières</span><span class="pgi-heading-subtitle">Cours, variations et fraîcheur des données</span></span></summary><div id="homeCoreCoverageRows" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px;margin-top:8px"><span class="small">Récupération des cotations…</span></div></details>
+      <details id="homeCoreCoverage" style="margin-top:12px;border:1px solid #26344c;border-radius:12px;padding:10px;text-align:left" open><summary class="pgi-home-heading pgi-heading-disclosure"><span class="pgi-heading-copy"><span class="pgi-heading-title">Forex &amp; matières premières</span><span class="pgi-heading-subtitle">Cours, variations et fraîcheur des données</span></span></summary><div id="homeCoreCoverageRows" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px;margin-top:8px"><span class="small">Récupération des cotations…</span></div></details>
     </div>
   </header>
 
@@ -787,7 +1517,7 @@ html{scrollbar-gutter:auto}
   <!-- COURS BAND (v9.4 — pause + defilement manuel gauche/droite) -->
   <div class="pgi-home-heading pgi-heading-outer"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Cotations des marchés</h2><p class="pgi-heading-subtitle">Suivi des instruments financiers</p></div></div>
   <div class="opp-band-wrap" id="oppBandWrap">
-    <button type="button" class="opp-band-label" onclick="showCoursConfig()" title="Configurer les cours affichés" aria-label="Configurer les cotations"><span class="pgi-live-indicator" id="pgiCoursLiveIndicator" title="Suivi automatique des cotations, pas une garantie de temps réel" aria-hidden="true"></span><span>Cours Live</span><svg class="pgi-ticker-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#f5eee0"/><circle cx="15" cy="17" r="2.5" fill="#f5eee0"/></svg></button>
+    <button type="button" class="opp-band-label" onclick="showCoursConfig()" title="Configurer les cours affichés" aria-label="Configurer les cotations"><span class="pgi-live-indicator" id="pgiCoursLiveIndicator" title="Suivi automatique des cotations, pas une garantie de temps réel" aria-hidden="true"></span><span>Cours Live</span><svg class="pgi-ticker-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#14171d"/><circle cx="15" cy="17" r="2.5" fill="#14171d"/></svg></button>
     <button type="button" class="opp-band-pause" id="coursPauseBtn" onclick="toggleCoursScroll()" title="Pause / Lecture du défilement" aria-label="Mettre en pause le défilement" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="pgi-ticker-pause-icon" d="M9 6v12M15 6v12"/><path class="pgi-ticker-play-icon" d="M9 5l11 7-11 7z"/></svg></button>
     <div class="opp-band-track" id="oppBandTrack">
       <div class="opp-band-inner" id="oppBandInner">
@@ -800,7 +1530,7 @@ html{scrollbar-gutter:auto}
   <div class="pgi-home-heading pgi-heading-outer"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Outils financiers</h2><p class="pgi-heading-subtitle">Analyses, marchés et services</p></div></div>
   <div class="nav-grid">
     <button class="nav-btn nav-red" onclick="showScreen('scanner')">
-      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><circle cx="12" cy="12" r="1.5" fill="white" stroke="none"/></svg>
       <span>Scanner</span>
     </button>
     <button class="nav-btn nav-purple" onclick="showScreen('analyse')">
@@ -815,11 +1545,11 @@ html{scrollbar-gutter:auto}
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="17" y2="13"/><line x1="7" y1="17" x2="13" y2="17"/></svg>
       <span>Actualités</span>
     </button>
-    <button class="nav-btn" style="--neon:#a92b40;grid-column:span 4;padding:11px 16px" onclick="showScreen('notes')">
+    <button class="nav-btn" style="--neon:#ff2d78;grid-column:span 4;padding:11px 16px" onclick="showScreen('notes')">
       <div style="display:flex;align-items:center;justify-content:center;gap:10px;width:100%">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
         <span style="font-size:12px">Mes Notes</span>
-        <span id="notesBadge" style="background:#f9e9e9;color:#302b24;font-size:9px;font-weight:800;min-width:18px;height:18px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;padding:0 5px;box-shadow:0 0 8px rgba(77,59,32,.12)">0</span>
+        <span id="notesBadge" style="background:#ff2d78;color:#fff;font-size:9px;font-weight:800;min-width:18px;height:18px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;padding:0 5px;box-shadow:0 0 8px #ff2d78">0</span>
       </div>
     </button>
     <button class="nav-btn nav-cyan" onclick="showScreen('reglages')">
@@ -834,17 +1564,17 @@ html{scrollbar-gutter:auto}
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="7" width="18" height="12" rx="2"/><circle cx="9" cy="13" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="13" r="1.5" fill="currentColor" stroke="none"/><path d="M8 7V5M16 7V5" stroke-linecap="round"/></svg>
       <span>Conseiller Financier IA</span>
     </button>
-    <button class="nav-btn" style="--neon:#315a66" onclick="showScreen('charts')">
+    <button class="nav-btn" style="--neon:#00d4ff" onclick="showScreen('charts')">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22,6 13.5,14.5 8.5,9.5 2,16"/><polyline points="16,6 22,6 22,12"/></svg>
       <span>Graphiques</span>
     </button>
-    <button class="nav-btn" style="--neon:#a92b40;grid-column:span 4;padding:11px 16px" onclick="showScreen('terminal')">
+    <button class="nav-btn" style="--neon:#ff6a00;grid-column:span 4;padding:11px 16px" onclick="showScreen('terminal')">
       <div style="display:flex;align-items:center;justify-content:center;gap:10px;width:100%">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M6 9l4 4 4-4M15 13h3M2 17h20M8 21h8"/></svg>
         <span style="font-size:12px">Bloomberg Terminal</span>
       </div>
     </button>
-    <button class="nav-btn rf-silver-nav" style="--neon:#4a4031;grid-column:span 4;padding:11px 16px" onclick="window.location.assign('terminal-trading/')">
+    <button class="nav-btn rf-silver-nav" style="--neon:#cbd5e1;grid-column:span 4;padding:11px 16px" onclick="window.location.assign('terminal-trading/')">
       <div style="display:flex;align-items:center;justify-content:center;gap:10px;width:100%">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 19V5M3 19h18M6 15l4-5 4 3 6-7M17 6h3v3"/></svg>
         <span style="font-size:12px">Terminal Trading RobotFreakie</span>
@@ -1571,7 +2301,7 @@ function pgiMiniDisplayRecord(key){
 }
 function pgiMiniSVGReady(record,state,now,symbol,compact){
  if(!record?.bars)return "";
- const key=[pgiMiniSparkKey(symbol),record.lastEnd,record.fetchedAt,!!record.failed,!!record.displayOnly,state,compact,Math.floor(now/60000)].join("|");
+ const key=[pgiMiniSparkKey(symbol),record.lastEnd,record.fetchedAt,!!record.failed,!!record.displayOnly,state,compact,Math.floor(now/60000),pgiUsesDarkTheme()?"dark":"light"].join("|");
  if(_miniSVGCache.has(key))return _miniSVGCache.get(key);
  const html=pgiMiniSparkSVG(record,state,now,symbol,compact);_miniSVGCache.set(key,html);
  if(_miniSVGCache.size>220)_miniSVGCache.delete(_miniSVGCache.keys().next().value);
@@ -1631,7 +2361,30 @@ function pgiMiniPriceLabels(lo,hi,last,symbol){
  const fmt=v=>v.toLocaleString("fr-FR",{useGrouping:false,minimumFractionDigits:Math.min(2,digits),maximumFractionDigits:digits});
  return {high:fmt(hi),mid:fmt((lo+hi)/2),low:fmt(lo),last:fmt(last)};
 }
-function pgiMiniSparkSVG(record,state="",now=Date.now(),symbol="",compact=false){
+function pgiMiniSparkSVG(...args){return (pgiUsesDarkTheme()?pgiMiniSparkSVGDark:pgiMiniSparkSVGLight)(...args)}
+function pgiMiniSparkSVGDark(record,state="",now=Date.now(),symbol="",compact=false){
+ const bars=record?.bars;if(!bars||bars.length<2)return '<span class="pgi-mini-placeholder">Historique indisponible</span>';
+ const first=bars[0],last=bars.at(-1),change=(last.v/first.open-1)*100;if(!Number.isFinite(change))return '<span class="pgi-mini-placeholder">Historique indisponible</span>';
+ const color=change>=.005?"#00d98b":change<=-.005?"#ff577b":"#a8b8d8",vals=bars.flatMap(b=>[b.open,b.v]),lo=Math.min(...vals),hi=Math.max(...vals),range=hi-lo,duration=last.t+300-first.t;
+ const x=t=>4+(t-first.t)/duration*232,y=v=>range>0?46-(v-lo)/range*41:26;
+ const xy=(t,v)=>x(t).toFixed(2)+" "+y(v).toFixed(2);let line="",area="";
+ const segments=[];let seg=[{t:first.t,v:first.open}],prev=null;
+ for(const b of bars){if(prev&&b.t-prev.t>300){if(seg.length)segments.push(seg);seg=[{t:b.t,v:b.open}];}seg.push({t:b.t+300,v:b.v});prev=b;}if(seg.length)segments.push(seg);
+ for(const points of segments){const path=points.map((b,i)=>(i?"L":"M")+xy(b.t,b.v)).join(" ");line+=path+" ";if(points.length>1)area+=path+" L"+x(points.at(-1).t).toFixed(2)+" 46 L"+x(points[0].t).toFixed(2)+" 46 Z ";}
+ const age=now-record.lastEnd,minutes=Math.round(duration/60),period=minutes>=60?Math.floor(minutes/60)+" h"+(minutes%60?" "+minutes%60+" min":""):minutes+" min";
+ const date=new Intl.DateTimeFormat("fr-FR",{timeZone:"Europe/Paris",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(record.lastEnd));
+ const clock=t=>new Intl.DateTimeFormat("fr-FR",{timeZone:"Europe/Paris",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(t));
+ const status=record.displayOnly?"Historique mémorisé":state==="CLOSED"?"Dernière séance":record.delayMinutes>0?"Flux graphique différé":age>480000?"Historique ancien":record.providerTimeUnknown?"Heure fournisseur non confirmée":"Bougies clôturées";
+ const desc=status+" · "+period+" · variation "+opportunityChangeLabel(change)+" · clôture "+date+" (Paris) · il y a "+pgiDataAge(age)+" · "+record.source+(record.exchange?" · "+record.exchange:"")+(record.failed?" · actualisation indisponible":"");
+ const baseline=y(first.open).toFixed(2);
+ const prices=pgiMiniPriceLabels(lo,hi,last.v,symbol);
+ const priceAxis=compact?"":'<span class="pgi-mini-price-axis" aria-label="Échelle des prix"><span>'+esc(prices.high)+'</span><span>'+(range>0?esc(prices.mid):"")+'</span><span>'+(range>0?esc(prices.low):"")+'</span></span>';
+ const grid=compact?"":'<path d="M4 5 H236 M4 25.5 H236 M4 46 H236" fill="none" stroke="#71819c" stroke-opacity=".22" stroke-width=".6" vector-effect="non-scaling-stroke"/>';
+ const change15=pgiMiniVariation15(bars),color15=change15==null?"#a8b8d8":change15>=.005?"#00d98b":change15<=-.005?"#ff577b":"#a8b8d8";
+ const label15=change15==null?"Variation 15 min indisponible":"Variation des 15 min clôturées : "+opportunityChangeLabel(change15)+" · fin "+date+" (Paris)";
+ return '<span class="pgi-mini-top pgi-mini-short" title="'+esc(label15)+'"><span>Variation 15 min</span><b style="color:'+color15+'">'+esc(opportunityChangeLabel(change15))+'</b></span><span class="pgi-mini-top pgi-mini-context"><span>Variation '+esc(period)+'</span><b style="color:'+color+'">'+esc(opportunityChangeLabel(change))+'</b></span><span class="pgi-mini-chart-caption">Évolution du prix · '+esc(period)+'</span><span class="pgi-mini-plot"><svg viewBox="0 0 240 52" preserveAspectRatio="none" role="img" aria-label="'+esc(label15+" · "+desc+" · dernier prix clôturé "+prices.last)+'">'+grid+'<path d="M4 '+baseline+' H236" fill="none" stroke="#71819c" stroke-opacity=".4" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/><path d="'+area+'" fill="'+color+'" fill-opacity=".09"/><path d="'+line+'" fill="none" stroke="'+color+'" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="'+x(last.t+300).toFixed(2)+'" cy="'+y(last.v).toFixed(2)+'" r="2.6" fill="'+color+'"/></svg>'+priceAxis+'</span><span class="pgi-mini-axis"><span>'+esc(clock(first.t*1000))+'</span><span>5 min</span><span>'+esc(clock(record.lastEnd))+'</span></span><span class="pgi-mini-last"><span>Dernier prix du graphique</span><b>'+esc(prices.last)+'</b></span><span class="pgi-mini-meta" title="'+esc(desc)+'">'+esc(status+" · "+date+(state==="CLOSED"?"":" · "+pgiDataAge(age))+(record.failed?" · actualisation indisponible":""))+'</span><span class="pgi-mini-source">'+esc(record.source)+' · Paris</span>';
+}
+function pgiMiniSparkSVGLight(record,state="",now=Date.now(),symbol="",compact=false){
  const bars=record?.bars;if(!bars||bars.length<2)return '<span class="pgi-mini-placeholder">Historique indisponible</span>';
  const first=bars[0],last=bars.at(-1),change=(last.v/first.open-1)*100;if(!Number.isFinite(change))return '<span class="pgi-mini-placeholder">Historique indisponible</span>';
  const color=change>=.005?"#196343":change<=-.005?"#a92b40":"#315a66",vals=bars.flatMap(b=>[b.open,b.v]),lo=Math.min(...vals),hi=Math.max(...vals),range=hi-lo,duration=last.t+300-first.t;
@@ -1708,7 +2461,11 @@ function pgiMiniSparkPump(){
  if(_miniSparkCache.size>100){const protectedKeys=new Set(candidates.map(el=>pgiMiniSparkKey(el.dataset.miniSymbol)));for(const [key] of [..._miniSparkCache].sort((a,b)=>(a[1].fetchedAt||0)-(b[1].fetchedAt||0))){if(_miniSparkCache.size<=100)break;if(!protectedKeys.has(key)&&!_miniSparkFlight.has(key))_miniSparkCache.delete(key);}}
 }
 
-function showScreen(name){
+let pgiThemeMode="dark",pgiThemeContext=null;
+function pgiUsesDarkTheme(){return pgiThemeContext!==null?pgiThemeContext==="dark":pgiThemeMode==="dark"}
+function pgiDarkOpportunityColor(n){return n>0?"#00ff88":n<0?"#ff3b6b":"#a8b8d8"}
+function pgiSetPageTheme(name){const mode=name==="home"||!name?"dark":"light";pgiThemeMode=mode;document.querySelectorAll("style[data-pgi-theme]").forEach(s=>s.media=s.dataset.pgiTheme===mode?"all":"not all");const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=mode==="dark"?"#0a1020":"#fffdf6";try{_miniSVGCache.clear()}catch{}}
+function showScreen(name){if(!Object.hasOwn(SCREENS_MAP,name))name="home";pgiSetPageTheme(name);
   Object.values(SCREENS_MAP).forEach(id=>{const el=document.getElementById(id); if(el) el.classList.remove("active");});
   const target=document.getElementById(SCREENS_MAP[name]||SCREENS_MAP.home);
   if(target){ target.classList.add("active"); window.scrollTo(0,0); }
@@ -1745,7 +2502,7 @@ function makeClock80s(c){
   const ticks=[];
   for(let i=0;i<60;i++){
     const a=i*6-90,rad=a*Math.PI/180;
-    const isMaj=(i%5===0),r1=isMaj?31:34,r2=38,sw=isMaj?2.2:0.9,col=isMaj?"#222":"#4a4031";
+    const isMaj=(i%5===0),r1=isMaj?31:34,r2=38,sw=isMaj?2.2:0.9,col=isMaj?"#222":"#999";
     const x1=(44+r1*Math.cos(rad)).toFixed(2),y1=(44+r1*Math.sin(rad)).toFixed(2);
     const x2=(44+r2*Math.cos(rad)).toFixed(2),y2=(44+r2*Math.sin(rad)).toFixed(2);
     ticks.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${sw}" stroke-linecap="round"/>`);
@@ -1786,9 +2543,9 @@ function makeClock80s(c){
     <span class="clock-time-digital" id="ct-${id}">--:--:--</span>
     <span class="clock-status" id="cs-${id}">—</span>
     <span class="clock-count" id="cc-${id}"></span>
-    <div style="width:100%;text-align:center;border-top:1px solid #d5ccba;padding-top:5px;margin-top:4px">
-      <div style="font-size:8px;color:#315a66;font-weight:700;letter-spacing:.8px;text-transform:uppercase">${c.idxLabel||""}</div>
-      <div style="font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:700;color:#302b24;margin-top:2px;line-height:1" id="ci-p-${id}">—</div>
+    <div style="width:100%;text-align:center;border-top:1px solid rgba(255,255,255,.08);padding-top:5px;margin-top:4px">
+      <div style="font-size:8px;color:#6b7a99;font-weight:700;letter-spacing:.8px;text-transform:uppercase">${c.idxLabel||""}</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:700;color:#e8eefc;margin-top:2px;line-height:1" id="ci-p-${id}">—</div>
       <div style="font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;margin-top:2px" id="ci-c-${id}">—</div>
     </div>
   </div>`;
@@ -1805,11 +2562,11 @@ async function loadClockIndexes(){
   for(const c of CLOCKS_DATA){
    const q=_clockQuotes.get(c.idx),pEl=document.getElementById("ci-p-"+c.id),cEl=document.getElementById("ci-c-"+c.id);
    if(!pEl||!cEl)continue;
-   if(!q||!Number.isFinite(+q.regularMarketPrice)||+q.regularMarketPrice<=0){pEl.textContent="—";cEl.textContent="Indisponible";cEl.style.color="#315a66";continue;}
+   if(!q||!Number.isFinite(+q.regularMarketPrice)||+q.regularMarketPrice<=0){pEl.textContent="—";cEl.textContent="Indisponible";cEl.style.color="#6b7a99";continue;}
    pEl.textContent=Number(q.regularMarketPrice).toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2});
    const pct=q.regularMarketChangePercent==null?null:Number(q.regularMarketChangePercent);
    cEl.textContent=Number.isFinite(pct)?cpct(pct):"Variation —";
-   cEl.style.color=!Number.isFinite(pct)||pct===0?"#315a66":pct>0?"#196343":"#a92b40";
+   cEl.style.color=!Number.isFinite(pct)||pct===0?"#6b7a99":pct>0?"#00ff88":"#ff3b6b";
    const stamp=Number(q.regularMarketTime);
    const desc=stamp>0?new Date(stamp*1000).toLocaleString("fr-FR",{timeZone:"Europe/Paris"}):"heure non confirmée";
    pEl.title=(q.quoteSource||"Source non confirmée")+" · "+desc;
@@ -2084,7 +2841,7 @@ function displayHomeNews(list,articles){
   for(const el of list.querySelectorAll("[data-news-age]"))el.textContent=timeAgo(articles[Number(el.dataset.newsAge)].pub);
   startNewsAutoScroll();return;
  }
- const html=articles.map((a,i)=>{const risk=Number(a.riskScore),dc=risk>=65?"#a92b40":risk>=35?"#79591b":"#315a66";return `<div class="news-item" data-news-index="${i}"><div class="news-item-icon">${newsIcon(a.title)}</div><div class="news-item-body"><div class="news-item-title">${esc(a.displayTitle||"Traduction française en cours…")}</div><div style="display:flex;align-items:center;gap:5px;margin-top:2px"><span style="font-size:9.5px;color:#315a66">${esc(a.source||"")} · <span data-news-age="${i}">${esc(timeAgo(a.pub))}</span></span><span style="font-size:9px;font-weight:800;color:${dc}">${Number.isFinite(risk)?"Risque "+risk+"/100":"Risque —"}</span></div></div><div class="news-item-arrow">›</div></div>`;}).join("");
+ const html=articles.map((a,i)=>{const risk=Number(a.riskScore),dc=risk>=65?"#ff3b6b":risk>=35?"#fff200":"#a8b8d8";return `<div class="news-item" data-news-index="${i}"><div class="news-item-icon">${newsIcon(a.title)}</div><div class="news-item-body"><div class="news-item-title">${esc(a.displayTitle||"Traduction française en cours…")}</div><div style="display:flex;align-items:center;gap:5px;margin-top:2px"><span style="font-size:9.5px;color:#6b7a99">${esc(a.source||"")} · <span data-news-age="${i}">${esc(timeAgo(a.pub))}</span></span><span style="font-size:9px;font-weight:800;color:${dc}">${Number.isFinite(risk)?"Risque "+risk+"/100":"Risque —"}</span></div></div><div class="news-item-arrow">›</div></div>`;}).join("");
  installNewsRows(list,articles,html,signature);
  list._newsArticles=articles;
 }
@@ -3364,7 +4121,15 @@ function flashDetails(o,now=Date.now()){
 function dismissOpportunityFlash(){
  clearInterval(_flashClock);_flashClock=null;document.getElementById("pgiOpportunityFlash")?.remove();
 }
-function expireOpportunityFlash(box){
+function expireOpportunityFlash(...args){return (pgiUsesDarkTheme()?expireOpportunityFlashDark:expireOpportunityFlashLight)(...args)}
+function expireOpportunityFlashDark(box){
+ if(!box||!box.isConnected||box.dataset.expired==="1")return;
+ box.dataset.expired="1";box.removeAttribute("data-pgi-expiry");box.style.borderColor="#fff200";
+ const status=box.querySelector("[data-flash-status]");if(status){status.textContent="EXPIRÉ — ne pas utiliser ces niveaux sans nouvelle vérification.";status.style.color="#fff200";}
+ const live=box.querySelector("[data-flash-timeleft]");if(live)live.textContent="Cotation à renouveler";
+ clearInterval(_flashClock);_flashClock=null;
+}
+function expireOpportunityFlashLight(box){
  if(!box||!box.isConnected||box.dataset.expired==="1")return;
  box.dataset.expired="1";box.removeAttribute("data-pgi-expiry");box.style.borderColor="#79591b";
  const status=box.querySelector("[data-flash-status]");if(status){status.textContent="EXPIRÉ — ne pas utiliser ces niveaux sans nouvelle vérification.";status.style.color="#79591b";}
@@ -3568,7 +4333,16 @@ async function runScanPro(automatic=false){
   }finally{_scannerBusy=false;renderAutoScanner();if(_scannerPending&&_scanMode==="auto"&&!document.hidden&&document.getElementById("scannerScreen")?.classList.contains("active")){setTimeout(()=>runScanPro(true),0);}}
 }
 
-function openTradingPlan(o){
+function openTradingPlan(...args){return (pgiUsesDarkTheme()?openTradingPlanDark:openTradingPlanLight)(...args)}
+function openTradingPlanDark(o){
+ const p=tradingPlan(o);if(!p){showScreen("scanner");runScanPro();return;}
+ document.getElementById("pgiPlanDetail")?.remove();
+ const box=document.createElement("aside");box.id="pgiPlanDetail";box.dataset.pgiExpiry=String(p.entryUntil);if(o.sharedPlan){box.dataset.pgiShared="1";box.dataset.pgiScope=p.confirmedScope||"";box.dataset.pgiSymbol=p.symbol;box.dataset.pgiQuote=String(p.quoteAt);}box.setAttribute("role","dialog");box.setAttribute("aria-label","Plan de trading");
+ box.style.cssText="position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:10002;width:calc(100% - 24px);max-width:500px;max-height:calc(100dvh - 28px);overflow-y:auto;background:#0a1020;border:1px solid "+(p.direction==="ACHAT"?"#00ff88":"#ff3b6b")+";border-radius:14px;padding:14px;color:#e8eefc;box-sizing:border-box";
+ box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><b>'+esc(p.name)+' · '+esc(p.direction==="ACHAT"?"ACHAT":"VENTE / SHORT")+'</b><button class="btn" data-close>Fermer</button></div>'+pgiMiniSparkMarkup(p.symbol,o.q?.marketState,"detail")+tradingPlanHTML(p)+'<div class="small">Cotation : '+esc(flashDate(p.quoteAt))+' · '+esc(p.source)+'</div><div style="font-size:11px;line-height:1.5;margin:8px 0">'+(o.raisons||[]).slice(0,12).map(r=>'<div>› '+esc(r)+'</div>').join("")+'</div><button class="btn btn-cyan btn-block" data-analysis>Calculer le risque et actualiser</button>';
+ if(o.journalUnavailable||p.journalUnavailable){const note=document.createElement("div");note.style.cssText="color:#fff200;font-size:12px;padding:8px";note.textContent="Analyse non journalisée : quota D1 atteint. Aucune allocation réelle.";box.prepend(note);}box.querySelector("[data-close]").onclick=()=>box.remove();box.querySelector("[data-analysis]").onclick=()=>{box.remove();document.getElementById("anSymbolText").value=p.symbol;showScreen("analyse");runAnalyze();};document.body.appendChild(box);
+}
+function openTradingPlanLight(o){
  const p=tradingPlan(o);if(!p){showScreen("scanner");runScanPro();return;}
  document.getElementById("pgiPlanDetail")?.remove();
  const box=document.createElement("aside");box.id="pgiPlanDetail";box.dataset.pgiExpiry=String(p.entryUntil);if(o.sharedPlan){box.dataset.pgiShared="1";box.dataset.pgiScope=p.confirmedScope||"";box.dataset.pgiSymbol=p.symbol;box.dataset.pgiQuote=String(p.quoteAt);}box.setAttribute("role","dialog");box.setAttribute("aria-label","Plan de trading");
@@ -3600,7 +4374,7 @@ function opportunityDayChange(o){
  return reason?Number(reason.slice("Variation observée : ".length,-1)):null;
 }
 function opportunityChangeLabel(n){return Number.isFinite(n)?(n>0?"+":n<0?"−":"")+Math.abs(n).toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2})+" %":"—";}
-function opportunityChangeColor(n){return n>0?"#196343":n<0?"#a92b40":"#315a66";}
+function opportunityChangeColor(n){return pgiUsesDarkTheme()?pgiDarkOpportunityColor(n):n>0?"#196343":n<0?"#a92b40":"#315a66";}
 function opportunityReason(o,p=tradingPlan(o)){
  if(!p||!["ACHAT","VENTE"].includes(p.direction))return "";
  const buy=p.direction==="ACHAT",sign=buy?1:-1;
@@ -3692,7 +4466,68 @@ function pgiScanSessionMarkup(o){
  const note=Number.isFinite(pct)&&at?"Référence journalière du fournisseur · "+planTime(at)+" Paris"+(source?" · "+source:""):"Variation de séance non disponible";
  return '<div class="pgi-scan-session" title="'+esc(note)+'"><span>Variation séance (jour)</span><b style="color:'+opportunityChangeColor(pct)+'">'+esc(opportunityChangeLabel(pct))+'</b><small>'+esc(note)+'</small></div>';
 }
-function renderOppPro(o){
+function renderOppPro(...args){return (pgiUsesDarkTheme()?renderOppProDark:renderOppProLight)(...args)}
+function renderOppProDark(o){
+  const p=o.observation?null:tradingPlan(o),dir=p?o.direction:"ATTENTE";
+  const dirLabel=dir==="ATTENTE"?"ATTENTE":(dir==="VENTE"?"VENTE / SHORT":dir);
+  const up = dir==="ACHAT";
+  const down = dir==="VENTE";
+  const dc = up?"#00ff88":down?"#ff3b6b":"#fff200";
+  const cls = up?"buy":down?"sell":"wait";
+  const cardKind=p?(o.benter?"scan-benter":"scan-classic"):"scan-observation";
+  const cardTime=p?.quoteAt||(Number.isFinite(Number(o.q?.regularMarketTime))?Number(o.q.regularMarketTime)*1000:null);
+  const dayChange=opportunityDayChange(o);
+  return `<div class="opp-pro-card ${cls} ${cardKind}" ${dir!=="ATTENTE"&&p?`data-pgi-expiry="${p.entryUntil}"`:""}>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
+      <div>
+        <div style="font-size:13.5px;font-weight:800;color:#e8eefc">${esc(o.name)}</div>
+        <div style="font-size:10px;color:#6b7a99;margin-top:1px">${esc(o.symbol)} · ${esc(o.category||"")} ${o.benter?" · BENTER J+1":""}</div>
+        <div style="font-size:10px;color:#a8b8d8;margin-top:3px">${cardTime&&cardTime>0?esc(flashDate(cardTime)):"Cotation non horodatée"}</div>
+      </div>
+      <div style="text-align:right;flex-shrink:0">
+        <div style="font-size:20px;font-weight:800;color:${dc};font-family:'JetBrains Mono',monospace;text-shadow:0 0 10px ${dc};overflow-wrap:anywhere;max-width:180px">${dirLabel}</div>${dir==="ATTENTE"?`<div style="font-size:10px;color:#fff200">PAS D’ORDRE CONFIRMÉ</div>`:""}
+        ${p?`<div style="font-size:10px;font-weight:700;color:#a8b8d8;white-space:normal;max-width:180px">${esc(opportunityConfidence())}</div>`:""}
+      </div>
+    </div>
+    ${pgiMiniSparkMarkup(o.symbol,o.q?.marketState)}
+    ${pgiScanSessionMarkup(o)}
+    ${p&&(o.journalUnavailable||p.journalUnavailable)?`<div style="font-size:10px;font-weight:800;color:#fff200;margin:4px 0">ANALYSE NON JOURNALISÉE · PAS D’ORDRE</div>`:""}
+    ${p?`<div style="font-size:11px;line-height:1.45;color:#dce7f8;margin:0 0 9px;overflow-wrap:anywhere"><b style="color:${dc}">Pourquoi ?</b> ${esc(opportunityReason(o,p))}</div>`:""}
+    <div class="scan-card-values" style="display:grid;gap:5px;margin-bottom:10px">
+      <div style="text-align:center;padding:7px 4px;background:rgba(255,255,255,.03);border-radius:8px">
+        <div style="font-size:8.5px;color:#6b7a99;margin-bottom:2px">${o.sharedPlan?"COURS DE RÉF.":"PRIX"}</div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:#e8eefc">${planPrice(o.sharedPlan?p?.entry:o.price,p||o)}</div>
+      </div>
+      <div style="text-align:center;padding:7px 4px;background:rgba(255,255,255,.03);border-radius:8px">
+        <div class="entry-metallic-gold" style="font-size:8.5px;font-weight:800;margin-bottom:2px">ENTRÉE</div>
+        <div class="entry-metallic-gold" style="font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:800">${planPrice(o.entry,p||o)}</div>
+      </div>
+      <div style="text-align:center;padding:7px 4px;background:rgba(0,255,136,.06);border-radius:8px">
+        <div style="font-size:8.5px;color:#00ff88;margin-bottom:2px">OBJECTIF</div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:#00ff88">${planPrice(o.target,p||o)}</div>
+      </div>
+      <div style="text-align:center;padding:7px 4px;background:rgba(255,59,107,.06);border-radius:8px">
+        <div style="font-size:8.5px;color:#ff3b6b;margin-bottom:2px">STOP</div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:#ff3b6b">${planPrice(o.stop,p||o)}</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+      <span style="font-size:10px;color:#6b7a99">RSI: <span style="font-weight:700;color:${o.rsi!=null&&o.rsi>70?"#ff3b6b":o.rsi!=null&&o.rsi<30?"#00ff88":"#a8b8d8"}">${o.rsi==null?"—":o.rsi.toFixed(0)}</span></span>
+      <span style="font-size:10px;color:#6b7a99">Vol: <span style="font-weight:700;color:#a8b8d8">${o.volRatio==null?"—":o.volRatio.toFixed(1)+"x"}</span></span>
+      <span style="font-size:10px;color:#6b7a99">R/R: <span style="font-weight:700;color:#c084fc">${o.rr}</span></span>
+    </div>
+    ${tradingPlanHTML(p)}
+    <div style="display:flex;flex-direction:column;gap:3px">
+      ${(o.raisons||[]).slice(0,9).map(r=>`<div style="display:flex;gap:6px;font-size:11px;color:#a8b8d8;padding:4px 7px;background:rgba(255,255,255,.022);border-radius:6px;border-left:2px solid ${dc}66"><span style="color:${dc};flex-shrink:0">›</span>${esc(r)}</div>`).join("")}
+    </div>
+    <div style="margin-top:8px;display:flex;gap:6px">
+      <button onclick="document.getElementById('chartSymbolInput').value='${esc(o.symbol)}';showScreen('charts')" class="btn btn-cyan" style="padding:5px 10px;font-size:10.5px;flex:1">📈 Graphique</button>
+      <button onclick="document.getElementById('anSymbolText').value='${esc(o.name)}';showScreen('analyse');runAnalyze()" class="btn btn-purple" style="padding:5px 10px;font-size:10.5px;flex:1">🎯 Analyser en détail</button>
+    </div>
+    ${financialCardChatButton(o,p)}
+  </div>`;
+}
+function renderOppProLight(o){
   const p=o.observation?null:tradingPlan(o),dir=p?o.direction:"ATTENTE";
   const dirLabel=dir==="ATTENTE"?"ATTENTE":(dir==="VENTE"?"VENTE / SHORT":dir);
   const up = dir==="ACHAT";
@@ -3753,7 +4588,19 @@ function renderOppPro(o){
   </div>`;
 }
 
-function renderOppProSmall(o){
+function renderOppProSmall(...args){return (pgiUsesDarkTheme()?renderOppProSmallDark:renderOppProSmallLight)(...args)}
+function renderOppProSmallDark(o){
+  const dc = o.direction==="ACHAT"?"#00ff88":o.direction==="VENTE"?"#ff3b6b":"#fff200";
+  return `<div class="pgi-small-opportunity-row" style="display:flex;align-items:center;gap:8px;padding:8px 11px;background:rgba(255,255,255,.022);border:1px solid #1c2d48;border-radius:9px;margin-bottom:5px">
+    <div style="flex:1"><span style="font-size:11.5px;font-weight:700;color:#e8eefc">${esc(o.name)}</span><span style="font-size:9.5px;color:#6b7a99;margin-left:5px">${esc(o.category)}</span></div>
+    <div style="font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:#a8b8d8">${money(o.price)}</div>
+    <span style="font-size:10px;font-weight:800;color:${o.pct>=0?"#00ff88":"#ff3b6b"}">${cpct(o.pct)}</span>
+    <span style="font-size:9.5px;font-weight:800;color:${dc};background:${dc}18;border:1px solid ${dc}44;border-radius:5px;padding:2px 6px;font-family:'JetBrains Mono',monospace">${o.direction} ${o.prob}/100</span>
+    ${pgiMiniSparkMarkup(o.symbol,o.q?.marketState)}
+    ${pgiScanSessionMarkup(o)}
+  </div>`;
+}
+function renderOppProSmallLight(o){
   const dc = o.direction==="ACHAT"?"#196343":o.direction==="VENTE"?"#a92b40":"#79591b";
   return `<div class="pgi-small-opportunity-row" style="display:flex;align-items:center;gap:8px;padding:8px 11px;background:rgba(110,90,54,0.045);border:1px solid #a9bab6;border-radius:9px;margin-bottom:5px">
     <div style="flex:1"><span style="font-size:11.5px;font-weight:700;color:#302b24">${esc(o.name)}</span><span style="font-size:9.5px;color:#315a66;margin-left:5px">${esc(o.category)}</span></div>
@@ -3877,16 +4724,16 @@ function showCoursConfig(){
   const current = getCoursSymbols().map(m=>m.n+"="+m.s).join("\n");
   const modal = document.createElement("div");
   modal.id = "coursModal";
-  modal.style.cssText = "position:fixed;inset:0;background:#fffdf6;z-index:9999;display:flex;align-items:center;justify-content:center;padding:18px";
+  modal.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9999;display:flex;align-items:center;justify-content:center;padding:18px";
   modal.innerHTML = `
-    <div style="background:#f8f3e8;border:1.5px solid #a9bab6;border-radius:16px;padding:18px;width:100%;max-width:390px;box-shadow:0 0 28px rgba(77,59,32,.12)">
-      <h3 style="font-family:Montserrat,sans-serif;font-size:14px;font-weight:800;color:#302b24;margin-bottom:5px">📊 Configurer les Cours</h3>
-      <p style="font-size:10.5px;color:#315a66;margin-bottom:11px">Format : <code style="color:#315a66">NOM=SYMBOLE</code> — une ligne par instrument<br>Forex: EURUSD=X | Matières: GC=F NG=F CL=F PA=F</p>
-      <textarea id="coursConfigInput" style="width:100%;height:220px;background:#fffdf6;color:#302b24;border:1px solid #a9bab6;border-radius:9px;padding:9px;font-size:11px;font-family:'JetBrains Mono',monospace;resize:vertical">${esc(current)}</textarea>
+    <div style="background:#0a1020;border:1.5px solid #00d4ff;border-radius:16px;padding:18px;width:100%;max-width:390px;box-shadow:0 0 28px rgba(0,212,255,.18)">
+      <h3 style="font-family:Montserrat,sans-serif;font-size:14px;font-weight:800;color:#e8eefc;margin-bottom:5px">📊 Configurer les Cours</h3>
+      <p style="font-size:10.5px;color:#6b7a99;margin-bottom:11px">Format : <code style="color:#00d4ff">NOM=SYMBOLE</code> — une ligne par instrument<br>Forex: EURUSD=X | Matières: GC=F NG=F CL=F PA=F</p>
+      <textarea id="coursConfigInput" style="width:100%;height:220px;background:#060810;color:#e8eefc;border:1px solid #1c2d48;border-radius:9px;padding:9px;font-size:11px;font-family:'JetBrains Mono',monospace;resize:vertical">${esc(current)}</textarea>
       <div style="display:flex;gap:7px;margin-top:11px">
-        <button onclick="applyCoursConfig()" style="flex:1;background:#edf2ed;border:1px solid #a9bab6;border-radius:9px;color:#315a66;padding:10px;font-family:Montserrat,sans-serif;font-weight:700;font-size:12px;cursor:pointer">✓ Appliquer</button>
-        <button onclick="resetCoursConfig()" style="background:rgba(110,90,54,0.045);border:1px solid #a9bab6;border-radius:9px;color:#315a66;padding:10px 13px;font-size:11px;cursor:pointer">Reset</button>
-        <button onclick="document.getElementById('coursModal').remove()" style="background:rgba(249,233,233,0.72);border:1px solid #d5a2a3;border-radius:9px;color:#a92b40;padding:10px 13px;font-size:11px;cursor:pointer">✕</button>
+        <button onclick="applyCoursConfig()" style="flex:1;background:rgba(0,212,255,.14);border:1px solid rgba(0,212,255,.48);border-radius:9px;color:#00d4ff;padding:10px;font-family:Montserrat,sans-serif;font-weight:700;font-size:12px;cursor:pointer">✓ Appliquer</button>
+        <button onclick="resetCoursConfig()" style="background:rgba(255,255,255,.04);border:1px solid #1c2d48;border-radius:9px;color:#6b7a99;padding:10px 13px;font-size:11px;cursor:pointer">Reset</button>
+        <button onclick="document.getElementById('coursModal').remove()" style="background:rgba(255,59,107,.1);border:1px solid rgba(255,59,107,.28);border-radius:9px;color:#ff3b6b;padding:10px 13px;font-size:11px;cursor:pointer">✕</button>
       </div>
     </div>`;
   document.body.appendChild(modal);
@@ -3981,11 +4828,11 @@ async function loadCoursBand(force=false){
   const items=markets.map(m=>{
    const q=pgiLatestDisplayQuote(m.s.toUpperCase(),map.get(m.s.toUpperCase()),_pgiRadarQuotes.get(m.s.toUpperCase()),_quoteCache.get(m.s.toUpperCase())?.q),price=Number(q?.regularMarketPrice),pct=q?.regularMarketChangePercent==null?null:Number(q.regularMarketChangePercent),has=Number.isFinite(price)&&price>0;
    const quality=has?quoteQuality(q):null,validPct=Number.isFinite(pct);
-   const dc=!validPct||pct===0?"#315a66":pct>0?"#196343":"#a92b40";
+   const dc=!validPct||pct===0?"#6b7a99":pct>0?"#00ff88":"#ff3b6b";
    const fmt=has?planPrice(price,{symbol:m.s}):"—";
    const state=!has?"INDISP.":quality.ok?"RÉCENT":q.marketState==="CLOSED"?"CLÔTURE":pgiQuoteDisplayStatus(q).label;
    const stamp=Number(q?.regularMarketTime),at=stamp>0?new Date(stamp*1000).toLocaleString("fr-FR",{timeZone:"Europe/Paris"}):"heure non confirmée";
-   return `<div class="opp-item" data-cours-symbol="${esc(m.s)}" title="${esc((q?.quoteSource||"Source non confirmée")+" · "+at)}" style="cursor:pointer"><span class="pgi-ticker-name">${esc(m.n)}</span><span class="pgi-ticker-price">${fmt}</span><span class="pgi-ticker-change" style="color:${dc}">${validPct?cpct(pct):"—"}</span><span class="pgi-ticker-state" style="color:${quality?.ok?"#196343":"#4a4031"}">${state}</span>${pgiMiniSparkMarkup(m.s,q?.marketState,"ticker")}</div>`;
+   return `<div class="opp-item" data-cours-symbol="${esc(m.s)}" title="${esc((q?.quoteSource||"Source non confirmée")+" · "+at)}" style="cursor:pointer"><span class="pgi-ticker-name">${esc(m.n)}</span><span class="pgi-ticker-price">${fmt}</span><span class="pgi-ticker-change" style="color:${dc}">${validPct?cpct(pct):"—"}</span><span class="pgi-ticker-state" style="color:${quality?.ok?"#00ff88":"#b9c3cf"}">${state}</span>${pgiMiniSparkMarkup(m.s,q?.marketState,"ticker")}</div>`;
   });
   const track=document.getElementById("oppBandTrack"),left=track?.scrollLeft||0;
   const html=items.join("");if(inner._coursHTML!==html){inner._coursHTML=html;pgiKeepGraphNodes(inner,html?html+html:'<div class="opp-loading">Cours indisponibles</div>');}
@@ -4013,16 +4860,16 @@ function showSignauxConfig(){
   const current = getBandMarkets().map(m=>m.n+"="+m.s).join("\n");
   const modal = document.createElement("div");
   modal.id = "signauxModal";
-  modal.style.cssText = "position:fixed;inset:0;background:#fffdf6;z-index:9999;display:flex;align-items:center;justify-content:center;padding:18px";
+  modal.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9999;display:flex;align-items:center;justify-content:center;padding:18px";
   modal.innerHTML = `
-    <div style="background:#f8f3e8;border:1.5px solid #8ab59a;border-radius:16px;padding:18px;width:100%;max-width:390px;box-shadow:0 0 28px rgba(77,59,32,.12)">
-      <h3 style="font-family:Montserrat,sans-serif;font-size:14px;font-weight:800;color:#302b24;margin-bottom:5px">⚡ Configurer le Smart Bar</h3>
-      <p style="font-size:10.5px;color:#315a66;margin-bottom:11px">Format : <code style="color:#196343">NOM=SYMBOLE</code> — une ligne par instrument<br>Ex: Gaz Naturel=NG=F | Or=GC=F | Bitcoin=BTC-USD</p>
-      <textarea id="signauxConfigInput" style="width:100%;height:220px;background:#fffdf6;color:#302b24;border:1px solid #a9bab6;border-radius:9px;padding:9px;font-size:11px;font-family:'JetBrains Mono',monospace;resize:vertical">${esc(current)}</textarea>
+    <div style="background:#0a1020;border:1.5px solid #00ff88;border-radius:16px;padding:18px;width:100%;max-width:390px;box-shadow:0 0 28px rgba(0,255,136,.18)">
+      <h3 style="font-family:Montserrat,sans-serif;font-size:14px;font-weight:800;color:#e8eefc;margin-bottom:5px">⚡ Configurer le Smart Bar</h3>
+      <p style="font-size:10.5px;color:#6b7a99;margin-bottom:11px">Format : <code style="color:#00ff88">NOM=SYMBOLE</code> — une ligne par instrument<br>Ex: Gaz Naturel=NG=F | Or=GC=F | Bitcoin=BTC-USD</p>
+      <textarea id="signauxConfigInput" style="width:100%;height:220px;background:#060810;color:#e8eefc;border:1px solid #1c2d48;border-radius:9px;padding:9px;font-size:11px;font-family:'JetBrains Mono',monospace;resize:vertical">${esc(current)}</textarea>
       <div style="display:flex;gap:7px;margin-top:11px">
-        <button onclick="applySignauxConfig()" style="flex:1;background:#e5f2e7;border:1px solid #8ab59a;border-radius:9px;color:#196343;padding:10px;font-family:Montserrat,sans-serif;font-weight:700;font-size:12px;cursor:pointer">✓ Appliquer</button>
-        <button onclick="resetSignauxConfig()" style="background:rgba(110,90,54,0.045);border:1px solid #a9bab6;border-radius:9px;color:#315a66;padding:10px 13px;font-size:11px;cursor:pointer">Reset</button>
-        <button onclick="document.getElementById('signauxModal').remove()" style="background:rgba(249,233,233,0.72);border:1px solid #d5a2a3;border-radius:9px;color:#a92b40;padding:10px 13px;font-size:11px;cursor:pointer">✕</button>
+        <button onclick="applySignauxConfig()" style="flex:1;background:rgba(0,255,136,.14);border:1px solid rgba(0,255,136,.48);border-radius:9px;color:#00ff88;padding:10px;font-family:Montserrat,sans-serif;font-weight:700;font-size:12px;cursor:pointer">✓ Appliquer</button>
+        <button onclick="resetSignauxConfig()" style="background:rgba(255,255,255,.04);border:1px solid #1c2d48;border-radius:9px;color:#6b7a99;padding:10px 13px;font-size:11px;cursor:pointer">Reset</button>
+        <button onclick="document.getElementById('signauxModal').remove()" style="background:rgba(255,59,107,.1);border:1px solid rgba(255,59,107,.28);border-radius:9px;color:#ff3b6b;padding:10px 13px;font-size:11px;cursor:pointer">✕</button>
       </div>
     </div>`;
   document.body.appendChild(modal);
@@ -4076,7 +4923,7 @@ async function syncServerHomePlans(){
   _homeLastServerSync=Date.now();
   _serverHomePlans.clear();for(const [s,x] of next)_serverHomePlans.set(s,x);
   for(const [s,x] of _liveHomePlans){const p=tradingPlan(x);if(!p||(d.journalAvailable!==false&&!next.has(s)&&p.confirmedAt<Math.min(d.asOf,started)-5000))_liveHomePlans.delete(s);}
-  const dialog=document.getElementById("pgiPlanDetail");if(dialog?.dataset.pgiShared==="1"&&dialog.dataset.pgiScope==="home"){const latest=next.get(dialog.dataset.pgiSymbol);if(!latest||String(latest.sharedPlan.quoteAt)!==dialog.dataset.pgiQuote){dialog.removeAttribute("data-pgi-expiry");dialog.innerHTML='<div style="color:#79591b">Signal retiré ou remplacé. Nouvelle validation nécessaire.</div><button class="btn" data-close>Fermer</button>';dialog.querySelector("[data-close]").onclick=()=>dialog.remove();}}
+  const dialog=document.getElementById("pgiPlanDetail");if(dialog?.dataset.pgiShared==="1"&&dialog.dataset.pgiScope==="home"){const latest=next.get(dialog.dataset.pgiSymbol);if(!latest||String(latest.sharedPlan.quoteAt)!==dialog.dataset.pgiQuote){dialog.removeAttribute("data-pgi-expiry");dialog.innerHTML='<div style="color:#fff200">Signal retiré ou remplacé. Nouvelle validation nécessaire.</div><button class="btn" data-close>Fermer</button>';dialog.querySelector("[data-close]").onclick=()=>dialog.remove();}}
   _serverSignalErrors=0;_homeJournalUnavailable=d.journalAvailable===false;_serverSignalStatus=(_homeJournalUnavailable?"Quota D1 atteint · analyses non journalisées : ":"Accueil autonome : ")+next.size+" signal(aux) serveur · "+planTime(d.asOf);
  }catch(e){_serverSignalErrors++;_serverSignalStatus="Journal central : synchronisation indisponible";}
  finally{_serverSignalFlight=null;const plans=validHomePlans();const interval=_serverSignalErrors?Math.min(120000,10000*_serverSignalErrors):qualityOpportunityOrder(plans).length<3?10000:15000;_serverSignalTimer=setTimeout(syncServerHomePlans,interval);safeHomeRender(plans,_homeDiagnostic);pgiFlushImmediateOpportunities();}})();
@@ -4173,7 +5020,8 @@ function qualityOpportunityOrder(items,now=Date.now()){
  return items.map(o=>({o,e:opportunityEconomics(o,now)})).filter(x=>x.e).sort((a,b)=>b.e.risk.stressRR-a.e.risk.stressRR||b.e.risk.netRR-a.e.risk.netRR||b.o.prob-a.o.prob||b.e.p.quoteAt-a.e.p.quoteAt||String(a.o.symbol).localeCompare(String(b.o.symbol))).map(x=>x.o);
 }
 
-function renderAutoScanner(){
+function renderAutoScanner(){const prev=pgiThemeContext;pgiThemeContext="light";try{return renderAutoScannerLight()}finally{pgiThemeContext=prev}}
+function renderAutoScannerLight(){
  const el=document.getElementById("autoScanLive");if(!el)return;
  const threshold=Math.max(70,parseInt(document.getElementById("scanThreshold")?.value||"70"));
  const allowed=o=>_scannerAllowed?_scannerAllowed.has(o.symbol):_scanMode!=="custom"&&(SCAN_UNIVERSES[_scanFilter]||SCAN_UNIVERSES.all).some(m=>m.s===o.symbol);
@@ -4262,7 +5110,7 @@ function renderHomeCoreCoverage(active,watch,now=Date.now()){
  if(el._signature===signature||now-(el._lastPaint||0)<30000)return;el._signature=signature;el._lastPaint=now;
  const html=rows.map(o=>{
   const q=o.q,pct=q&&typeof q.regularMarketChangePercent==="number"?q.regularMarketChangePercent:null;
-  const color=pct==null?"#315a66":opportunityChangeColor(pct);
+  const color=pct==null?"#a8b8d8":pgiDarkOpportunityColor(pct);
   const title=o.name+(o.symbol.endsWith("=F")?" · futures":"");
   return '<div class="pgi-core-quote"><div class="pgi-core-name">'+esc(title)+'</div><div class="pgi-core-price">'+(q?esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' <small>'+esc(q.currency||"")+'</small>':"—")+'</div><div class="pgi-core-daily"><span>Variation séance</span><b style="color:'+color+'">'+esc(opportunityChangeLabel(pct))+'</b></div>'+pgiMiniSparkMarkup(o.symbol,q?.marketState)+'<div class="pgi-quote-status '+o.status.kind+'"><i aria-hidden="true"></i>'+esc(o.state)+'</div><div class="pgi-core-meta">'+(q?esc(new Intl.DateTimeFormat("fr-FR",{timeZone:"Europe/Paris",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(new Date(o.ts*1000)))+' · Paris<br>Il y a '+esc(o.status.age)+'<br>'+esc(q.quoteSource||"Source inconnue"):'Nouvelle interrogation automatique')+'</div><div class="pgi-core-footer">'+(o.validated?"Plan correspondant disponible":o.visible?"Carte de surveillance disponible":"Surveillance · aucune entrée validée")+'</div>'+(q?financialCardChatButton({symbol:o.symbol,name:o.name,q,price:Number(q.regularMarketPrice)}):"")+'</div>';
  }).join("");
@@ -4302,8 +5150,8 @@ function renderHomeMarketWatch(active){
  if(!chosen.length){el.replaceChildren();return;}
  const html='<div class="pgi-home-heading pgi-heading-watch"><div class="pgi-heading-copy"><h2 class="pgi-heading-title">Marchés à surveiller</h2><p class="pgi-heading-subtitle">Sélection stable 2 min · pistes actuelles, aucune entrée validée</p></div></div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">'+chosen.map(o=>{
  const q=o.q,status=pgiQuoteDisplayStatus(q,now),fresh=quoteQuality(q,now/1000).ok,bias=fresh?o.bias:"NEUTRE";
- const color=bias==="HAUSSIER"?"#196343":bias==="BAISSIER"?"#a92b40":"#315a66";
- return '<div style="border:1px solid '+color+'88;border-radius:12px;padding:9px 5px;text-align:center;background:'+color+'0b;overflow-wrap:anywhere"><div style="font-weight:800;font-size:10px;color:'+color+'">'+(bias==="HAUSSIER"?"HAUSSIER · SURVEILLANCE":bias==="BAISSIER"?"BAISSIER · SURVEILLANCE":"SURVEILLANCE · À REVÉRIFIER")+'</div><div style="font-weight:700;font-size:12px;color:#302b24">'+esc(o.name)+'</div>'+pgiMiniSparkMarkup(o.symbol,q.marketState)+'<div style="font-size:11px;color:#302b24">'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · séance <span style="color:'+opportunityChangeColor(q.regularMarketChangePercent)+'">'+esc(opportunityChangeLabel(q.regularMarketChangePercent))+'</span></div><div class="pgi-quote-status '+status.kind+'">'+esc(status.label)+'</div><div style="font-size:9px;color:#315a66">Cotation '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div><div style="font-size:10px;color:#a92b40">Pourquoi attendre ?</div><div style="font-size:9px;color:#315a66">'+esc(o.reason||"Confirmation technique ou économique en attente") +'</div>'+financialCardChatButton(o)+'</div>';
+ const color=bias==="HAUSSIER"?"#00ff88":bias==="BAISSIER"?"#ff3b6b":"#a8b8d8";
+ return '<div style="border:1px solid '+color+'88;border-radius:12px;padding:9px 5px;text-align:center;background:'+color+'0b;overflow-wrap:anywhere"><div style="font-weight:800;font-size:10px;color:'+color+'">'+(bias==="HAUSSIER"?"HAUSSIER · SURVEILLANCE":bias==="BAISSIER"?"BAISSIER · SURVEILLANCE":"SURVEILLANCE · À REVÉRIFIER")+'</div><div style="font-weight:700;font-size:12px;color:#e8eefc">'+esc(o.name)+'</div>'+pgiMiniSparkMarkup(o.symbol,q.marketState)+'<div style="font-size:11px;color:#e8eefc">'+esc(planPrice(Number(q.regularMarketPrice),{symbol:o.symbol}))+' '+esc(q.currency||"")+' · séance <span style="color:'+pgiDarkOpportunityColor(q.regularMarketChangePercent)+'">'+esc(opportunityChangeLabel(q.regularMarketChangePercent))+'</span></div><div class="pgi-quote-status '+status.kind+'">'+esc(status.label)+'</div><div style="font-size:9px;color:#a8b8d8">Cotation '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div><div style="font-size:10px;color:#d4b68a">Pourquoi attendre ?</div><div style="font-size:9px;color:#a8b8d8">'+esc(o.reason||"Confirmation technique ou économique en attente") +'</div>'+financialCardChatButton(o)+'</div>';
  }).join("")+'</div>';
  pgiKeepGraphNodes(el,html);
 }
@@ -4427,21 +5275,21 @@ function updateSmartBar(signals,diagnostic="Vérification des sources en cours")
  bar._pgiSignalSignature=signature;
  const oldCharts=new Map([...bar.querySelectorAll("[data-mini-symbol]")].map(el=>[el.dataset.miniSymbol,el]));
  bar.innerHTML="";
- if(!pool.length){const status=document.createElement("div");status.className="small";status.dataset.pgiEmpty="1";status.style.cssText="grid-column:1/-1;width:100%;text-align:center;padding:12px 4px;color:#315a66";status.textContent=_homeJournalUnavailable?"Quota journalier D1 atteint · recherche sur cotations récentes · aucun signal admissible actuellement":"Aucun signal d’entrée validé actuellement · recherche classique automatique";bar.appendChild(status);}
+ if(!pool.length){const status=document.createElement("div");status.className="small";status.dataset.pgiEmpty="1";status.style.cssText="grid-column:1/-1;width:100%;text-align:center;padding:12px 4px;color:#a8b8d8";status.textContent=_homeJournalUnavailable?"Quota journalier D1 atteint · recherche sur cotations récentes · aucun signal admissible actuellement":"Aucun signal d’entrée validé actuellement · recherche classique automatique";bar.appendChild(status);}
  for(const x of pool){
   const fresh=x.sharedPlan?!!tradingPlan(x):x.q&&quoteQuality(x.q).ok,active=!!tradingPlan(x)&&x.direction!=="ATTENTE"&&x.prob>=HOME_SIGNAL_THRESHOLD;
-  const bias=x.bias||"NEUTRE",up=x.direction==="ACHAT",down=x.direction==="VENTE",color=up?"#196343":down?"#a92b40":"#315a66";
+  const bias=x.bias||"NEUTRE",up=x.direction==="ACHAT",down=x.direction==="VENTE",color=up?"#00ff88":down?"#ff3b6b":"#a8b8d8";
   const label=active?(x.direction==="ACHAT"?"ACHAT":"VENTE / SHORT"):(bias==="INDISPONIBLE"?"COURS INDISPONIBLE":bias==="NEUTRE"?"NEUTRE":("BIAIS "+bias));
   const btn=document.createElement("button");btn.type="button";btn.dataset.sym=x.symbol;
   const plan=tradingPlan(x);if(!plan)continue;btn.dataset.pgiExpiry=String(plan.entryUntil);
   btn.style.cssText="flex:1;min-width:calc(30% - 5px);max-width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;"+"background:"+color+"0d;border:1px solid "+color+"66;border-radius:14px;padding:10px 6px;cursor:pointer;font-family:inherit;box-shadow:0 0 10px "+color+"20;transition:.15s";
   const compactLabel=active?(x.direction==="ACHAT"?"▲ ACHAT":"▼ VENTE À DÉCOUVERT"):bias==="HAUSSIER"?"BIAIS HAUSSIER":bias==="BAISSIER"?"BIAIS BAISSIER":bias==="INDISPONIBLE"?"INDISP.":"NEUTRE";
-  btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+(up?'#196343':color)+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#302b24;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:10px;font-weight:700;color:#315a66;text-align:center">'+esc(opportunityConfidence())+'</span><div style="width:80%;height:1px;background:rgba(110,90,54,0.08);margin:2px 0"></div><span class="entry-metallic-gold" style="font-size:11px;font-weight:800;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">Zone d’entrée : '+esc(planPrice(plan.entryMin,plan))+' à '+esc(planPrice(plan.entryMax,plan))+' '+esc(plan.currency||"")+'</span><span class="opportunity-metallic-chrome" style="font-size:11px;font-weight:800;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">'+(up?"Sortie : objectif de vente":"Sortie : objectif de rachat")+' : '+esc(planPrice(plan.target,plan))+' '+esc(plan.currency||"")+'</span><span style="font-size:10px;font-weight:700;color:#a92b40;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">Sortie de sécurité (stop) : '+esc(planPrice(plan.stop,plan))+' '+esc(plan.currency||"")+'</span><span style="font-size:9px;color:#315a66;text-align:center;line-height:1.4">Entrée avant '+esc(planTime(plan.entryUntil))+'<br>À défaut de sortie sur prix, limite : '+esc(planTime(plan.exitBy))+' (Paris)</span>';
+  btn.innerHTML='<span style="font-size:10px;font-weight:800;color:'+(up?'#00ff88':color)+';letter-spacing:.6px;line-height:1;text-align:center">'+esc(compactLabel)+'</span><span style="font-size:11.5px;font-weight:700;color:#e8eefc;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span><span style="font-size:10px;font-weight:700;color:#a8b8d8;text-align:center">'+esc(opportunityConfidence())+'</span><div style="width:80%;height:1px;background:rgba(255,255,255,.08);margin:2px 0"></div><span class="entry-metallic-gold" style="font-size:11px;font-weight:800;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">Zone d’entrée : '+esc(planPrice(plan.entryMin,plan))+' à '+esc(planPrice(plan.entryMax,plan))+' '+esc(plan.currency||"")+'</span><span class="opportunity-metallic-chrome" style="font-size:11px;font-weight:800;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">'+(up?"Sortie : objectif de vente":"Sortie : objectif de rachat")+' : '+esc(planPrice(plan.target,plan))+' '+esc(plan.currency||"")+'</span><span style="font-size:10px;font-weight:700;color:#ff3b6b;text-align:center;line-height:1.4;overflow-wrap:anywhere;max-width:100%">Sortie de sécurité (stop) : '+esc(planPrice(plan.stop,plan))+' '+esc(plan.currency||"")+'</span><span style="font-size:9px;color:#a8b8d8;text-align:center;line-height:1.4">Entrée avant '+esc(planTime(plan.entryUntil))+'<br>À défaut de sortie sur prix, limite : '+esc(planTime(plan.exitBy))+' (Paris)</span>';
   const quoteLine=document.createElement("span");quoteLine.className="pgi-home-current";quoteLine.dataset.pgiHomeQuote=x.symbol;quoteLine.innerHTML=pgiHomeQuoteHTML(x,plan);
   btn.insertBefore(quoteLine,btn.children[2]||null);
   const oldChart=oldCharts.get(x.symbol);if(oldChart){if(x.q?.marketState)oldChart.dataset.miniState=x.q.marketState;quoteLine.after(oldChart);}else quoteLine.insertAdjacentHTML("afterend",pgiMiniSparkMarkup(x.symbol,x.q?.marketState));
-  const why=opportunityReason(x,plan);if(why){const line=document.createElement("span");line.style.cssText="font-size:9.5px;line-height:1.35;color:#315a66;text-align:center;max-width:100%;overflow-wrap:anywhere";line.textContent="Pourquoi ? "+why;btn.appendChild(line);}
-  btn.title=(x.raisons||[]).slice(0,6).join(" · ");const clock=document.createElement("span");clock.style.cssText="font-size:9px;color:#315a66;text-align:center";clock.textContent="Accueil indépendant · cotation "+planTime(plan.quoteAt)+" · Paris";btn.appendChild(clock);if(x.journalUnavailable||plan.journalUnavailable){const warning=document.createElement("span");warning.style.cssText="font-size:10px;font-weight:800;color:#79591b;text-align:center";warning.textContent="ANALYSE NON JOURNALISÉE · PAS D’ORDRE";btn.appendChild(warning);}btn.onclick=()=>openTradingPlan(x);
+  const why=opportunityReason(x,plan);if(why){const line=document.createElement("span");line.style.cssText="font-size:9.5px;line-height:1.35;color:#c3d1e8;text-align:center;max-width:100%;overflow-wrap:anywhere";line.textContent="Pourquoi ? "+why;btn.appendChild(line);}
+  btn.title=(x.raisons||[]).slice(0,6).join(" · ");const clock=document.createElement("span");clock.style.cssText="font-size:9px;color:#a8b8d8;text-align:center";clock.textContent="Accueil indépendant · cotation "+planTime(plan.quoteAt)+" · Paris";btn.appendChild(clock);if(x.journalUnavailable||plan.journalUnavailable){const warning=document.createElement("span");warning.style.cssText="font-size:10px;font-weight:800;color:#fff200;text-align:center";warning.textContent="ANALYSE NON JOURNALISÉE · PAS D’ORDRE";btn.appendChild(warning);}btn.onclick=()=>openTradingPlan(x);
   const card=document.createElement("div");card.className="pgi-home-opportunity-card";card.style.cssText=btn.style.cssText;card.dataset.pgiExpiry=btn.dataset.pgiExpiry;delete btn.dataset.pgiExpiry;
   btn.className="pgi-home-plan-button";btn.removeAttribute("style");
   card.appendChild(btn);card.insertAdjacentHTML("beforeend",financialCardChatButton(x,plan));
@@ -4817,8 +5665,8 @@ function fillChatHome(btn){
   if(!inp) return;
   inp.value = msg;
   inp.focus();
-  btn.style.borderColor="#196343";
-  btn.style.color="#196343";
+  btn.style.borderColor="#00ff88";
+  btn.style.color="#00ff88";
   setTimeout(()=>{ btn.style.borderColor=""; btn.style.color=""; }, 1500);
 }
 
@@ -5944,7 +6792,33 @@ async function pgiImmediateOpportunity(o){
  }catch(e){console.warn("Contrôle flash",e.message);}
  finally{_pgiFlashCheckBusy=false;}
 }
-function pgiRenderCompactFlash(o,p,q,now,key){
+function pgiRenderCompactFlash(...args){return (pgiUsesDarkTheme()?pgiRenderCompactFlashDark:pgiRenderCompactFlashLight)(...args)}
+function pgiRenderCompactFlashDark(o,p,q,now,key){
+ if(!pgiFlashPresenceReady())return;
+ dismissOpportunityFlash();
+ _pgiImmediateSeen.set(key,now);
+ for(const map of [_pgiImmediateSeen,_pgiFlashRetryAt])for(const [k,t] of map)if(now-t>86400000)map.delete(k);
+ const buy=p.direction==="ACHAT",dc=buy?"#00ff88":"#ff3b6b",box=document.createElement("aside");
+ box.id="pgiOpportunityFlash";box.dataset.pgiExpiry=String(p.entryUntil);box.setAttribute("role","status");box.setAttribute("aria-label","Opportunité immédiate "+p.name);box.setAttribute("aria-live","polite");
+ box.style.cssText="position:fixed;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:10001;width:calc(100% - 24px);max-width:320px;max-height:min(310px,55dvh);overflow-y:auto;overscroll-behavior:contain;background:linear-gradient(145deg,#22262e,#10141b 75%);border:1px solid "+dc+";border-radius:12px;padding:10px 12px;box-shadow:0 6px 22px #0009;color:#e8eefc;box-sizing:border-box";
+ const line=(k,v,c="#e8eefc")=>'<div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:2px 0;font-size:11px"><span style="color:#b6c0d0">'+esc(k)+'</span><b style="color:'+c+';text-align:right;overflow-wrap:anywhere">'+esc(v)+'</b></div>';
+ const format=v=>planPrice(v,p)+(p.currency?" "+p.currency:"");
+ box.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><div style="color:#d4b68a;font-weight:800;font-size:10px;letter-spacing:.5px">OPPORTUNITÉ IMMÉDIATE</div><button class="btn" type="button" data-close aria-label="Fermer" style="padding:3px 8px;min-height:28px">×</button></div>'+
+ '<div style="font-size:15px;font-weight:800;margin:3px 0;overflow-wrap:anywhere">'+esc(p.name||p.symbol)+'</div><div style="font-weight:800;font-size:12px;color:'+dc+'">'+(buy?"ACHAT":"VENTE À DÉCOUVERT")+'</div><div data-flash-status style="margin:3px 0;font-size:10px;color:#b6c0d0">Cotation contrôlée à '+esc(planTime(Number(q.regularMarketTime)*1000))+' · Paris</div>'+
+ line("Cours",format(Number(q.regularMarketPrice)))+line("Entrée",format(p.entryMin)+" – "+format(p.entryMax),"#d4b68a")+line("Objectif",format(p.target))+line("Stop",format(p.stop),"#ff3b6b")+
+ '<div data-flash-timeleft style="font-size:10px;color:#d4b68a;margin:4px 0"></div><div style="font-size:9px;color:#b6c0d0">Signal technique, rendement non garanti.</div><button type="button" class="btn" data-detail style="width:100%;margin-top:5px;padding:6px 8px;font-size:11px;border-color:#bca27b;color:#e0c49c">Voir le plan complet</button>';
+ box.querySelector("[data-close]").onclick=dismissOpportunityFlash;
+ box.querySelector("[data-detail]").onclick=()=>{dismissOpportunityFlash();if(pgiImmediateEligible(o)&&pgiFlashPlanCurrent(o,p))openTradingPlan(o);};
+ document.body.appendChild(box);
+ const tick=()=>{
+  const stamp=Date.now(),left=Math.max(0,Math.ceil((p.entryUntil-stamp)/1000));
+  const recent=_pgiRadarQuotes.get(p.symbol);
+  if(!left||!pgiFlashPresenceReady()||!pgiFlashPlanCurrent(o,p,stamp)||(recent&&Number(recent.regularMarketTime)>=Number(q.regularMarketTime)&&!pgiFlashQuoteValid(recent,p,stamp))||(!recent&&!pgiFlashQuoteValid(q,p,stamp))){dismissOpportunityFlash();return;}
+  const el=box.querySelector("[data-flash-timeleft]");if(el)el.textContent="Entrée possible encore "+left+" s maximum";
+ };
+ _flashClock=setInterval(tick,1000);tick();
+}
+function pgiRenderCompactFlashLight(o,p,q,now,key){
  if(!pgiFlashPresenceReady())return;
  dismissOpportunityFlash();
  _pgiImmediateSeen.set(key,now);
@@ -5977,7 +6851,7 @@ function pgiFlushImmediateOpportunities(extra=[]){
 }
 
 // Boot des signaux indépendant des widgets, des news et des horloges.
-function safeHomeRender(plans,diagnostic){try{updateSmartBar(plans,diagnostic);}catch(e){console.warn("Affichage accueil",e.message);}}
+function safeHomeRender(plans,diagnostic){const prev=pgiThemeContext;pgiThemeContext="dark";try{updateSmartBar(plans,diagnostic);}catch(e){console.warn("Affichage accueil",e.message);}finally{pgiThemeContext=prev;}}
 function startHomeSignals(){safeHomeRender([],"Démarrage du flux autonome classique");syncServerHomePlans().catch(()=>{});loadOppBand(true).catch(e=>console.warn("Scan accueil",e.message));}
 try{init();}catch(e){console.warn("Initialisation interface",e.message);}
 setInterval(pgiMiniSparkPump,1800);
@@ -6038,5 +6912,5 @@ setTimeout(()=>{
   }
 },300);
 </script>
-<style id="pgi-ivory-final">:root{color-scheme:light}html,body{background:#fffdf6!important;color:#302b24!important}body .screen,body .app-header{background:#fffdf6!important}.card,.clock-card,.nav-card,.home-card,.opp-card,.modal-card{background:#fffdf6!important;border-color:#d6ccbb!important}.app-title,.app-title .dot{color:#513e23!important;text-shadow:none!important;animation:none}.app-subtitle,.small,.muted{color:#655b4d!important}input,textarea,select{background:#fffdf6!important;color:#302b24!important;border-color:#cfc4b0!important}button{color:#302b24}a{color:#72541e}#chartContainer,#rsiCanvas,#macdCanvas,#stochCanvas,#chartStatsBar,#chartLoading{background:#fffdf6!important;border-color:#d5ccba!important}#homeScreen .rf-silver-nav{background:#f5ecda!important;border-color:#c4aa73!important;color:#513e23!important;animation:none}#homeScreen .rf-silver-nav span{color:#513e23!important}::selection{background:#e6d3ac;color:#302b24}::-webkit-scrollbar-thumb{background:#c9b99b!important}.nav-btn{--neon:#79591b!important;background:#fffdf6!important;border-color:#cdbb92!important;box-shadow:0 2px 6px #9a7c4120!important}.nav-btn span,.nav-icon{color:#513e23!important}.nav-btn:hover,.nav-btn:active{background:#f1e7d2!important;box-shadow:0 2px 9px #9a7c4130!important}.nav-btn::before,.nav-btn::after{display:none!important}.app-title,.section-screen-title{letter-spacing:.04em}.pgi-brand-mark{color:#79591b!important}.pgi-brand-title,.pgi-heading-title,.pgi-news-title,.entry-metallic-gold,.opportunity-metallic-chrome{background:none!important;color:#684c20!important;-webkit-text-fill-color:#684c20!important;text-shadow:none!important;filter:none!important}.pgi-brand-card,.pgi-section-heading,.pgi-heading-card{border-color:#d6ccbb!important;box-shadow:0 2px 6px #80683c16!important}.pgi-heading-title{font-weight:750!important}.pgi-brand-title{font-weight:800}.btn-cyan,.btn-purple,.btn-green,.btn-red,.btn-yellow,.btn-primary,.send-btn,.chat-send-btn{color:#302b24!important;background:#e8d9b8!important;border:1px solid #c5ab75!important;box-shadow:none!important}.btn-cyan:hover,.btn-purple:hover,.btn-green:hover{background:#ddc99e!important}.btn[disabled]{opacity:.60}button svg[stroke="white"]{stroke:currentColor}button svg[fill="white"]{fill:currentColor}.tf-btn.active,.ind-btn.active,.pill.active{background:#eadbbd!important;color:#3b3020!important;border-color:#c5ab75!important}</style></body>
+<style id="pgi-ivory-final" data-pgi-theme="light" media="not all">:root{color-scheme:light}html,body{background:#fffdf6!important;color:#302b24!important}body .screen,body .app-header{background:#fffdf6!important}.card,.clock-card,.nav-card,.home-card,.opp-card,.modal-card{background:#fffdf6!important;border-color:#d6ccbb!important}.app-title,.app-title .dot{color:#513e23!important;text-shadow:none!important;animation:none}.app-subtitle,.small,.muted{color:#655b4d!important}input,textarea,select{background:#fffdf6!important;color:#302b24!important;border-color:#cfc4b0!important}button{color:#302b24}a{color:#72541e}#chartContainer,#rsiCanvas,#macdCanvas,#stochCanvas,#chartStatsBar,#chartLoading{background:#fffdf6!important;border-color:#d5ccba!important}#homeScreen .rf-silver-nav{background:#f5ecda!important;border-color:#c4aa73!important;color:#513e23!important;animation:none}#homeScreen .rf-silver-nav span{color:#513e23!important}::selection{background:#e6d3ac;color:#302b24}::-webkit-scrollbar-thumb{background:#c9b99b!important}.nav-btn{--neon:#79591b!important;background:#fffdf6!important;border-color:#cdbb92!important;box-shadow:0 2px 6px #9a7c4120!important}.nav-btn span,.nav-icon{color:#513e23!important}.nav-btn:hover,.nav-btn:active{background:#f1e7d2!important;box-shadow:0 2px 9px #9a7c4130!important}.nav-btn::before,.nav-btn::after{display:none!important}.app-title,.section-screen-title{letter-spacing:.04em}.pgi-brand-mark{color:#79591b!important}.pgi-brand-title,.pgi-heading-title,.pgi-news-title,.entry-metallic-gold,.opportunity-metallic-chrome{background:none!important;color:#684c20!important;-webkit-text-fill-color:#684c20!important;text-shadow:none!important;filter:none!important}.pgi-brand-card,.pgi-section-heading,.pgi-heading-card{border-color:#d6ccbb!important;box-shadow:0 2px 6px #80683c16!important}.pgi-heading-title{font-weight:750!important}.pgi-brand-title{font-weight:800}.btn-cyan,.btn-purple,.btn-green,.btn-red,.btn-yellow,.btn-primary,.send-btn,.chat-send-btn{color:#302b24!important;background:#e8d9b8!important;border:1px solid #c5ab75!important;box-shadow:none!important}.btn-cyan:hover,.btn-purple:hover,.btn-green:hover{background:#ddc99e!important}.btn[disabled]{opacity:.60}button svg[stroke="white"]{stroke:currentColor}button svg[fill="white"]{fill:currentColor}.tf-btn.active,.ind-btn.active,.pill.active{background:#eadbbd!important;color:#3b3020!important;border-color:#c5ab75!important}</style></body>
 </html>
