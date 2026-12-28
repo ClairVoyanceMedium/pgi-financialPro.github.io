@@ -2847,7 +2847,7 @@ function displayHomeNews(list,articles){
   for(const el of list.querySelectorAll("[data-news-age]"))el.textContent=timeAgo(articles[Number(el.dataset.newsAge)].pub);
   startNewsAutoScroll();return;
  }
- const html=articles.map((a,i)=>{const risk=Number(a.riskScore),dc=risk>=65?"#ff3b6b":risk>=35?"#fff200":"#a8b8d8";return `<div class="news-item" data-news-index="${i}"><div class="news-item-icon">${newsIcon(a.title)}</div><div class="news-item-body"><div class="news-item-title">${esc(a.displayTitle||"Traduction française en cours…")}</div><div style="display:flex;align-items:center;gap:5px;margin-top:2px"><span style="font-size:9.5px;color:#6b7a99">${esc(a.source||"")} · <span data-news-age="${i}">${esc(timeAgo(a.pub))}</span></span><span style="font-size:9px;font-weight:800;color:${dc}">${Number.isFinite(risk)?"Risque "+risk+"/100":"Risque —"}</span></div></div><div class="news-item-arrow">›</div></div>`;}).join("");
+ const html=articles.map((a,i)=>{const risk=a.riskScore==null||a.riskScore===""?null:Number(a.riskScore),dc=risk>=65?"#ff3b6b":risk>=35?"#fff200":"#a8b8d8";return `<div class="news-item" data-news-index="${i}"><div class="news-item-icon">${newsIcon(a.title)}</div><div class="news-item-body"><div class="news-item-title">${esc(a.displayTitle||a.title)}${a.displayTitle?"":' <span style="font-size:9px;color:#d4b68a">· titre original (traduction en attente)</span>'}</div><div style="display:flex;align-items:center;gap:5px;margin-top:2px"><span style="font-size:9.5px;color:#6b7a99">${esc(a.source||"")} · <span data-news-age="${i}">${esc(timeAgo(a.pub))}</span></span><span style="font-size:9px;font-weight:800;color:${dc}">${Number.isFinite(risk)?"Risque "+risk+"/100":"Risque —"}</span></div></div><div class="news-item-arrow">›</div></div>`;}).join("");
  installNewsRows(list,articles,html,signature);
  list._newsArticles=articles;
 }
@@ -2872,7 +2872,7 @@ async function loadNewsPanel(){
   if(!list.isConnected)return;
   if(list._interacting){nextDelay=10000;return;}
   displayHomeNews(list,articles);
-  const save=()=>{try{localStorage.setItem(HOME_NEWS_CACHE,JSON.stringify({savedAt:Date.now(),articles:articles.filter(a=>a.displayTitle).map(a=>({title:a.title,displayTitle:a.displayTitle,pub:a.pub,source:a.source,riskScore:a.riskScore,link:a.link}))}));}catch{}};
+  const save=()=>{try{localStorage.setItem(HOME_NEWS_CACHE,JSON.stringify({savedAt:Date.now(),articles:articles.map(a=>({title:a.title,displayTitle:a.displayTitle,pub:a.pub,source:a.source,riskScore:a.riskScore,link:a.link}))}));}catch{}};
   save();
   translateBatch(missing.map(a=>a.title),(i,tr)=>{
    const a=missing[i];a.displayTitle=tr;
@@ -4843,7 +4843,7 @@ async function loadCoursBand(force=false){
   const track=document.getElementById("oppBandTrack"),left=track?.scrollLeft||0;
   const html=items.join("");if(inner._coursHTML!==html){inner._coursHTML=html;pgiKeepGraphNodes(inner,html?html+html:'<div class="opp-loading">Cours indisponibles</div>');}
   for(const el of inner.querySelectorAll("[data-cours-symbol]"))el.onclick=()=>{document.getElementById("chartSymbolInput").value=el.dataset.coursSymbol;showScreen("charts");};
-  if(track)track.scrollLeft=left;initCoursTrackInteraction();startCoursAutoScroll();pgiMiniSparkPump();
+  if(track)track.scrollLeft=left;initCoursTrackInteraction();startCoursAutoScroll();pgiMiniSparkPump();if(document.getElementById("homeScreen")?.classList.contains("active")&&typeof _coreCoverageContext!=="undefined"&&_coreCoverageContext){renderHomeCoreCoverage(_coreCoverageContext.active,_coreCoverageContext.watch,Date.now());}
  }catch(e){setCoursLiveStatus([],true);console.warn("loadCoursBand",e.message);inner.innerHTML='<div class="opp-loading">Cours indisponibles — nouvelle tentative automatique</div>';}
  finally{_coursBusy=false;_coursTimer=setTimeout(()=>loadCoursBand(true),document.getElementById("homeScreen")?.classList.contains("active")?60000:120000);}
 }
@@ -5100,7 +5100,9 @@ function rememberHomeObservation(o){
  const q=o.q||previous?.q||null;
  _homeObservations.set(o.symbol,{quality:o.quality||{ok:false},bias:o.bias||"NEUTRE",name:o.name||previous?.name||o.symbol,symbol:o.symbol,q,score:Number.isFinite(o.score)?o.score:Number.isFinite(o.prob)?o.prob:null,reason:!o.macro?.ok?(o.macro?.reasons||[]).find(x=>/incomplet|non confirm|risque élevé|Publication macro importante|proche ou horaire/.test(x))||o.expert?.reason||"":o.expert?.reason||"",seenAt:Date.now()});
 }
+let _coreCoverageContext=null;
 function renderHomeCoreCoverage(active,watch,now=Date.now()){
+ _coreCoverageContext={active,watch};
  const el=document.getElementById("homeCoreCoverageRows");if(!el)return;
  const visible=new Set([...active,...watch].map(o=>o.symbol));
  const rows=HOME_CORE_MARKETS.map(symbol=>{
@@ -5126,7 +5128,7 @@ function renderHomeCoreCoverage(active,watch,now=Date.now()){
 function pgiKeepGraphNodes(container,html){
  const template=document.createElement("template");template.innerHTML=html;
  const old=new Map();for(const el of container.querySelectorAll("[data-mini-symbol]")){const key=el.dataset.miniSymbol+"|"+el.className;if(!old.has(key))old.set(key,[]);old.get(key).push(el);}
- for(const slot of template.content.querySelectorAll("[data-mini-symbol]")){const key=slot.dataset.miniSymbol+"|"+slot.className,prev=old.get(key)?.shift();if(!prev)continue;prev.dataset.miniState=slot.dataset.miniState;slot.replaceWith(prev);}
+ for(const slot of template.content.querySelectorAll("[data-mini-symbol]")){const key=slot.dataset.miniSymbol+"|"+slot.className,prev=old.get(key)?.shift();if(!prev)continue;prev.dataset.miniState=slot.dataset.miniState;const record=pgiMiniDisplayRecord(pgiMiniSparkKey(slot.dataset.miniSymbol));if(record?.bars){prev.innerHTML=pgiMiniSVGReady(record,slot.dataset.miniState,Date.now(),slot.dataset.miniSymbol,slot.classList.contains("ticker"));prev._miniStamp=null;}slot.replaceWith(prev);}
  container.replaceChildren(template.content);pgiScheduleMiniPump();
 }
 function pgiStableWatchSelection(candidates,previous,excluded,now,renewMs=120000){
@@ -6102,7 +6104,6 @@ function filterCalendar(){
   calList.innerHTML=filtered.length?filtered.slice(0,40).map(e=>{
     const ic=e.impact==="fort"?"#a92b40":e.impact==="moyen"?"#79591b":"#315a66";
     const eDir="ATTENTE";
-    const eProb=e.probability||getEventDirection(e.event,e.impact,e.actual,e.consensus,e.country).prob;
     const dc=eDir==="ACHAT"?"#196343":eDir==="VENTE"?"#a92b40":"#79591b";
     const dbg=eDir==="ACHAT"?"rgba(25,99,67,0.12)":eDir==="VENTE"?"rgba(169,43,64,0.12)":"rgba(121,89,27,0.08)";
     return `<div style="background:rgba(110,90,54,0.045);border:1px solid #a9bab6;border-radius:10px;padding:8px 11px">
