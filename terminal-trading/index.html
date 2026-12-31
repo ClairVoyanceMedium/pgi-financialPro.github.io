@@ -972,9 +972,33 @@ function selectedCalReason(e,p,score){
  if(k==="growth")return "Cette publication renseigne sur l'activité économique et la demande ; elle peut affecter les perspectives de la valeur.";
  return score>=2?"Cette annonce concerne un facteur sous-jacent de la valeur ; l'importance dépend de son contenu et des anticipations.":"Lien indirect avec la valeur à travers la demande, le dollar ou le risque de marché.";
 }
+
+function selectedCalFamily(e){
+ const n=normalName(e.event),q=/\b(core|hors energie|hors alimentation|sous jacent)\b/.test(n)?"core":"headline";
+ if(/\bjolts\b|job openings|labor turnover survey|offres d emploi/.test(n))return "jolts";
+ if(/\bppi\b|producer price index|prix a la production/.test(n))return "ppi-"+q;
+ if(/\bcpi\b|consumer price index|prix a la consommation/.test(n))return "cpi-"+q;
+ if(/employment situation|nonfarm payroll|rapport emploi|\bnfp\b/.test(n))return "nfp";
+ if(/employment cost index|cout de l emploi|\beci\b/.test(n))return "eci";
+ if(/international trade in goods and services|commerce exterieur|balance commerciale/.test(n))return "trade";
+ if(macroKind(e)==="gas")return "gas";
+ if(macroKind(e)==="oil")return "oil";
+ return "";
+}
+function selectedCalFrench(e){
+ const n=normalName(e.event),f=selectedCalFamily(e);
+ if(n==="job openings and labor turnover survey")return "Offres d’emploi aux États-Unis (JOLTS)";
+ if(n==="employment situation")return "Rapport sur l’emploi aux États-Unis (NFP)";
+ if(n==="consumer price index")return "Inflation aux États-Unis (IPC / CPI)";
+ if(n==="producer price index")return "Prix à la production aux États-Unis (PPI)";
+ if(n==="u s international trade in goods and services")return "Commerce extérieur des États-Unis";
+ if(n==="employment cost index")return "Coût de l’emploi aux États-Unis (ECI)";
+ return e.event;
+}
+function selectedCalSource(e){const n=normalName(e.source);if(n.includes("bureau of labor statistics"))return "bls";if(n.includes("energy information administration"))return "eia";if(n.includes("bureau of economic analysis"))return "bea";return n;}
 function selectedCalRows(symbol,t,days,calendar,server){
  const p=macroProfile(symbol),end=t+days*86400000,rows=[],fresh=!!server&&Number.isFinite(server.generatedAt)&&Math.abs(t-server.generatedAt)<6*60000;
- function add(r){if(!r.event||!Number.isFinite(r.sortAt)||r.sortAt>end||(!r.dayOnly&&r.sortAt<t)||r.dayOnly&&r.sortAt+86400000<t)return;const exact=rows.find(x=>Math.abs(x.sortAt-r.sortAt)<60000&&normalName(x.event)===normalName(r.event));if(exact)return;const k=macroKind(r);if((k==="gas"||k==="oil")&&rows.some(x=>macroKind(x)===k&&Math.abs(x.sortAt-r.sortAt)<60*60000))return;rows.push(r);}
+ function add(r){if(!r.event||!Number.isFinite(r.sortAt)||r.sortAt>end||(!r.dayOnly&&r.sortAt<t)||r.dayOnly&&r.sortAt+86400000<t)return;const exact=rows.find(x=>Math.abs(x.sortAt-r.sortAt)<60000&&(normalName(x.event)===normalName(r.event)||(selectedCalFamily(x)&&selectedCalFamily(x)===selectedCalFamily(r)&&selectedCalSource(x)&&selectedCalSource(x)===selectedCalSource(r))));if(exact){if(!exact.consensus&&r.consensus)exact.consensus=r.consensus;if(!exact.previous&&r.previous)exact.previous=r.previous;return;}const k=macroKind(r);if((k==="gas"||k==="oil")&&rows.some(x=>macroKind(x)===k&&Math.abs(x.sortAt-r.sortAt)<60*60000))return;rows.push(r);}
  if(fresh)for(const e of server.events||[]){
   const g=(e.groups||[]).find(x=>(x.symbols||[]).includes(symbol));if(!g||!["upcoming","date_only"].includes(e.stage))continue;
   const timed=Number.isFinite(e.at),sortAt=timed?e.at:Date.parse(e.day+"T00:00:00Z");
@@ -1007,7 +1031,7 @@ function renderSelectedCalendar(force=false){
   const mins=Math.ceil((e.sortAt-t)/60000),date=e.dayOnly?"Horaire non confirmé":new Intl.DateTimeFormat("fr-FR",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Paris",hourCycle:"h23"}).format(new Date(e.sortAt))+" · Paris"+(mins>=0&&mins<60?" · dans "+mins+" min":"");
   const badge=mNode("span",e.score>=3?"Importance forte":e.score===2?"Importance moyenne":"Impact indirect","selectedCalImpact");badge.dataset.impact=String(e.score);
   meta.append(mNode("span",date),badge);
-  card.append(meta,mNode("h4",e.event),mNode("p","Pourquoi : "+e.reason),...(e.mechanism&&e.mechanism!==e.reason?[mNode("p",e.mechanism)]:[]),mNode("p","Précédent : "+selectedCalField(e.previous,"non fourni")+" · Consensus : "+selectedCalField(e.consensus,"non fourni"),"selectedCalFine"),mNode("p","↑ Hausse possible si : "+e.up,"rise"),mNode("p","↓ Baisse possible si : "+e.down,"fall"),mNode("p",e.note||"Attendre les chiffres et la réaction réelle.","selectedCalFine"),mNode("p","Source : "+selectedCalField(e.source,e.origin)+" · "+(e.dayOnly?"Date seule":"Horaire prévu"),"selectedCalFine"));
+  card.append(meta,mNode("h4",selectedCalFrench(e)),mNode("p","Pourquoi : "+(e.mechanism||e.reason)),...(e.mechanism&&e.mechanism!==e.reason&&!/^Publication à venir/i.test(e.reason||"")?[mNode("p",e.reason)]:[]),mNode("p","Précédent : "+selectedCalField(e.previous,"non fourni")+" · Consensus : "+selectedCalField(e.consensus,"non fourni"),"selectedCalFine"),mNode("p","↑ Hausse possible si : "+e.up,"rise"),mNode("p","↓ Baisse possible si : "+e.down,"fall"),mNode("p",e.note||"Attendre les chiffres et la réaction réelle.","selectedCalFine"),mNode("p","Source : "+selectedCalField(e.source,e.origin)+" · "+(e.dayOnly?"Date seule":"Horaire prévu"),"selectedCalFine"));
   if(e.link)card.append(mLink("Consulter la source",e.link));list.append(card);
  }
  if(!rows.length)list.append(mNode("p",all.length?"Aucune annonce ne correspond au niveau d’importance choisi.":"Aucune annonce pertinente reçue sur cette période. La couverture n’est pas exhaustive.","selectedCalFine"));
